@@ -1,0 +1,6 @@
+#!/bin/bash
+# Bubble Zip installer: before files are replaced (runs as root).
+# Quits a running Bubble Zip and stops the old helper so both can be replaced.
+pkill -x BubbleZip 2>/dev/null || true
+/bin/launchctl bootout system/com.bubblezip.app.helper 2>/dev/null || true
+exit 0

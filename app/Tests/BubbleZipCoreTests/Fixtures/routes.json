@@ -1,0 +1,183 @@
+{
+  "default_outbound": "isp-main",
+  "auto_ru_direct": false,
+  "block_quic": true,
+  "mixed_listen": "127.0.0.1",
+  "mixed_port": 1088,
+  "tun": {
+    "interface_name": "utun99",
+    "address": [
+      "172.19.0.1/30"
+    ],
+    "stack": "gvisor",
+    "auto_route": true,
+    "strict_route": false,
+    "exclude_cidr": [
+      "100.64.0.0/10",
+      "192.168.0.0/16",
+      "10.0.0.0/8",
+      "172.16.0.0/12"
+    ]
+  },
+  "dns": {
+    "direct_server": "77.88.8.8",
+    "proxy_server": "1.1.1.1"
+  },
+  "rule_sets": {
+    "geoip-ru": "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",
+    "geosite-category-ru": "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ru.srs",
+    "geosite-yandex": "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-yandex.srs",
+    "geosite-anthropic": "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-anthropic.srs",
+    "geosite-openai": "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-openai.srs",
+    "geosite-google-gemini": "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-google-gemini.srs"
+  },
+  "rules": [
+    {
+      "enabled": true,
+      "comment": "Адреса серверов Telegram через VPN-подписку. Правило стоит первым, чтобы ловить любую программу раньше правила по процессам.",
+      "outbound": "vpn-auto",
+      "ip_cidr": [
+        "149.154.160.0/20",
+        "91.108.0.0/16",
+        "95.161.76.100/32",
+        "194.221.250.50/32"
+      ]
+    },
+    {
+      "enabled": true,
+      "comment": "SSH (порт 22) через VPN-подписку: прокси может резать этот порт. Если твой пропускает, выключи правило.",
+      "outbound": "vpn-auto",
+      "port": [
+        22
+      ]
+    },
+    {
+      "enabled": true,
+      "comment": "ИИ-агенты и инструменты, которые они запускают: весь их трафик через основной прокси. Условие только по процессам: условия в одном правиле складываются через И.",
+      "outbound": "isp-main",
+      "process_name": [
+        "Claude",
+        "Claude Helper",
+        "Claude Helper (Renderer)",
+        "claude",
+        "claude.exe",
+        "disclaimer",
+        "Antigravity",
+        "Antigravity Helper",
+        "language_server",
+        "ChatGPT",
+        "codex",
+        "Codex (Aperitif)",
+        "OpenCode",
+        "opencode",
+        "opencode-pty",
+        "opencode-cli",
+        "OpenCode Helper",
+        "curl",
+        "wget",
+        "python3",
+        "python",
+        "Python",
+        "node",
+        "osascript",
+        "gh",
+        "zsh",
+        "bash",
+        "ping",
+        "traceroute",
+        "dig",
+        "nslookup",
+        "host",
+        "ssh",
+        "scp",
+        "sftp",
+        "rsync",
+        "perl",
+        "ruby",
+        "ksh",
+        "nc",
+        "bun",
+        "deno"
+      ]
+    },
+    {
+      "enabled": true,
+      "comment": "Домены ИИ-сервисов через основной прокси, даже из браузера.",
+      "outbound": "isp-main",
+      "rule_set": [
+        "geosite-anthropic",
+        "geosite-openai",
+        "geosite-google-gemini"
+      ]
+    },
+    {
+      "enabled": true,
+      "comment": "Safari напрямую на российские адреса. Условие по пути из /System: подменить системный файл обычная программа не может. Не нужно: enabled false.",
+      "outbound": "direct",
+      "process_path_regex": [
+        "^/System/.*com\\.apple\\.WebKit\\.Networking"
+      ],
+      "rule_set": [
+        "geosite-category-ru",
+        "geosite-yandex",
+        "geoip-ru"
+      ]
+    },
+    {
+      "enabled": true,
+      "comment": "Яндекс Музыка напрямую на российские адреса. Условие по имени процесса, а имя можно подделать. Не нужно: enabled false.",
+      "outbound": "direct",
+      "process_name": [
+        "YandexMusic",
+        "Яндекс Музыка",
+        "Яндекс Музыка Helper"
+      ],
+      "rule_set": [
+        "geosite-category-ru",
+        "geosite-yandex",
+        "geoip-ru"
+      ]
+    },
+    {
+      "enabled": true,
+      "comment": "DNS-сервер для прямых запросов. Адрес должен совпадать с dns.direct_server выше.",
+      "outbound": "direct",
+      "ip_cidr": [
+        "77.88.8.8/32"
+      ]
+    },
+    {
+      "enabled": true,
+      "comment": "Программа Telegram через VPN-подписку целиком, чтобы ловить новые адреса серверов.",
+      "outbound": "vpn-auto",
+      "process_name": [
+        "Telegram",
+        "Telegram Helper"
+      ]
+    },
+    {
+      "enabled": false,
+      "comment": "Пример: тяжёлое видео через отдельный VPN. Включить после настройки vpn-main.",
+      "outbound": "vpn-main",
+      "domain_suffix": [
+        "youtube.com",
+        "googlevideo.com",
+        "ytimg.com"
+      ]
+    },
+    {
+      "enabled": false,
+      "comment": "Пример: российские сервисы через прокси в России, если ты за границей. Включить после настройки proxy-ru.",
+      "outbound": "proxy-ru",
+      "domain_suffix": [
+        "gosuslugi.ru",
+        "sberbank.ru",
+        "tbank.ru"
+      ],
+      "rule_set": [
+        "geosite-category-ru",
+        "geoip-ru"
+      ]
+    }
+  ]
+}

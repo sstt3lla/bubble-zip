@@ -1,0 +1,376 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import BubbleZipCore
+
+/// Tab 3: the rule-set list, or one opened rule set (drill-in, no expanding).
+struct RulesTab: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        // Same rule as tabs: the old screen leaves at once, the new one slides
+        // in 12 pt from the side it comes from and fades in. No overlap.
+        Group {
+            if let id = model.openRuleSetID, model.ruleSet(id) != nil {
+                RuleSetView(setID: id)
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .offset(x: 12)).animation(.smooth(duration: 0.24)),
+                        removal: .identity))
+            } else {
+                RulesView()
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .offset(x: -12)).animation(.smooth(duration: 0.24)),
+                        removal: .identity))
+            }
+        }
+    }
+}
+
+struct RulesView: View {
+    @Environment(AppModel.self) private var model
+    @State private var newPreset = false
+    @State private var githubPreset = false
+    @State private var renaming: RuleSet?
+    @State private var dragging: UUID?
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(spacing: Theme.Gap.section) {
+            FormSection(title: "Default Route") {
+                FormRow(title: "Everything else goes through") {
+                    RowPicker(selection: $model.data.routing.defaultRoute, options: [
+                        (.proxy, model.routeTitle(.proxy)), (.vpn, model.routeTitle(.vpn)), (.direct, "Direct"),
+                    ])
+                }
+                RowDivider()
+                FormRow(title: "Local network goes direct") {
+                    Toggle("", isOn: $model.data.routing.localNetworkDirect).labelsHidden().toggleStyle(.switch)
+                }
+                RowDivider()
+                FormRow(title: "Block QUIC", subtitle: "Recommended: browsers fall back to HTTPS through the proxy") {
+                    Toggle("", isOn: $model.data.routing.blockQUIC).labelsHidden().toggleStyle(.switch)
+                }
+            }
+
+            FormSection(title: "Rule Sets", footer: "Rule sets are checked from top to bottom — the first match wins. Drag to reorder.") {
+                ForEach(Array(model.data.routing.ruleSets.enumerated()), id: \.element.id) { i, set in
+                    if i > 0 { RowDivider() }
+                    row(set)
+                }
+                if !model.data.routing.ruleSets.isEmpty { RowDivider() }
+                FormRow(title: "Update presets", subtitle: "Daily from GitHub") {
+                    if model.busy.contains("presets") {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Update Now") { Task { await model.updatePresets() } }.capsuleButton()
+                    }
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                Menu("Add…") {
+                    Button("New Preset…") { newPreset = true }
+                    Button("Preset from GitHub…") {
+                        if model.linksActive { githubPreset = true } else { model.showLinksPlaceholder("Adding presets from GitHub") }
+                    }
+                    Divider()
+                    Button("Import from File…") { model.importRuleSet() }
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .font(Theme.Font.bodyMedium)
+                .foregroundStyle(Theme.link)
+                .tint(Theme.link)
+                .padding(.trailing, Theme.Pad.sectionHeaderX)
+                .frame(height: 28)
+            }
+        }
+        .sheet(isPresented: $newPreset) {
+            NameSheet(title: "New Preset", placeholder: "Work, Messengers…", confirm: "Create") { name in
+                let set = model.addRuleSet(name: name)
+                model.openRuleSetID = set.id
+            }
+        }
+        .sheet(isPresented: $githubPreset) { GitHubPresetSheet() }
+        .sheet(item: $renaming) { set in
+            NameSheet(title: "Rename Preset", placeholder: set.name, confirm: "Rename", initial: set.name) { name in
+                var s = set; s.name = name; model.updateRuleSet(s)
+            }
+        }
+    }
+
+    private func subtitle(_ set: RuleSet) -> String {
+        var parts: [String] = []
+        if let r = set.remote {
+            parts.append(r.sourceName)
+            if let d = set.lastUpdated { parts.append("updated \(ConnectionsView.relative(d))") }
+        } else {
+            parts.append("Your preset")
+            parts.append("\(set.rules.count) rule\(set.rules.count == 1 ? "" : "s")")
+        }
+        if !set.isEnabled { parts.append("turned off") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func row(_ set: RuleSet) -> some View {
+        Button { model.openRuleSetID = set.id } label: {
+            FormRow(title: set.name, subtitle: subtitle(set), dimmed: !set.isEnabled) {
+                HStack(spacing: Theme.Gap.inlineMd) {
+                    if !set.isEnabled {
+                        RouteTag(title: "Off", color: Theme.labelTertiary)
+                    } else if let r = set.remote {
+                        RouteTag(title: model.routeTitle(r.route), color: Theme.routeColor(r.route))
+                    }
+                    Chevron()
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .opacity(dragging == set.id ? 0.4 : 1)
+        .draggable(set.id.uuidString) {
+            Text(set.name).padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .dropDestination(for: String.self) { items, _ in
+            guard let raw = items.first, let id = UUID(uuidString: raw), id != set.id else { return false }
+            withAnimation(.snappy) { model.moveRuleSet(id, before: set.id) }
+            return true
+        } isTargeted: { _ in }
+        .contextMenu {
+            Button("Open \(set.name)") { model.openRuleSetID = set.id }
+            Button(set.isEnabled ? "Turn Off" : "Turn On") {
+                var s = set; s.isEnabled.toggle(); model.updateRuleSet(s)
+            }
+            if set.isOwn { Button("Rename…") { renaming = set } }
+            Button("Duplicate") { model.duplicateRuleSet(set.id) }
+            Divider()
+            Button("Delete…", role: .destructive) { model.confirmDeleteRuleSet(set) }
+        }
+        .accessibilityHint("Opens the rule set")
+    }
+}
+
+// MARK: - One rule set
+
+struct RuleSetView: View {
+    let setID: UUID
+    @Environment(AppModel.self) private var model
+    @State private var editing: EditingRule?
+
+    struct EditingRule: Identifiable {
+        var rule: Rule
+        var isNew: Bool
+        var id: UUID { rule.id }
+    }
+
+    var body: some View {
+        if let set = model.ruleSet(setID) {
+            content(set)
+                .sheet(item: $editing) { e in RuleEditorSheet(rule: e.rule, setID: setID, isNew: e.isNew) }
+                .onAppear {
+                    if model.options.sheet == "rule", let r = set.rules.first { editing = EditingRule(rule: r, isNew: false) }
+                }
+        }
+    }
+
+    private var sets: [RuleSet] { model.data.routing.ruleSets }
+
+    private func position(_ set: RuleSet) -> String {
+        guard let i = sets.firstIndex(where: { $0.id == set.id }) else { return "" }
+        let ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"]
+        return i < ordinals.count ? "checked \(ordinals[i])" : "checked #\(i + 1)"
+    }
+
+    @ViewBuilder
+    private func content(_ set: RuleSet) -> some View {
+        let binding = Binding<RuleSet>(get: { model.ruleSet(setID) ?? set }, set: { model.updateRuleSet($0) })
+        VStack(alignment: .leading, spacing: Theme.Gap.section) {
+            VStack(alignment: .leading, spacing: Theme.Gap.stackXs) {
+                Button { model.openRuleSetID = nil } label: {
+                    HStack(spacing: 2) {
+                        Icon("outline/chevron-left", size: 14)
+                        Text("Rules").font(Theme.Font.bodyMedium)
+                    }
+                    .foregroundStyle(Theme.link)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut("[", modifiers: .command)
+                .padding(.bottom, 6)
+                Text(set.name).font(Theme.Font.title).foregroundStyle(Theme.labelPrimary)
+                Text(set.isOwn ? "Your preset · \(set.rules.count) rules · \(position(set))"
+                               : "\(set.remote?.sourceName ?? "GitHub") preset · \(position(set))")
+                    .font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
+            }
+            .padding(.horizontal, Theme.Pad.sectionHeaderX)
+
+            FormSection(title: "Preset") {
+                FormRow(title: "On", subtitle: "Turns all rules of this preset on or off") {
+                    Toggle("", isOn: binding.isEnabled).labelsHidden().toggleStyle(.switch)
+                }
+                RowDivider()
+                FormRow(title: "Name") {
+                    TextField("", text: binding.name).textFieldStyle(.plain).multilineTextAlignment(.trailing)
+                        .foregroundStyle(Theme.labelSecondary).frame(maxWidth: 220)
+                }
+                RowDivider()
+                FormRow(title: "Priority", subtitle: "Rule sets are checked from top to bottom") {
+                    RowPicker(selection: Binding(get: { sets.firstIndex { $0.id == setID } ?? 0 },
+                                                 set: { model.setPriority(setID, index: $0) }),
+                              options: sets.indices.map { i in
+                                  let after = i == 0 ? "first" : "after \(sets.filter { $0.id != setID }[safe: i - 1]?.name ?? "")"
+                                  return (i, "\(i + 1) of \(sets.count) · \(after)")
+                              })
+                }
+                if let remote = set.remote {
+                    RowDivider()
+                    FormRow(title: "Route") {
+                        RowPicker(selection: Binding(get: { remote.route }, set: { r in
+                            var s = model.ruleSet(setID) ?? set; s.remote?.route = r; model.updateRuleSet(s)
+                        }), options: RouteTarget.allCases.map { ($0, model.routeTitle($0)) })
+                    }
+                    RowDivider()
+                    FormRow(title: "Rule databases", subtitle: remote.tags.joined(separator: ", "))
+                    RowDivider()
+                    FormRow(title: "Updated", subtitle: set.lastUpdated.map { ConnectionsView.relative($0) } ?? "Never") {
+                        if model.busy.contains("presets") { ProgressView().controlSize(.small) }
+                        else { Button("Update Now") { Task { await model.updatePresets() } }.capsuleButton() }
+                    }
+                }
+            }
+
+            if set.isOwn {
+                FormSection(title: "Rules", actionTitle: "Add Rule…",
+                            action: { editing = EditingRule(rule: Rule(name: "", kind: .app, values: [], route: .vpn), isNew: true) },
+                            footer: "Click a rule to see what it matches and edit it. Drag to change the order inside the preset.") {
+                    if set.rules.isEmpty { FormRow(title: "No rules yet", subtitle: "Add an app, a website or an address") }
+                    ForEach(Array(set.rules.enumerated()), id: \.element.id) { i, rule in
+                        if i > 0 { RowDivider() }
+                        ruleRow(rule)
+                    }
+                }
+            }
+
+            FormSection(title: "Share") {
+                FormRow(title: "Duplicate preset") {
+                    Button("Duplicate") { model.duplicateRuleSet(setID) }.capsuleButton()
+                }
+                RowDivider()
+                FormRow(title: "Export as a file", subtitle: "Share the preset or keep a backup") {
+                    Button("Export…") { model.exportRuleSet(set) }.capsuleButton()
+                }
+                RowDivider()
+                FormRow(title: "Delete preset", subtitle: set.isOwn ? "Its rules are removed too" : "Only this preset is removed") {
+                    Button("Delete…") { model.confirmDeleteRuleSet(set) }.capsuleButton(destructive: true)
+                }
+            }
+        }
+    }
+
+    private func ruleRow(_ rule: Rule) -> some View {
+        Button { editing = EditingRule(rule: rule, isNew: false) } label: {
+            FormRow(title: rule.name.isEmpty ? rule.values.joined(separator: ", ") : rule.name, dimmed: !rule.isEnabled) {
+                if rule.isEnabled {
+                    RouteTag(title: model.routeTitle(rule.route), color: Theme.routeColor(rule.route))
+                } else {
+                    RouteTag(title: "Off", color: Theme.labelTertiary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .draggable(rule.id.uuidString)
+        .dropDestination(for: String.self) { items, _ in
+            guard let raw = items.first, let id = UUID(uuidString: raw), id != rule.id else { return false }
+            withAnimation(.snappy) { model.moveRule(id, before: rule.id, in: setID) }
+            return true
+        }
+        .contextMenu {
+            Button("Edit…") { editing = EditingRule(rule: rule, isNew: false) }
+            Button(rule.isEnabled ? "Turn Off" : "Turn On") {
+                var r = rule; r.isEnabled.toggle(); model.saveRule(r, in: setID, originalSetID: setID)
+            }
+            Divider()
+            Button("Delete", role: .destructive) { model.deleteRule(rule.id, in: setID) }
+        }
+    }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+// MARK: - Small sheets
+
+struct NameSheet: View {
+    let title: String
+    let placeholder: String
+    let confirm: String
+    var initial = ""
+    let onConfirm: (String) -> Void
+    @State private var name = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        SheetScaffold(title: title) {
+            TextField("", text: $name, prompt: Text(placeholder))
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(done)
+        } footer: {
+            Spacer()
+            Button("Cancel") { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
+            Button(confirm, action: done).capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .onAppear { name = initial }
+    }
+
+    private func done() {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else { return }
+        onConfirm(n)
+        dismiss()
+    }
+}
+
+struct GitHubPresetSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var tags = ""
+    @State private var route: RouteTarget = .direct
+
+    var parsedTags: [String] {
+        tags.split(whereSeparator: { $0 == "," || $0.isWhitespace })
+            .map { $0.lowercased().replacingOccurrences(of: ":", with: "-") }
+            .filter { $0.hasPrefix("geosite-") || $0.hasPrefix("geoip-") }
+    }
+
+    var body: some View {
+        SheetScaffold(title: "Preset from GitHub",
+                      message: "Rule databases from SagerNet/sing-geosite and sing-geoip, for example geosite-netflix or geoip-ru. They update daily.") {
+            FormSection {
+                FormRow(title: "Name") {
+                    TextField("", text: $name, prompt: Text("Streaming")).textFieldStyle(.plain)
+                        .multilineTextAlignment(.trailing).frame(maxWidth: 220)
+                }
+                RowDivider()
+                FormRow(title: "Databases") {
+                    TextField("", text: $tags, prompt: Text("geosite-netflix, geoip-ru")).textFieldStyle(.plain)
+                        .font(Theme.Font.mono).multilineTextAlignment(.trailing).frame(maxWidth: 240)
+                }
+                RowDivider()
+                FormRow(title: "Route") {
+                    RowPicker(selection: $route, options: RouteTarget.allCases.map { ($0, model.routeTitle($0)) })
+                }
+            }
+        } footer: {
+            Spacer()
+            Button("Cancel") { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
+            Button("Add") {
+                let n = name.isEmpty ? (parsedTags.first ?? "Preset") : name
+                let t = parsedTags
+                dismiss()
+                Task { await model.addRemotePreset(name: n, tags: t, route: route) }
+            }
+            .capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+            .disabled(parsedTags.isEmpty)
+        }
+    }
+}

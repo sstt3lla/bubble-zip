@@ -1,0 +1,325 @@
+import Foundation
+
+// MARK: - Routing mode and status
+
+/// Off = protection off; Mixed = rules decide; Proxy = everything through the
+/// active proxy; VPN = everything through the active VPN server (PLAN.md §2).
+public enum RoutingMode: String, Codable, CaseIterable, Sendable {
+    case off, mixed, proxy, vpn
+
+    public var title: String {
+        switch self {
+        case .off: "Off"
+        case .mixed: "Mixed"
+        case .proxy: "Proxy"
+        case .vpn: "VPN"
+        }
+    }
+}
+
+/// What the user sees on Home and in the menu bar.
+public enum ProtectionStatus: Equatable, Sendable {
+    case connected(RoutingMode)
+    case connecting
+    case paused(until: PauseState)
+    case noConnection(reason: String)
+    case off
+    case notInstalled
+
+    public var tagTitle: String {
+        switch self {
+        case .connected: "Connected"
+        case .connecting: "Connecting"
+        case .paused: "Paused"
+        case .noConnection: "Error"
+        case .off: "Not Connected"
+        case .notInstalled: "Not Installed"
+        }
+    }
+}
+
+// MARK: - Pause
+
+public enum PauseDuration: String, Codable, CaseIterable, Sendable {
+    case minutes15, hour1, untilRestart, untilResume
+
+    public var title: String {
+        switch self {
+        case .minutes15: "15 Minutes"
+        case .hour1: "1 Hour"
+        case .untilRestart: "Until Restart"
+        case .untilResume: "Until I Resume"
+        }
+    }
+
+    public var menuTitle: String {
+        switch self {
+        case .minutes15: "For 15 Minutes"
+        case .hour1: "For 1 Hour"
+        case .untilRestart: "Until Restart"
+        case .untilResume: "Until I Resume"
+        }
+    }
+
+    public var interval: TimeInterval? {
+        switch self {
+        case .minutes15: 15 * 60
+        case .hour1: 60 * 60
+        case .untilRestart, .untilResume: nil
+        }
+    }
+}
+
+public enum PauseState: Codable, Hashable, Sendable {
+    /// Resume at a moment in time.
+    case until(Date)
+    /// Resume at the next start of the app / Mac (boot session id stored).
+    case untilRestart(bootSession: String)
+    case indefinite
+}
+
+// MARK: - Connections
+
+public enum ProxyScheme: String, Codable, CaseIterable, Sendable {
+    case socks5, http
+
+    public var title: String { self == .socks5 ? "SOCKS5" : "HTTP" }
+}
+
+public struct ProxyConnection: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var scheme: ProxyScheme
+    public var host: String
+    public var port: Int
+    public var username: String?
+    /// The password lives in the secret store under `secretKey`.
+    public var hasPassword: Bool
+    public var country: String?
+    public var isEnabled: Bool
+
+    public init(id: UUID = UUID(), name: String, scheme: ProxyScheme = .socks5, host: String, port: Int,
+                username: String? = nil, hasPassword: Bool = false, country: String? = nil, isEnabled: Bool = true) {
+        self.id = id; self.name = name; self.scheme = scheme; self.host = host; self.port = port
+        self.username = username; self.hasPassword = hasPassword; self.country = country; self.isEnabled = isEnabled
+    }
+
+    public var secretKey: String { "proxy-\(id.uuidString)" }
+
+    /// Host with the last octet masked when it is an IPv4 address (185.143.xxx.12).
+    public var maskedHost: String {
+        let parts = host.split(separator: ".")
+        if parts.count == 4, parts.allSatisfy({ Int($0) != nil }) {
+            return "\(parts[0]).\(parts[1]).xxx.\(parts[3])"
+        }
+        return host
+    }
+}
+
+public struct VPNServer: Codable, Identifiable, Hashable, Sendable {
+    /// Stable tag in the sing-box config (`vless-3-netherlands-2`).
+    public var id: String
+    public var name: String
+    public var isSupported: Bool
+    /// Why sing-box cannot use it (for example the xhttp transport).
+    public var unsupportedReason: String?
+
+    public init(id: String, name: String, isSupported: Bool = true, unsupportedReason: String? = nil) {
+        self.id = id; self.name = name; self.isSupported = isSupported; self.unsupportedReason = unsupportedReason
+    }
+}
+
+public enum ServerSelection: Codable, Hashable, Sendable {
+    case automatic
+    case server(String)
+}
+
+public enum UpdateInterval: String, Codable, CaseIterable, Sendable {
+    case hour1, hours6, day1, manual
+
+    public var title: String {
+        switch self {
+        case .hour1: "1 Hour"
+        case .hours6: "6 Hours"
+        case .day1: "1 Day"
+        case .manual: "Manually"
+        }
+    }
+
+    public var seconds: TimeInterval? {
+        switch self {
+        case .hour1: 3600
+        case .hours6: 6 * 3600
+        case .day1: 86400
+        case .manual: nil
+        }
+    }
+}
+
+public struct VPNSubscription: Codable, Identifiable, Hashable, Sendable {
+    public enum Kind: String, Codable, Sendable { case subscription, single }
+
+    public var id: UUID
+    public var name: String
+    public var kind: Kind
+    public var servers: [VPNServer]
+    public var selection: ServerSelection
+    public var updateInterval: UpdateInterval
+    public var lastUpdated: Date?
+    public var isEnabled: Bool
+
+    public init(id: UUID = UUID(), name: String, kind: Kind = .subscription, servers: [VPNServer] = [],
+                selection: ServerSelection = .automatic, updateInterval: UpdateInterval = .hour1,
+                lastUpdated: Date? = nil, isEnabled: Bool = true) {
+        self.id = id; self.name = name; self.kind = kind; self.servers = servers; self.selection = selection
+        self.updateInterval = updateInterval; self.lastUpdated = lastUpdated; self.isEnabled = isEnabled
+    }
+
+    /// Subscription URL (or the single vless link) in the secret store.
+    public var urlSecretKey: String { "sub-url-\(id.uuidString)" }
+    /// The parsed sing-box outbounds (they hold uuids and keys) in the secret store.
+    public var outboundsSecretKey: String { "sub-outbounds-\(id.uuidString)" }
+
+    public var supportedServers: [VPNServer] { servers.filter(\.isSupported) }
+    public var unsupportedServers: [VPNServer] { servers.filter { !$0.isSupported } }
+}
+
+// MARK: - Rules
+
+public enum RouteTarget: String, Codable, CaseIterable, Sendable {
+    case proxy, vpn, direct, block
+}
+
+public enum MatchKind: String, Codable, CaseIterable, Sendable {
+    case app, website, ip, port
+
+    public var title: String {
+        switch self {
+        case .app: "App"
+        case .website: "Website"
+        case .ip: "IP"
+        case .port: "Port"
+        }
+    }
+}
+
+public struct Rule: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var kind: MatchKind
+    /// App names, domains (or `geosite:name`), IP ranges (or `geoip:name`) or ports.
+    public var values: [String]
+    /// Optional AND filter: only these websites (domains or `geosite:` / `geoip:` sets).
+    public var sites: [String]
+    public var route: RouteTarget
+    public var isEnabled: Bool
+
+    public init(id: UUID = UUID(), name: String, kind: MatchKind, values: [String], sites: [String] = [],
+                route: RouteTarget, isEnabled: Bool = true) {
+        self.id = id; self.name = name; self.kind = kind; self.values = values; self.sites = sites
+        self.route = route; self.isEnabled = isEnabled
+    }
+}
+
+public struct RemotePreset: Codable, Hashable, Sendable {
+    /// Rule-set tags, for example `geosite-category-ru`.
+    public var tags: [String]
+    /// Where it comes from, shown in the row (`sing-geosite`, `runetfreedom`).
+    public var sourceName: String
+    public var route: RouteTarget
+
+    public init(tags: [String], sourceName: String, route: RouteTarget) {
+        self.tags = tags; self.sourceName = sourceName; self.route = route
+    }
+}
+
+public struct RuleSet: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var isEnabled: Bool
+    public var rules: [Rule]
+    /// Set for presets downloaded from GitHub; `nil` for the user's own presets.
+    public var remote: RemotePreset?
+    public var lastUpdated: Date?
+
+    public init(id: UUID = UUID(), name: String, isEnabled: Bool = true, rules: [Rule] = [],
+                remote: RemotePreset? = nil, lastUpdated: Date? = nil) {
+        self.id = id; self.name = name; self.isEnabled = isEnabled; self.rules = rules
+        self.remote = remote; self.lastUpdated = lastUpdated
+    }
+
+    public var isOwn: Bool { remote == nil }
+}
+
+public struct RoutingSettings: Codable, Hashable, Sendable {
+    public var defaultRoute: RouteTarget
+    public var localNetworkDirect: Bool
+    public var blockQUIC: Bool
+    public var ruleSets: [RuleSet]
+    public var presetsAutoUpdate: Bool
+
+    public init(defaultRoute: RouteTarget = .proxy, localNetworkDirect: Bool = true, blockQUIC: Bool = true,
+                ruleSets: [RuleSet] = [], presetsAutoUpdate: Bool = true) {
+        self.defaultRoute = defaultRoute; self.localNetworkDirect = localNetworkDirect; self.blockQUIC = blockQUIC
+        self.ruleSets = ruleSets; self.presetsAutoUpdate = presetsAutoUpdate
+    }
+}
+
+// MARK: - Settings
+
+public struct AppSettings: Codable, Hashable, Sendable {
+    public var openAtLogin: Bool = true
+    public var showInMenuBar: Bool = true
+    public var defaultPause: PauseDuration = .minutes15
+    public var notifyConnectionProblems: Bool = true
+    public var notifyNewServers: Bool = true
+    public var notifyLeakProtection: Bool = true
+    public var autoInstallUpdates: Bool = true
+    public var skippedVersion: String?
+    public var lastUpdateCheck: Date?
+    /// AI agents (MCP). Optional so older saved data still loads.
+    public var agentsAllowedStored: Bool?
+    public var agentPermissionStored: AgentPermission?
+    /// The kit was taken over (its connections imported, updater and `sb` moved aside).
+    public var kitTakenOver: Bool?
+
+    public var agentsAllowed: Bool {
+        get { agentsAllowedStored ?? true }
+        set { agentsAllowedStored = newValue }
+    }
+    public var agentPermission: AgentPermission {
+        get { agentPermissionStored ?? .rules }
+        set { agentPermissionStored = newValue }
+    }
+
+    public init() {}
+}
+
+// MARK: - Whole persisted document
+
+public struct AppData: Codable, Hashable, Sendable {
+    public static let currentVersion = 1
+
+    public var version: Int = AppData.currentVersion
+    public var setupCompleted: Bool = false
+    public var mode: RoutingMode = .off
+    /// The mode to return to when protection is turned back on.
+    public var lastActiveMode: RoutingMode = .mixed
+    public var pause: PauseState?
+    public var proxies: [ProxyConnection] = []
+    public var subscriptions: [VPNSubscription] = []
+    public var activeProxyID: UUID?
+    public var activeVPNID: UUID?
+    public var routing = RoutingSettings()
+    public var settings = AppSettings()
+
+    public init() {}
+
+    public var activeProxy: ProxyConnection? {
+        proxies.first { $0.id == activeProxyID && $0.isEnabled }
+    }
+
+    public var activeVPN: VPNSubscription? {
+        subscriptions.first { $0.id == activeVPNID && $0.isEnabled }
+    }
+}

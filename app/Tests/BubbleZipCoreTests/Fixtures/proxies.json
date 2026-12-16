@@ -1,0 +1,37 @@
+{
+  "isp-main": {
+    "enabled": true,
+    "type": "socks-from-url-file",
+    "path": "SOCKS_FILE",
+    "detour": null
+  },
+  "vless-1-netherlands-2": {
+    "enabled": true,
+    "type": "vless",
+    "server": "203.0.113.2",
+    "server_port": 443,
+    "uuid": "00000000-0000-4000-8000-000000000000",
+    "flow": "xtls-rprx-vision",
+    "tls": {"enabled": true, "server_name": "www.example.com", "utls": {"enabled": true, "fingerprint": "chrome"},
+            "reality": {"enabled": true, "public_key": "PK", "short_id": "01"}}
+  },
+  "vless-2-germany-1": {
+    "enabled": true,
+    "type": "vless",
+    "server": "de.example.net",
+    "server_port": 8443,
+    "uuid": "00000000-0000-4000-8000-000000000001",
+    "transport": {"type": "ws", "path": "/ws"}
+  },
+  "vpn-auto": {
+    "enabled": true,
+    "type": "urltest",
+    "outbounds": ["vless-1-netherlands-2", "vless-2-germany-1"],
+    "url": "https://web.telegram.org/",
+    "interval": "2m",
+    "tolerance": 150,
+    "interrupt_exist_connections": true
+  },
+  "vpn-main": {"enabled": false, "type": "vless", "server": "x", "server_port": 443, "uuid": "u"},
+  "proxy-ru": {"enabled": true, "type": "socks", "server": "2001:db8::1", "server_port": 1080, "username": "u", "password": "p", "detour": "isp-main"}
+}

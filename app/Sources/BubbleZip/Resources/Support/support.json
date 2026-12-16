@@ -1,0 +1,10 @@
+{
+  "_readme": "Support popup (Support button, top right). Edit amounts and currencies here; the app reads this file at launch. A currency with an empty address shows the QR placeholder. 'uri' is what the QR code holds: {address} and {amount} (in USD) are filled in; leave it out to encode the bare address. 'qrImage' (a PNG next to this file) replaces the generated code.",
+  "title": "Support Bubble Zip",
+  "message": "Bubble Zip is free. If it helps you, you can support its development with crypto.",
+  "amountsUSD": [5, 10, 20, 50],
+  "defaultAmountUSD": 10,
+  "currencies": [
+    { "id": "usdt-trc20", "title": "USDT · TRON (TRC-20)", "address": "TAfimtp7Sgmp3vRuFkSueodFGbK6xhz5YE", "uri": "{address}" }
+  ]
+}

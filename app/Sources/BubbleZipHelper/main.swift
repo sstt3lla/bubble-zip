@@ -1,0 +1,546 @@
+import Foundation
+import Security
+import BubbleZipCore
+
+// Privileged helper, registered by the app with SMAppService.daemon. It runs
+// as root and does only the kit's root steps. Only the Bubble Zip app with
+// the same signing team may connect.
+
+enum HelperError: Error, CustomStringConvertible {
+    case step(String)
+    var description: String { if case .step(let s) = self { return s }; return "error" }
+}
+
+struct Root {
+    static let fm = FileManager.default
+
+    @discardableResult
+    static func run(_ path: String, _ args: [String], allowFail: Bool = false) throws -> String {
+        let r = Shell.run(path, args)
+        if r.status != 0 && !allowFail {
+            throw HelperError.step("\((path as NSString).lastPathComponent) \(args.joined(separator: " ")) failed: \(r.output.prefix(300))")
+        }
+        return r.output
+    }
+
+    static func write(_ data: Data, to path: String, mode: Int, owner: String = "root", group: String = "wheel") throws {
+        let tmp = path + ".tmp-\(UUID().uuidString.prefix(8))"
+        guard fm.createFile(atPath: tmp, contents: data, attributes: [.posixPermissions: mode]) else {
+            throw HelperError.step("cannot write \(path)")
+        }
+        try run("/usr/sbin/chown", ["\(owner):\(group)", tmp])
+        if fm.fileExists(atPath: path) { try fm.removeItem(atPath: path) }
+        try fm.moveItem(atPath: tmp, toPath: path)
+    }
+
+    static func mkdir(_ path: String, mode: Int) throws {
+        try fm.createDirectory(atPath: path, withIntermediateDirectories: true, attributes: nil)
+        try run("/usr/sbin/chown", ["root:wheel", path])
+        try fm.setAttributes([.posixPermissions: mode], ofItemAtPath: path)
+    }
+
+    static var serviceLoaded: Bool {
+        Shell.run("/bin/launchctl", ["print", "system/\(KitPaths.label)"]).status == 0
+    }
+
+    static func waitTun(_ tries: Int = 30) -> Bool {
+        for _ in 0..<tries {
+            if Shell.run("/sbin/ifconfig", [KitPaths.tunInterface]).status == 0 { return true }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return false
+    }
+
+    // MARK: config
+
+    /// Copies the .srs files a config refers to into the root-owned folder and
+    /// rewrites their paths, so root never reads files from the user's home.
+    static func prepareConfig(_ data: Data) throws -> Data {
+        var cfg = try JSONValue.parse(data)
+        guard case .object(var route)? = cfg["route"] else { return data }
+        let rulesDir = KitPaths.support + "/rules"
+        try mkdir(rulesDir, mode: 0o755)
+        var defs: [JSONValue] = []
+        for def in route["rule_set"]?.arrayValue ?? [] {
+            guard case .object(var d) = def, let src = d["path"]?.stringValue else { defs.append(def); continue }
+            let name = (src as NSString).lastPathComponent
+            guard name.range(of: #"^[a-z0-9][a-z0-9-]*\.srs$"#, options: .regularExpression) != nil,
+                  let bytes = fm.contents(atPath: src) else {
+                throw HelperError.step("rule database \(name) is missing or has a bad name")
+            }
+            let dst = rulesDir + "/" + name
+            try write(bytes, to: dst, mode: 0o644)
+            d["path"] = .string(dst)
+            defs.append(.object(d))
+        }
+        route["rule_set"] = .array(defs)
+        cfg["route"] = .object(route)
+        return try cfg.encoded()
+    }
+
+    static func installConfig(_ data: Data) throws {
+        let prepared = try prepareConfig(data)
+        try mkdir(KitPaths.support, mode: 0o755)
+        let candidate = KitPaths.support + "/config.candidate.json"
+        try write(prepared, to: candidate, mode: 0o600)
+        let bin = KitPaths.libexec + "/sing-box"
+        if fm.isExecutableFile(atPath: bin) {
+            let check = Shell.run(bin, ["check", "-c", candidate])
+            guard check.status == 0 else {
+                try? fm.removeItem(atPath: candidate)
+                throw HelperError.step("sing-box rejected the config: \(check.output.prefix(400))")
+            }
+        }
+        let dst = KitPaths.support + "/config.json"
+        if fm.fileExists(atPath: dst) { try fm.removeItem(atPath: dst) }
+        try fm.moveItem(atPath: candidate, toPath: dst)
+    }
+
+    // MARK: pf
+
+    static func ensureAnchorLines() throws {
+        let conf = (try? String(contentsOfFile: KitPaths.pfConf, encoding: .utf8)) ?? ""
+        let anchor = "anchor \"\(KitPaths.label)\""
+        let load = "load anchor \"\(KitPaths.label)\" from \"\(KitPaths.anchorFile)\""
+        let lines = conf.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let hasAnchor = lines.contains { $0.hasPrefix(anchor) }
+        let hasLoad = lines.contains { $0.hasPrefix("load anchor \"\(KitPaths.label)\"") }
+        guard !(hasAnchor && hasLoad) else { return }
+        let backups = KitPaths.support + "/backups"
+        try mkdir(backups, mode: 0o700)
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "")
+        try? fm.copyItem(atPath: KitPaths.pfConf, toPath: "\(backups)/pf.conf.\(stamp)")
+        var out = conf
+        if !out.hasSuffix("\n") { out += "\n" }
+        if !hasAnchor { out += "\n# sing-box global kill-switch\n\(anchor)\n" }
+        if !hasLoad { out += "\(load)\n" }
+        let tmp = KitPaths.pfConf + ".bubblezip"
+        try out.write(toFile: tmp, atomically: true, encoding: .utf8)
+        guard Shell.run("/sbin/pfctl", ["-nf", tmp]).status == 0 else {
+            try? fm.removeItem(atPath: tmp)
+            throw HelperError.step("pf did not accept the updated pf.conf; nothing changed")
+        }
+        try fm.removeItem(atPath: KitPaths.pfConf)
+        try fm.moveItem(atPath: tmp, toPath: KitPaths.pfConf)
+        try run("/usr/sbin/chown", ["root:wheel", KitPaths.pfConf])
+        try run("/sbin/pfctl", ["-f", KitPaths.pfConf], allowFail: true)
+    }
+
+    static func wallUp() throws {
+        try run("/sbin/pfctl", ["-E"], allowFail: true)
+        try run("/sbin/pfctl", ["-a", KitPaths.label, "-f", KitPaths.anchorFile])
+    }
+
+    static func wallDown() { _ = Shell.run("/sbin/pfctl", ["-a", KitPaths.label, "-F", "all"]) }
+
+    static func serviceStart() throws {
+        if serviceLoaded {
+            try run("/bin/launchctl", ["kickstart", "-k", "system/\(KitPaths.label)"])
+        } else {
+            _ = Shell.run("/bin/launchctl", ["enable", "system/\(KitPaths.label)"])
+            if Shell.run("/bin/launchctl", ["bootstrap", "system", KitPaths.plist]).status != 0 {
+                Thread.sleep(forTimeInterval: 3)
+                try run("/bin/launchctl", ["bootstrap", "system", KitPaths.plist])
+            }
+        }
+    }
+
+    static func serviceStop() {
+        _ = Shell.run("/bin/launchctl", ["bootout", "system/\(KitPaths.label)"])
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    static func liveCheck() -> Bool {
+        for _ in 0..<3 {
+            let ip = Shell.run("/usr/bin/curl", ["-s", "--noproxy", "*", "--max-time", "10", "https://api.ipify.org"]).output
+            let code = Shell.run("/usr/bin/curl", ["-s", "-o", "/dev/null", "-w", "%{http_code}", "--noproxy", "*", "--max-time", "10", "https://www.apple.com"]).output
+            if !ip.isEmpty, code != "000", !code.isEmpty { return true }
+            Thread.sleep(forTimeInterval: 2)
+        }
+        return false
+    }
+
+    // MARK: Settings Bubble Zip changes (saved once, restored on uninstall)
+
+    static var backupsDir: String { KitPaths.support + "/backups" }
+
+    static func networkServices() -> [String] {
+        Shell.run("/usr/sbin/networksetup", ["-listallnetworkservices"]).output
+            .split(separator: "\n").dropFirst().map(String.init).filter { !$0.hasPrefix("*") && !$0.isEmpty }
+    }
+
+    static func saveOnce(_ name: String, _ value: JSONValue) throws {
+        let path = backupsDir + "/" + name
+        guard !fm.fileExists(atPath: path) else { return }
+        try mkdir(backupsDir, mode: 0o700)
+        try write(try value.encoded(), to: path, mode: 0o600)
+    }
+
+    static func loadBackup(_ name: String) -> JSONValue? {
+        fm.contents(atPath: backupsDir + "/" + name).flatMap { try? JSONValue.parse($0) }
+    }
+
+    /// DNS per network service before Bubble Zip changed it ("empty" = from DHCP).
+    static func backupDNS() throws {
+        var o: [String: JSONValue] = [:]
+        for svc in networkServices() {
+            let out = Shell.run("/usr/sbin/networksetup", ["-getdnsservers", svc]).output
+            let servers = out.split(separator: "\n").map(String.init).filter { KitConfigBuilderAccess.isIP($0) }
+            o[svc] = .array((servers.isEmpty ? ["empty"] : servers).map(JSONValue.string))
+        }
+        try saveOnce("dns.json", .object(o))
+    }
+
+    static func restoreDNS() {
+        guard let o = loadBackup("dns.json")?.objectValue else { return }
+        for (svc, servers) in o { _ = Shell.run("/usr/sbin/networksetup", ["-setdnsservers", svc] + servers.stringArray) }
+        try? fm.removeItem(atPath: backupsDir + "/dns.json")
+    }
+
+    static let proxyKinds: [(get: String, set: String, state: String)] = [
+        ("-getwebproxy", "-setwebproxy", "-setwebproxystate"),
+        ("-getsecurewebproxy", "-setsecurewebproxy", "-setsecurewebproxystate"),
+        ("-getsocksfirewallproxy", "-setsocksfirewallproxy", "-setsocksfirewallproxystate"),
+    ]
+
+    static func field(_ out: String, _ key: String) -> String? {
+        out.split(separator: "\n").first { $0.hasPrefix(key + ":") }
+            .map { $0.dropFirst(key.count + 1).trimmingCharacters(in: .whitespaces) }
+    }
+
+    /// Turns every system proxy off, saving what was on.
+    static func disableSystemProxies() throws {
+        var saved: [String: JSONValue] = [:]
+        for svc in networkServices() {
+            var entry: [String: JSONValue] = [:]
+            for k in proxyKinds {
+                let out = Shell.run("/usr/sbin/networksetup", [k.get, svc]).output
+                if field(out, "Enabled") == "Yes", let host = field(out, "Server"), let port = field(out, "Port") {
+                    entry[k.set] = ["host": .string(host), "port": .string(port)]
+                }
+                _ = Shell.run("/usr/sbin/networksetup", [k.state, svc, "off"])
+            }
+            let pac = Shell.run("/usr/sbin/networksetup", ["-getautoproxyurl", svc]).output
+            if field(pac, "Enabled") == "Yes", let url = field(pac, "URL") { entry["pac"] = .string(url) }
+            _ = Shell.run("/usr/sbin/networksetup", ["-setautoproxystate", svc, "off"])
+            if !entry.isEmpty { saved[svc] = .object(entry) }
+        }
+        try saveOnce("proxies.json", .object(saved))
+    }
+
+    static func restoreSystemProxies() {
+        guard let o = loadBackup("proxies.json")?.objectValue else { return }
+        for (svc, entry) in o {
+            for k in proxyKinds {
+                guard let e = entry[k.set], let host = e["host"]?.stringValue, let port = e["port"]?.stringValue else { continue }
+                _ = Shell.run("/usr/sbin/networksetup", [k.set, svc, host, port])
+                _ = Shell.run("/usr/sbin/networksetup", [k.state, svc, "on"])
+            }
+            if let url = entry["pac"]?.stringValue {
+                _ = Shell.run("/usr/sbin/networksetup", ["-setautoproxyurl", svc, url])
+                _ = Shell.run("/usr/sbin/networksetup", ["-setautoproxystate", svc, "on"])
+            }
+        }
+        try? fm.removeItem(atPath: backupsDir + "/proxies.json")
+    }
+
+    /// The kit's `sb` would rebuild the config from its own files; moved aside while Bubble Zip runs it.
+    static func setKitCommand(enabled: Bool) throws {
+        if enabled {
+            guard fm.fileExists(atPath: KitPaths.sbDisabled) || (try? fm.destinationOfSymbolicLink(atPath: KitPaths.sbDisabled)) != nil else { return }
+            if (try? fm.destinationOfSymbolicLink(atPath: KitPaths.sbCommand)) == nil, !fm.fileExists(atPath: KitPaths.sbCommand) {
+                try fm.moveItem(atPath: KitPaths.sbDisabled, toPath: KitPaths.sbCommand)
+            }
+        } else {
+            guard let target = try? fm.destinationOfSymbolicLink(atPath: KitPaths.sbCommand), target.hasSuffix("/scripts/sb") else {
+                throw HelperError.step("/usr/local/bin/sb is not the kit's command; left as is")
+            }
+            try? fm.removeItem(atPath: KitPaths.sbDisabled)
+            try fm.moveItem(atPath: KitPaths.sbCommand, toPath: KitPaths.sbDisabled)
+        }
+    }
+
+    /// Stops another sing-box daemon. Only labels whose plist runs sing-box.
+    static func stopForeignDaemon(_ label: String) throws {
+        guard label.range(of: #"^[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil,
+              label != KitPaths.label, label != KitPaths.helperLabel else { throw HelperError.step("Not allowed: \(label)") }
+        let plist = "/Library/LaunchDaemons/\(label).plist"
+        guard let text = try? String(contentsOfFile: plist, encoding: .utf8), text.contains("sing-box") else {
+            throw HelperError.step("\(label) is not a sing-box service")
+        }
+        _ = Shell.run("/bin/launchctl", ["bootout", "system/\(label)"])
+        _ = Shell.run("/bin/launchctl", ["disable", "system/\(label)"])
+    }
+
+    // MARK: install (install.sh)
+
+    static func install(config: Data, singBoxPath: String) throws {
+        let allowed = Helper.allowedSingBoxPaths()
+        let real = (singBoxPath as NSString).resolvingSymlinksInPath
+        guard allowed.contains(where: { ($0 as NSString).resolvingSymlinksInPath == real }),
+              fm.isExecutableFile(atPath: real) else {
+            throw HelperError.step("sing-box path is not allowed: \(singBoxPath)")
+        }
+        let firstInstall = !fm.fileExists(atPath: KitPaths.plist)
+        var changed = false
+        do {
+            // 1. Root copies
+            try mkdir(KitPaths.libexec, mode: 0o755)
+            try mkdir(KitPaths.support, mode: 0o755)
+            guard let bin = fm.contents(atPath: real) else { throw HelperError.step("cannot read sing-box") }
+            try write(bin, to: KitPaths.libexec + "/sing-box", mode: 0o755)
+            try write(Data(KitPaths.runDaemonScript.utf8), to: KitPaths.libexec + "/run-daemon.sh", mode: 0o755)
+            try installConfig(config)
+            fm.createFile(atPath: KitPaths.ownershipMarker, contents: Data("installed by Bubble Zip\n".utf8),
+                          attributes: [.posixPermissions: 0o644])
+            if !fm.fileExists(atPath: KitPaths.logFile) { fm.createFile(atPath: KitPaths.logFile, contents: nil) }
+            try run("/usr/sbin/chown", ["root:wheel", KitPaths.logFile])
+            try fm.setAttributes([.posixPermissions: 0o640], ofItemAtPath: KitPaths.logFile)
+
+            // 2. Group _singbox: the wall lets only its sockets out.
+            if Shell.run("/usr/bin/dscl", [".", "-read", "/Groups/\(KitPaths.group)"]).status != 0 {
+                let used = Set(Shell.run("/usr/bin/dscl", [".", "-list", "/Groups", "PrimaryGroupID"]).output
+                    .split(separator: "\n").compactMap { $0.split(separator: " ").last.flatMap { Int($0) } })
+                var gid = 450
+                while used.contains(gid) { gid += 1 }
+                try run("/usr/bin/dscl", [".", "-create", "/Groups/\(KitPaths.group)"])
+                try run("/usr/bin/dscl", [".", "-create", "/Groups/\(KitPaths.group)", "PrimaryGroupID", "\(gid)"])
+                try run("/usr/bin/dscl", [".", "-create", "/Groups/\(KitPaths.group)", "RealName", "sing-box firewall group"])
+                try run("/usr/bin/dscl", [".", "-create", "/Groups/\(KitPaths.group)", "Password", "*"])
+            }
+
+            // 3. Service
+            changed = true
+            try write(Data(KitPaths.daemonPlist().utf8), to: KitPaths.plist, mode: 0o644)
+
+            // 4. Wall
+            let anchorTmp = KitPaths.support + "/anchor.candidate"
+            try write(Data(KitPaths.killSwitchRules.utf8), to: anchorTmp, mode: 0o644)
+            guard Shell.run("/sbin/pfctl", ["-nf", anchorTmp]).status == 0 else { throw HelperError.step("pf rules are invalid") }
+            try? fm.removeItem(atPath: KitPaths.anchorFile)
+            try fm.moveItem(atPath: anchorTmp, toPath: KitPaths.anchorFile)
+            try ensureAnchorLines()
+            try wallUp()
+
+            // 5. Start and check, then prove the wall holds without sing-box.
+            serviceStop()
+            try serviceStart()
+            guard waitTun() else { throw HelperError.step("utun99 did not come up") }
+            guard liveCheck() else { throw HelperError.step("There is no internet through sing-box. Check the proxy.") }
+            serviceStop()
+            let leak = Shell.run("/usr/bin/curl", ["-s", "-o", "/dev/null", "-w", "%{http_code}", "--noproxy", "*", "--max-time", "5", "https://1.1.1.1"]).output
+            try serviceStart()
+            guard leak == "000" || leak.isEmpty else { throw HelperError.step("The wall does not hold: HTTP \(leak) without sing-box") }
+            guard waitTun(), liveCheck() else { throw HelperError.step("The internet did not come back after the wall test") }
+        } catch {
+            if changed, firstInstall {
+                // A failed first install gives the plain internet back.
+                serviceStop()
+                try? fm.removeItem(atPath: KitPaths.plist)
+                wallDown()
+                try? fm.removeItem(atPath: KitPaths.anchorFile)
+            }
+            throw error
+        }
+    }
+
+    // MARK: uninstall (uninstall.sh)
+
+    static func uninstall() throws {
+        // Put back what Bubble Zip changed (the backups live in the folder removed below).
+        restoreDNS()
+        restoreSystemProxies()
+        try? setKitCommand(enabled: true)
+        serviceStop()
+        try? fm.removeItem(atPath: KitPaths.plist)
+        wallDown()
+        if let conf = try? String(contentsOfFile: KitPaths.pfConf, encoding: .utf8), conf.contains(KitPaths.label) {
+            try? fm.copyItem(atPath: KitPaths.pfConf, toPath: "/etc/pf.conf.before-singbox-uninstall")
+            let cleaned = conf.split(separator: "\n", omittingEmptySubsequences: false)
+                .filter { !$0.contains(KitPaths.label) && $0 != "# sing-box global kill-switch" }
+                .joined(separator: "\n")
+            let tmp = KitPaths.pfConf + ".bubblezip"
+            try cleaned.write(toFile: tmp, atomically: true, encoding: .utf8)
+            if Shell.run("/sbin/pfctl", ["-nf", tmp]).status == 0 {
+                try fm.removeItem(atPath: KitPaths.pfConf)
+                try fm.moveItem(atPath: tmp, toPath: KitPaths.pfConf)
+                _ = Shell.run("/sbin/pfctl", ["-f", KitPaths.pfConf])
+            } else {
+                try? fm.removeItem(atPath: tmp)
+            }
+        }
+        try? fm.removeItem(atPath: KitPaths.anchorFile)
+        try? fm.removeItem(atPath: KitPaths.libexec)
+        try? fm.removeItem(atPath: KitPaths.support)
+        try? fm.removeItem(atPath: KitPaths.logFile)
+        _ = Shell.run("/usr/bin/dscl", [".", "-delete", "/Groups/\(KitPaths.group)"])
+    }
+}
+
+final class Helper: NSObject, BubbleZipHelperProtocol {
+    static func allowedSingBoxPaths() -> [String] {
+        var resources: [URL] = []
+        // Installed by the .pkg: the app path comes from the installer's pin file.
+        if let text = try? String(contentsOfFile: KitPaths.helperClientPin, encoding: .utf8),
+           let app = KitPaths.readClientPin(text).app {
+            resources.append(URL(fileURLWithPath: app).appendingPathComponent("Contents/Resources"))
+        }
+        // Registered with SMAppService: the helper lives at <App>.app/Contents/MacOS/BubbleZipHelper.
+        let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        resources.append(exe.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources"))
+        return resources.flatMap { KitPaths.singBoxCandidates(bundleResources: $0) }
+    }
+
+    /// True when this helper was installed by the .pkg (not inside the app bundle).
+    static var installedByPackage: Bool {
+        URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().path == KitPaths.helperInstalledBinary
+    }
+
+    private func guarded(_ reply: @escaping (String?) -> Void, _ body: () throws -> Void) {
+        do { try body(); reply(nil) } catch { reply(String(describing: error)) }
+    }
+
+    func version(reply: @escaping (String) -> Void) { reply("1") }
+
+    func install(config: Data, singBoxPath: String, reply: @escaping (String?) -> Void) {
+        guarded(reply) { try Root.install(config: config, singBoxPath: singBoxPath) }
+    }
+
+    func start(config: Data, reply: @escaping (String?) -> Void) {
+        guarded(reply) {
+            guard FileManager.default.fileExists(atPath: KitPaths.plist) else { throw HelperError.step("The service is not installed") }
+            try Root.installConfig(config)
+            try Root.ensureAnchorLines()
+            try Root.wallUp()
+            try Root.serviceStart()
+            _ = Root.waitTun(16)
+        }
+    }
+
+    func stop(reply: @escaping (String?) -> Void) {
+        guarded(reply) { Root.serviceStop(); Root.wallDown() }
+    }
+
+    func apply(config: Data, reply: @escaping (String?) -> Void) {
+        guarded(reply) {
+            try Root.installConfig(config)
+            if Root.serviceLoaded {
+                try Root.run("/bin/launchctl", ["kickstart", "-k", "system/\(KitPaths.label)"])
+                _ = Root.waitTun(16)
+            }
+        }
+    }
+
+    func repairAnchor(reply: @escaping (String?) -> Void) {
+        guarded(reply) {
+            try Root.ensureAnchorLines()
+            if Root.serviceLoaded { try Root.wallUp() }
+        }
+    }
+
+    func setDNS(servers: [String], reply: @escaping (String?) -> Void) {
+        guarded(reply) {
+            let valid = servers.allSatisfy { $0 == "empty" || KitConfigBuilderAccess.isIP($0) }
+            guard valid, !servers.isEmpty else { throw HelperError.step("Only IP addresses are accepted") }
+            try Root.backupDNS()
+            let list = Shell.run("/usr/sbin/networksetup", ["-listallnetworkservices"]).output
+                .split(separator: "\n").dropFirst().map(String.init).filter { !$0.hasPrefix("*") }
+            for svc in list {
+                _ = Shell.run("/usr/sbin/networksetup", ["-setdnsservers", svc] + servers)
+            }
+        }
+    }
+
+    func readLog(lines: Int, reply: @escaping (String?, String?) -> Void) {
+        guard let h = FileHandle(forReadingAtPath: KitPaths.logFile) else { reply("", nil); return }
+        defer { try? h.close() }
+        let size = (try? h.seekToEnd()) ?? 0
+        let chunk = UInt64(min(max(lines, 1), 2000) * 400)
+        try? h.seek(toOffset: size > chunk ? size - chunk : 0)
+        let text = String(decoding: (try? h.readToEnd()) ?? Data(), as: UTF8.self)
+        reply(text.split(separator: "\n").suffix(lines).joined(separator: "\n"), nil)
+    }
+
+    func wallRuleCount(reply: @escaping (Int) -> Void) {
+        let out = Shell.run("/sbin/pfctl", ["-a", KitPaths.label, "-sr"]).output
+        reply(out.split(separator: "\n").count)
+    }
+
+    func disableSystemProxies(reply: @escaping (String?) -> Void) {
+        guarded(reply) { try Root.disableSystemProxies() }
+    }
+
+    func stopForeignDaemon(label: String, reply: @escaping (String?) -> Void) {
+        guarded(reply) { try Root.stopForeignDaemon(label) }
+    }
+
+    func setKitCommand(enabled: Bool, reply: @escaping (String?) -> Void) {
+        guarded(reply) { try Root.setKitCommand(enabled: enabled) }
+    }
+
+    func uninstall(reply: @escaping (String?) -> Void) {
+        guarded(reply) { try Root.uninstall() }
+        // A helper installed by the .pkg removes itself too, after answering.
+        if Helper.installedByPackage {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+                try? FileManager.default.removeItem(atPath: KitPaths.helperDaemonPlist)
+                try? FileManager.default.removeItem(atPath: KitPaths.helperClientPin)
+                try? FileManager.default.removeItem(atPath: KitPaths.helperInstalledBinary)
+                _ = Shell.run("/bin/launchctl", ["bootout", "system/\(KitPaths.helperLabel)"])
+                exit(0)
+            }
+        }
+    }
+}
+
+enum KitConfigBuilderAccess {
+    static func isIP(_ s: String) -> Bool {
+        var a4 = in_addr(), a6 = in6_addr()
+        return inet_pton(AF_INET, s, &a4) == 1 || inet_pton(AF_INET6, s, &a6) == 1
+    }
+}
+
+final class Delegate: NSObject, NSXPCListenerDelegate {
+    /// Only the app signed by the same team (or, for unsigned dev builds, the
+    /// same bundle id) may talk to the helper.
+    static func clientRequirement() -> String {
+        // Installed by the .pkg: only the exact app build the installer pinned.
+        if let text = try? String(contentsOfFile: KitPaths.helperClientPin, encoding: .utf8) {
+            let hashes = KitPaths.readClientPin(text).cdhashes
+            if !hashes.isEmpty {
+                let any = hashes.map { "cdhash H\"\($0)\"" }.joined(separator: " or ")
+                return "identifier \"\(KitPaths.appBundleID)\" and (\(any))"
+            }
+        }
+        var code: SecCode?
+        var info: CFDictionary?
+        if SecCodeCopySelf([], &code) == errSecSuccess, let code {
+            var staticCode: SecStaticCode?
+            if SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+               SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+               let team = (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty {
+                return "identifier \"\(KitPaths.appBundleID)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
+            }
+        }
+        NSLog("BubbleZipHelper: unsigned build, accepting clients by bundle id only")
+        return "identifier \"\(KitPaths.appBundleID)\""
+    }
+
+    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection conn: NSXPCConnection) -> Bool {
+        conn.setCodeSigningRequirement(Self.clientRequirement())
+        conn.exportedInterface = NSXPCInterface(with: BubbleZipHelperProtocol.self)
+        conn.exportedObject = Helper()
+        conn.resume()
+        return true
+    }
+}
+
+if CommandLine.arguments.contains("--version") {
+    print("BubbleZipHelper 1")
+    exit(0)
+}
+let delegate = Delegate()
+let listener = NSXPCListener(machServiceName: KitPaths.helperLabel)
+listener.delegate = delegate
+listener.resume()
+RunLoop.main.run()

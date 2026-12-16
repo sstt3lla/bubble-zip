@@ -1,0 +1,414 @@
+import SwiftUI
+import BubbleZipCore
+
+/// Tab 1. Mascot and status, routing mode, active connections, issues, traffic.
+struct HomeView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: Theme.Gap.section) {
+            HomeHeader()
+            if let request = model.pendingAgentRequest {
+                AgentRequestBanner(request: request)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            if !model.issues.isEmpty {
+                VStack(spacing: Theme.Gap.stackMd) {
+                    ForEach(model.issues) { issue in
+                        IssueBannerView(issue: issue) { model.perform(issue.action) }
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
+            }
+            if model.status == .notInstalled {
+                Button("Open Setup Assistant") { model.openSetupWindow?() }
+                    .capsuleButton(prominent: true)
+                    .controlSize(.large)
+            }
+            ConnectionCards()
+            if showsTraffic { TrafficSection() }
+        }
+        .animation(.smooth(duration: 0.35), value: model.issues)
+        .animation(.smooth(duration: 0.35), value: model.pendingAgentRequest)
+    }
+
+    /// As in the mockups: no traffic while there is no connection.
+    private var showsTraffic: Bool {
+        switch model.status {
+        case .noConnection, .notInstalled: false
+        default: true
+        }
+    }
+}
+
+struct HomeHeader: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: Theme.Gap.homeHeader) {
+            BubbleMascot(mood: model.palette)
+            VStack(spacing: Theme.Gap.stackXs) {
+                SwapText(text: model.headerTitle, font: Theme.Font.title, color: Theme.labelPrimary)
+                SwapText(text: model.headerSubtitle, font: Theme.Font.callout, color: Theme.labelSecondary, delay: 0.04)
+            }
+            .accessibilityElement(children: .combine)
+            ModePicker()
+        }
+        .padding(Theme.Pad.card)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// Text that changes without letting old and new glyphs mix: the old line
+/// leaves at once (quick fade and blur), the new one arrives a moment later
+/// with a soft blur-in and a 4 pt rise.
+struct SwapText: View {
+    let text: String
+    let font: Font
+    let color: Color
+    var delay: Double = 0
+
+    var body: some View {
+        ZStack {
+            Text(text)
+                .font(font)
+                .foregroundStyle(color)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .id(text)
+                .transition(.asymmetric(
+                    insertion: .modifier(active: BlurRise(amount: 1), identity: BlurRise(amount: 0))
+                        .animation(.smooth(duration: 0.32).delay(0.12 + delay)),
+                    removal: .modifier(active: BlurRise(amount: -1), identity: BlurRise(amount: 0))
+                        .animation(.easeIn(duration: 0.12))))
+        }
+        .frame(maxWidth: .infinity)
+        .animation(.smooth(duration: 0.3), value: text)
+    }
+}
+
+private struct BlurRise: ViewModifier {
+    /// 1 = arriving (below, blurred, clear), -1 = leaving (above, blurred, clear), 0 = in place.
+    let amount: CGFloat
+    func body(content: Content) -> some View {
+        content
+            .opacity(amount == 0 ? 1 : 0)
+            .blur(radius: abs(amount) * 6)
+            .offset(y: amount * 4)
+    }
+}
+
+/// Off stands apart; Mixed / Proxy / VPN share one segmented capsule
+/// (native segmented look, custom only for the per-mode icon colors).
+struct ModePicker: View {
+    @Environment(AppModel.self) private var model
+    @Namespace private var selection
+
+    /// The user's latest tap wins at once; the service catches up behind it.
+    var selected: RoutingMode { model.requestedMode ?? model.effectiveMode }
+
+    var body: some View {
+        HStack(spacing: Theme.Gap.stackXs) {
+            group([.off])
+            group([.mixed, .proxy, .vpn])
+        }
+        .disabled(!model.snapshot.serviceInstalled)
+    }
+
+    private func group(_ modes: [RoutingMode]) -> some View {
+        HStack(spacing: 2) {
+            ForEach(modes, id: \.self) { mode in segment(mode) }
+        }
+        .padding(4)
+        .background(Theme.fillTertiary, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.glassBorder, lineWidth: 0.5))
+    }
+
+    private func segment(_ mode: RoutingMode) -> some View {
+        let isOn = selected == mode
+        return Button {
+            model.requestMode(mode)
+        } label: {
+            HStack(spacing: Theme.Gap.inlineSm) {
+                ZStack {
+                    if isOn && model.switchingMode {
+                        ProgressView().controlSize(.mini).transition(.opacity)
+                    } else {
+                        Icon(icon(mode), size: 14)
+                            .foregroundStyle(isOn ? tint(mode) : Theme.labelSecondary)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(width: 14, height: 14)
+                .animation(.easeOut(duration: 0.15), value: model.switchingMode)
+                Text(mode.title)
+                    .font(isOn ? Theme.Font.bodyMedium : Theme.Font.body)
+                    .foregroundStyle(isOn ? Theme.labelPrimary : Theme.labelSecondary)
+            }
+            .padding(.horizontal, Theme.Pad.segmentX)
+            .padding(.vertical, Theme.Pad.segmentY)
+            .background {
+                if isOn {
+                    Capsule()
+                        .fill(Theme.selectedSegment)
+                        .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
+                        .matchedGeometryEffect(id: "segment-\(mode == .off ? "off" : "on")", in: selection)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .animation(.snappy(duration: 0.3), value: selected)
+        .accessibilityLabel("\(mode.title) mode")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .help(help(mode))
+    }
+
+    func icon(_ m: RoutingMode) -> String {
+        switch m {
+        case .off: "outline/power"
+        case .mixed: "outline/arrows-shuffle"
+        case .proxy: "filled/server"
+        case .vpn: "filled/shield-lock"
+        }
+    }
+
+    func tint(_ m: RoutingMode) -> Color {
+        switch m {
+        case .off: Theme.red
+        case .mixed: Theme.green
+        case .proxy: Theme.blue
+        case .vpn: Theme.purple
+        }
+    }
+
+    func help(_ m: RoutingMode) -> String {
+        switch m {
+        case .off: "Protection off: apps connect directly"
+        case .mixed: "Your rules decide: proxy, VPN or direct"
+        case .proxy: "Everything through the active proxy"
+        case .vpn: "Everything through the active VPN server"
+        }
+    }
+}
+
+struct ConnectionCards: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.Gap.stackMd) {
+            proxyCard
+            vpnCard
+        }
+    }
+
+    private var inUse: (proxy: Bool, vpn: Bool) {
+        guard model.snapshot.serviceRunning, model.data.pause == nil else { return (false, false) }
+        switch model.data.mode {
+        case .off: return (false, false)
+        case .proxy: return (true, false)
+        case .vpn: return (false, true)
+        case .mixed:
+            let rules = KitExporter.kitRules(model.data.routing)
+            let vpnUsed = model.data.routing.defaultRoute == .vpn || rules.contains { $0["outbound"] == "vpn-auto" }
+            let proxyUsed = model.data.routing.defaultRoute == .proxy || rules.contains { $0["outbound"] == "isp-main" }
+            return (proxyUsed, vpnUsed)
+        }
+    }
+
+    @ViewBuilder private var proxyCard: some View {
+        if let p = model.data.activeProxy {
+            let state: LatencyState = !inUse.proxy ? .notInUse : (model.latency[p.id.uuidString] ?? .testing)
+            ConnectionCard(icon: "filled/server", tint: Theme.blue, title: p.name, latency: state,
+                           score: model.proxyScoreTarget.map { ScoreInfo(report: model.ipScores[$0.key], checking: model.scoring.contains($0.key)) },
+                           subtitle: [p.scheme.title, p.maskedHost, p.country].compactMap { $0 }.joined(separator: " · ")) {
+                model.selectedTab = .connections
+            }
+        } else {
+            ConnectionCard(icon: "filled/server", tint: Theme.gray, title: "Add Proxy", latency: nil,
+                           subtitle: "SOCKS5 or HTTP proxy") { model.selectedTab = .connections }
+        }
+    }
+
+    @ViewBuilder private var vpnCard: some View {
+        if let v = model.data.activeVPN {
+            let mode: String = { if case .server = v.selection { return "Manual" }; return "Automatic" }()
+            let state: LatencyState = !inUse.vpn ? .notInUse : (model.latency["vpn"] ?? .testing)
+            ConnectionCard(icon: "filled/shield-lock", tint: Theme.purple, title: v.name, latency: state,
+                           score: model.vpnScoreTarget.map { ScoreInfo(report: model.ipScores[$0.key], checking: model.scoring.contains($0.key)) },
+                           subtitle: [model.currentServerName, mode].compactMap { $0 }.joined(separator: " · ")) {
+                model.selectedTab = .connections
+            }
+        } else {
+            ConnectionCard(icon: "filled/shield-lock", tint: Theme.gray, title: "Add VPN", latency: nil,
+                           subtitle: "VLESS link or subscription") { model.selectedTab = .connections }
+        }
+    }
+}
+
+struct ScoreInfo {
+    var report: IPPassport.Report?
+    var checking: Bool
+}
+
+struct ConnectionCard: View {
+    let icon: String
+    let tint: Color
+    let title: String
+    let latency: LatencyState?
+    var score: ScoreInfo? = nil
+    let subtitle: String
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: Theme.Gap.stackMd) {
+                HStack {
+                    IconTile(icon: icon, tint: tint, size: .md)
+                    Spacer()
+                    if let score { ScoreTag(report: score.report, checking: score.checking) }
+                    Icon("outline/chevron-right", size: 16).foregroundStyle(Theme.labelTertiary)
+                }
+                VStack(alignment: .leading, spacing: Theme.Gap.stackXxs) {
+                    HStack(spacing: Theme.Gap.inlineMd) {
+                        Text(title).font(Theme.Font.title3).foregroundStyle(Theme.labelPrimary).lineLimit(1)
+                        if let latency { LatencyLabel(state: latency).fixedSize() }
+                    }
+                    Text(subtitle)
+                        .font(Theme.Font.subheadline)
+                        .foregroundStyle(Theme.labelSecondary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(Theme.Pad.card)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(hover ? Theme.fillTertiary : Theme.fillQuaternary,
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .accessibilityLabel("\(title), \(latency.map { LatencyLabel(state: $0).text } ?? ""), \(subtitle)")
+        .accessibilityHint("Opens Connections")
+    }
+}
+
+struct TrafficSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        FormSection(title: "Traffic by Route") {
+            row(title: model.data.activeProxy?.name ?? "Proxy", icon: "filled/server", tint: Theme.blue,
+                tag: KitExporter.proxyTag, subtitle: proxySubtitle)
+            RowDivider(iconInset: true)
+            row(title: model.data.activeVPN?.name ?? "VPN", icon: "filled/shield-lock", tint: Theme.purple,
+                tag: KitExporter.vpnTag, subtitle: vpnSubtitle)
+            RowDivider(iconInset: true)
+            row(title: "Direct", icon: "filled/globe", tint: Theme.labelTertiary, tag: "direct", subtitle: directSubtitle)
+        }
+    }
+
+    private func apps(_ tag: String) -> Int { model.traffic.apps[tag]?.count ?? 0 }
+
+    /// "Everything · 31 apps", or just "Everything" when nothing was counted yet.
+    private func withApps(_ base: String, _ tag: String) -> String {
+        apps(tag) > 0 ? "\(base) · \(apps(tag)) apps" : base
+    }
+
+    private var proxySubtitle: String {
+        switch model.data.mode {
+        case .vpn: return "Not in use in VPN mode"
+        case .proxy: return withApps("Everything", KitExporter.proxyTag)
+        default:
+            let names = ruleNames(.proxy)
+            if model.data.routing.defaultRoute == .proxy { return withApps("Default route", KitExporter.proxyTag) }
+            return names.isEmpty ? "No rules" : names
+        }
+    }
+
+    private var vpnSubtitle: String {
+        switch model.data.mode {
+        case .proxy: return "Not in use in Proxy mode"
+        case .vpn: return withApps("Everything", KitExporter.vpnTag)
+        default:
+            if model.data.routing.defaultRoute == .vpn { return withApps("Default route", KitExporter.vpnTag) }
+            let names = ruleNames(.vpn)
+            return names.isEmpty ? "No rules" : names
+        }
+    }
+
+    private var directSubtitle: String {
+        let local = model.data.routing.localNetworkDirect ? "local network" : ""
+        guard model.data.mode == .mixed else { return model.data.routing.localNetworkDirect ? "Local network only" : "Not in use" }
+        let names = ruleNames(.direct)
+        return [names, local].filter { !$0.isEmpty }.joined(separator: ", ").capitalizedFirst
+    }
+
+    /// Short names of enabled rules with that route: "Telegram, SSH".
+    private func ruleNames(_ route: RouteTarget) -> String {
+        var names: [String] = []
+        for set in model.data.routing.ruleSets where set.isEnabled {
+            if let r = set.remote, r.route == route { names.append(set.name) }
+            for rule in set.rules where rule.isEnabled && rule.route == route && set.remote == nil {
+                let short = rule.name.components(separatedBy: CharacterSet(charactersIn: "(,")).first?
+                    .trimmingCharacters(in: .whitespaces) ?? rule.name
+                if !names.contains(where: { short.hasPrefix($0) || $0.hasPrefix(short) }) { names.append(short) }
+            }
+        }
+        return names.prefix(3).joined(separator: ", ")
+    }
+
+    private func row(title: String, icon: String, tint: Color, tag: String, subtitle: String) -> some View {
+        FormRow(title: title, subtitle: subtitle, icon: icon, tint: tint) {
+            Text(Self.bytes(model.traffic.bytes[tag] ?? 0))
+                .font(Theme.Font.body)
+                .foregroundStyle(Theme.labelSecondary)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(.default, value: model.traffic.bytes[tag] ?? 0)
+        }
+    }
+
+    static func bytes(_ b: Int64) -> String {
+        let f = ByteCountFormatter()
+        f.countStyle = .decimal
+        f.allowedUnits = [.useKB, .useMB, .useGB, .useTB]
+        f.includesActualByteCount = false
+        return b == 0 ? "0 KB" : f.string(fromByteCount: b)
+    }
+}
+
+extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
+/// An AI agent asks to change protection. Agents can never do it themselves;
+/// this is the only place where such a request is carried out.
+struct AgentRequestBanner: View {
+    let request: AgentChangeRequest
+    @Environment(AppModel.self) private var model
+    @State private var answering = false
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Theme.Gap.inlineLg) {
+            Icon("filled/info-circle", size: 16).foregroundStyle(Theme.blue)
+            VStack(alignment: .leading, spacing: Theme.Gap.stackXxs) {
+                Text("An AI agent asks: \(request.title)").font(Theme.Font.calloutSemibold).foregroundStyle(Theme.labelPrimary)
+                Text("“\(request.reason)”").font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Decline") { answer(false) }.capsuleButton().disabled(answering)
+            Button("Approve") { answer(true) }.capsuleButton(prominent: true).disabled(answering)
+        }
+        .padding(Theme.Pad.banner)
+        .background(Theme.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.section, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func answer(_ yes: Bool) {
+        answering = true
+        Task { await model.answerAgentRequest(approve: yes); answering = false }
+    }
+}

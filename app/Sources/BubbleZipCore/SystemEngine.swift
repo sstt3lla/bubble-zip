@@ -1,0 +1,498 @@
+import AppKit
+import Foundation
+import Network
+import ServiceManagement
+import SystemConfiguration
+
+/// The real engine: root steps go to the privileged helper over XPC; status
+/// is read without privileges; live data comes from sing-box's Clash API.
+public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
+    public let isSandbox = false
+    private let clash: ClashAPI
+    let bundleResources: URL?
+    private let updateRepository: String?
+    private let workDirectory: URL
+    private let lock = NSLock()
+    private var trafficMemory: [String: (outbound: String, bytes: Int64, app: String?)] = [:]
+
+    public init(clashSecret: String, bundleResources: URL?, updateRepository: String?, workDirectory: URL) {
+        self.clash = ClashAPI(secret: clashSecret)
+        self.bundleResources = bundleResources
+        self.updateRepository = updateRepository
+        self.workDirectory = workDirectory
+    }
+
+    // MARK: Helper
+
+    public static var helperService: SMAppService { SMAppService.daemon(plistName: KitPaths.helperPlistName) }
+
+    /// Registers the helper; macOS asks the user to approve it once in
+    /// System Settings → Login Items & Extensions.
+    /// Installed by the .pkg (no Developer ID): nothing to register.
+    public static var helperInstalledByPackage: Bool {
+        FileManager.default.fileExists(atPath: KitPaths.helperDaemonPlist)
+    }
+
+    public func ensureHelper() throws {
+        if Self.helperInstalledByPackage { return }
+        let svc = Self.helperService
+        switch svc.status {
+        case .enabled: return
+        case .requiresApproval:
+            SMAppService.openSystemSettingsLoginItems()
+            throw EngineError.helperNeedsApproval
+        default:
+            do { try svc.register() } catch {
+                if svc.status == .requiresApproval {
+                    SMAppService.openSystemSettingsLoginItems()
+                    throw EngineError.helperNeedsApproval
+                }
+                throw EngineError.failed("The helper could not be registered: \(error.localizedDescription)")
+            }
+            if svc.status == .requiresApproval {
+                SMAppService.openSystemSettingsLoginItems()
+                throw EngineError.helperNeedsApproval
+            }
+        }
+    }
+
+    private func withHelper<T>(_ body: @escaping (BubbleZipHelperProtocol, @escaping (Result<T, Error>) -> Void) -> Void) async throws -> T {
+        try ensureHelper()
+        return try await withCheckedThrowingContinuation { cont in
+            let conn = NSXPCConnection(machServiceName: KitPaths.helperLabel, options: .privileged)
+            conn.remoteObjectInterface = NSXPCInterface(with: BubbleZipHelperProtocol.self)
+            let once = OnceBox()
+            conn.resume()
+            let proxy = conn.remoteObjectProxyWithErrorHandler { error in
+                once.run { cont.resume(throwing: EngineError.failed("The helper did not answer: \(error.localizedDescription)")) }
+                conn.invalidate()
+            }
+            guard let helper = proxy as? BubbleZipHelperProtocol else {
+                once.run { cont.resume(throwing: EngineError.helperUnavailable) }
+                return
+            }
+            body(helper) { result in
+                once.run { cont.resume(with: result) }
+                conn.invalidate()
+            }
+        }
+    }
+
+    func helperCallBridge(_ body: @escaping (BubbleZipHelperProtocol, @escaping (String?) -> Void) -> Void) async throws {
+        try await helperCall(body)
+    }
+
+    private func helperCall(_ body: @escaping (BubbleZipHelperProtocol, @escaping (String?) -> Void) -> Void) async throws {
+        let _: Void = try await withHelper { helper, done in
+            body(helper) { err in done(err.map { .failure(EngineError.failed($0)) } ?? .success(())) }
+        }
+    }
+
+    private func singBoxPath() -> String? {
+        KitPaths.singBoxCandidates(bundleResources: bundleResources).first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    // MARK: Status
+
+    public func snapshot() async -> SystemSnapshot {
+        var s = SystemSnapshot()
+        s.singBoxAvailable = singBoxPath() != nil
+        s.helperReady = Self.helperInstalledByPackage || Self.helperService.status == .enabled
+        s.serviceInstalled = FileManager.default.fileExists(atPath: KitPaths.plist)
+        s.serviceRunning = Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).status == 0
+        let ifaces = Interfaces.current()
+        s.tunUp = ifaces.keys.contains(KitPaths.tunInterface)
+        let pfConf = (try? String(contentsOfFile: KitPaths.pfConf, encoding: .utf8)) ?? ""
+        s.anchorInPFConf = !s.serviceInstalled || pfConf.contains("anchor \"\(KitPaths.label)\"")
+        if s.helperReady, s.serviceInstalled {
+            let count: Int? = try? await withHelper { h, done in h.wallRuleCount { done(.success($0)) } }
+            s.wallLoaded = (count ?? 0) > 0 && s.anchorInPFConf
+        } else {
+            s.wallLoaded = s.serviceRunning && s.anchorInPFConf
+        }
+        s.systemDNS = Self.systemDNS()
+        // Another VPN: a tunnel interface with an IPv4 address other than ours.
+        s.otherVPN = ifaces.first { name, addrs in
+            (name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp")) && name != KitPaths.tunInterface
+                && addrs.contains { !$0.contains(":") }
+        }.map { "Another VPN is active (\($0.key))" }
+        return s
+    }
+
+    public static func systemDNS() -> [String] {
+        guard let store = SCDynamicStoreCreate(nil, "BubbleZip" as CFString, nil, nil),
+              let dict = SCDynamicStoreCopyValue(store, "State:/Network/Global/DNS" as CFString) as? [String: Any],
+              let servers = dict["ServerAddresses"] as? [String] else { return [] }
+        return servers
+    }
+
+    // MARK: Actions
+
+    public func install(config: Data) async throws {
+        guard let path = singBoxPath() else { throw EngineError.singBoxMissing }
+        try await helperCall { $0.install(config: config, singBoxPath: path, reply: $1) }
+        lock.withLock { trafficMemory = [:] }
+    }
+
+    public func start(config: Data) async throws {
+        try await helperCall { $0.start(config: config, reply: $1) }
+        lock.withLock { trafficMemory = [:] }
+    }
+
+    public func stop() async throws { try await helperCall { $0.stop(reply: $1) } }
+    public func apply(config: Data) async throws { try await helperCall { $0.apply(config: config, reply: $1) } }
+    public func repairLeakProtection() async throws { try await helperCall { $0.repairAnchor(reply: $1) } }
+    public func setSystemDNS(_ servers: [String]) async throws { try await helperCall { $0.setDNS(servers: servers, reply: $1) } }
+    public func uninstall() async throws { try await helperCall { $0.uninstall(reply: $1) } }
+
+    public func log(lines: Int) async throws -> [String] {
+        let text: String = try await withHelper { h, done in
+            h.readLog(lines: lines) { text, err in
+                if let err { done(.failure(EngineError.failed(err))) } else { done(.success(text ?? "")) }
+            }
+        }
+        return text.split(whereSeparator: \.isNewline).map(String.init)
+    }
+
+    public func logSize() async -> Int64? {
+        (try? FileManager.default.attributesOfItem(atPath: KitPaths.logFile)[.size] as? NSNumber)?.int64Value
+    }
+
+    // MARK: Live data
+
+    public func latency(tag: String, host: String?, port: Int?) async -> Int? {
+        if Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).status == 0, let d = await clash.delay(tag) { return d }
+        guard let host, let port else { return nil }
+        return await Self.tcpConnectTime(host: host, port: port)
+    }
+
+    public static func tcpConnectTime(host: String, port: Int, timeout: TimeInterval = 5) async -> Int? {
+        guard let p = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return nil }
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: p, using: .tcp)
+        let start = Date()
+        let once = OnceBox()
+        return await withCheckedContinuation { cont in
+            conn.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    once.run { cont.resume(returning: Int(Date().timeIntervalSince(start) * 1000)) }
+                    conn.cancel()
+                case .failed, .cancelled:
+                    once.run { cont.resume(returning: nil) }
+                case .waiting:
+                    once.run { cont.resume(returning: nil) }
+                    conn.cancel()
+                default: break
+                }
+            }
+            conn.start(queue: .global())
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                once.run { cont.resume(returning: nil) }
+                conn.cancel()
+            }
+        }
+    }
+
+    public func traffic() async -> TrafficSnapshot? {
+        var memory = lock.withLock { trafficMemory }
+        let snap = await clash.traffic(memory: &memory)
+        lock.withLock { trafficMemory = memory }
+        return snap
+    }
+
+    public func currentServer(group: String) async -> String? { await clash.now(group) }
+
+    public func liveConnections() async -> [LiveConnection] {
+        guard Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).status == 0 else { return [] }
+        return await clash.connections()
+    }
+    public func selectServer(_ id: String, group: String) async throws { try await clash.select(id, group: group) }
+
+    // MARK: Safe test (Setup Assistant)
+
+    public func runSafeTest(config: Data, hasVPN: Bool, update: @escaping @Sendable (TestStep) -> Void) async -> Bool {
+        func step(_ k: TestStep.Kind, _ s: TestStepState) { update(TestStep(kind: k, state: s)) }
+        guard let bin = singBoxPath() else {
+            step(.proxyResponds, .failed(EngineError.singBoxMissing.localizedDescription)); return false
+        }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: workDirectory, withIntermediateDirectories: true)
+        let cfgURL = workDirectory.appendingPathComponent("config-test.json")
+        defer { try? fm.removeItem(at: cfgURL) }
+        do {
+            try config.write(to: cfgURL, options: .atomic)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: cfgURL.path)
+        } catch {
+            step(.proxyResponds, .failed(error.localizedDescription)); return false
+        }
+
+        // Direct address before the test (the wall is not up yet).
+        let direct = URLSession(configuration: .ephemeral)
+        let before = try? await String(decoding: direct.data(from: URL(string: "https://api.ipify.org")!).0, as: UTF8.self)
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: bin)
+        proc.arguments = ["run", "-c", cfgURL.path, "-D", workDirectory.path]
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        step(.proxyResponds, .running)
+        do { try proc.run() } catch {
+            step(.proxyResponds, .failed("sing-box did not start: \(error.localizedDescription)")); return false
+        }
+        defer { proc.terminate() }
+        try? await Task.sleep(for: .seconds(1.5))
+        guard proc.isRunning else {
+            step(.proxyResponds, .failed("sing-box stopped right away. The config was rejected.")); return false
+        }
+
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.connectionProxyDictionary = ["SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": KitExporter.testPort]
+        cfg.timeoutIntervalForRequest = 12
+        let via = URLSession(configuration: cfg)
+
+        let t0 = Date()
+        guard let after = try? await String(decoding: via.data(from: URL(string: "https://api.ipify.org")!).0, as: UTF8.self) else {
+            step(.proxyResponds, .failed("The proxy did not answer. Check the address and the password."))
+            return false
+        }
+        step(.proxyResponds, .passed(detail: "\(Int(Date().timeIntervalSince(t0) * 1000)) ms"))
+        step(.addressChanges, .running)
+        if let before, before == after {
+            step(.addressChanges, .failed("The address did not change (\(after)). Is this the right proxy?"))
+            return false
+        }
+        step(.addressChanges, .passed(detail: "\(before ?? "?") → \(after)"))
+
+        step(.encryptedDNS, .running)
+        // A host name through SOCKS is resolved by sing-box over DNS-over-HTTPS.
+        if (try? await via.data(from: URL(string: "https://www.cloudflare.com/cdn-cgi/trace")!)) != nil {
+            step(.encryptedDNS, .passed(detail: nil))
+        } else {
+            step(.encryptedDNS, .failed("Names could not be resolved through the proxy.")); return false
+        }
+        if hasVPN {
+            step(.telegramVPN, .running)
+            if (try? await via.data(from: URL(string: "https://web.telegram.org/")!)) != nil {
+                step(.telegramVPN, .passed(detail: nil))
+            } else {
+                step(.telegramVPN, .failed("Telegram did not open through the VPN. You can continue and fix it later."))
+            }
+        } else {
+            step(.telegramVPN, .skipped)
+        }
+        return true
+    }
+
+    // MARK: Misc
+
+    public func fetch(_ url: URL) async throws -> Data {
+        var req = URLRequest(url: url, timeoutInterval: 30)
+        req.setValue("BubbleZip/1.0 (sing-box)", forHTTPHeaderField: "User-Agent")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw LinkError.http(http.statusCode) }
+        return data
+    }
+
+    public func probe(_ url: URL, via route: RouteTarget) async throws -> Data {
+        let cfg = URLSessionConfiguration.ephemeral
+        let port = route == .vpn ? KitExporter.probeVPNPort : KitExporter.probeProxyPort
+        cfg.connectionProxyDictionary = ["SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": port]
+        cfg.timeoutIntervalForRequest = 15
+        cfg.httpCookieStorage = nil
+        cfg.urlCache = nil
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        // A plain client name: nothing about the user goes into the request.
+        req.setValue("Mozilla/5.0 (Macintosh) BubbleZip", forHTTPHeaderField: "User-Agent")
+        let (data, resp) = try await URLSession(configuration: cfg).data(for: req)
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw LinkError.http(http.statusCode) }
+        return data
+    }
+
+    public func gatewayAddress() async -> String? {
+        let out = Shell.run("/sbin/route", ["-n", "get", "default"]).output
+        return out.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { $0.hasPrefix("gateway:") }
+            .map { $0.replacingOccurrences(of: "gateway:", with: "").trimmingCharacters(in: .whitespaces) }
+    }
+
+    public func checkForUpdate(currentVersion: String) async throws -> ReleaseInfo? {
+        guard let repo = updateRepository, !repo.isEmpty else { return nil }
+        return try await UpdateChecker.latest(repository: repo, currentVersion: currentVersion)
+    }
+}
+
+// MARK: - Small utilities
+
+final class OnceBox: @unchecked Sendable {
+    private var done = false
+    private let lock = NSLock()
+    func run(_ body: () -> Void) {
+        let first = lock.withLock { () -> Bool in if done { return false }; done = true; return true }
+        if first { body() }
+    }
+}
+
+public enum Shell {
+    @discardableResult
+    public static func run(_ path: String, _ args: [String]) -> (status: Int32, output: String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = args
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = Pipe()
+        do { try p.run() } catch { return (-1, "") }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (p.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+}
+
+enum Interfaces {
+    /// Interface name → addresses, from getifaddrs (no subprocess).
+    static func current() -> [String: [String]] {
+        var result: [String: [String]] = [:]
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let first = head else { return result }
+        defer { freeifaddrs(head) }
+        for ptr in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            let name = String(cString: ptr.pointee.ifa_name)
+            var addrs = result[name] ?? []
+            if let sa = ptr.pointee.ifa_addr {
+                let family = Int32(sa.pointee.sa_family)
+                if family == AF_INET || family == AF_INET6 {
+                    var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    let len = socklen_t(family == AF_INET ? MemoryLayout<sockaddr_in>.size : MemoryLayout<sockaddr_in6>.size)
+                    if getnameinfo(sa, len, &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                        addrs.append(String(cString: host))
+                    }
+                }
+            }
+            result[name] = addrs
+        }
+        return result
+    }
+}
+
+// MARK: - Compatibility
+
+extension SystemEngine {
+    static let ports = [KitExporter.mixedPort, KitExporter.testPort, KitExporter.clashPort, KitExporter.probeProxyPort, KitExporter.probeVPNPort]
+
+    static func canBind(_ port: Int) -> Bool {
+        let s = socket(AF_INET, SOCK_STREAM, 0)
+        guard s >= 0 else { return true }
+        defer { close(s) }
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(UInt16(port).bigEndian)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        return withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        } == 0
+    }
+
+    /// launchd jobs that run a sing-box other than ours: (label, system domain).
+    static func foreignSingBoxJobs() -> [(label: String, system: Bool)] {
+        let fm = FileManager.default
+        var out: [(String, Bool)] = []
+        for (dir, system) in [("/Library/LaunchDaemons", true), (NSHomeDirectory() + "/Library/LaunchAgents", false)] {
+            for file in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] where file.hasSuffix(".plist") {
+                let label = String(file.dropLast(6))
+                guard label != KitPaths.label, label != KitPaths.helperLabel, label != KitPaths.kitUpdaterLabel,
+                      let text = try? String(contentsOfFile: dir + "/" + file, encoding: .utf8),
+                      text.contains("sing-box") else { continue }
+                out.append((label, system))
+            }
+        }
+        return out
+    }
+
+    public func inspectCompatibility() async -> [CompatibilityFinding] {
+        let fm = FileManager.default
+        let procs = CompatibilityParsers.processes(Shell.run("/bin/ps", ["-axo", "pid=,comm="]).output)
+        let serviceInstalled = fm.fileExists(atPath: KitPaths.plist)
+        let ours = fm.fileExists(atPath: KitPaths.ownershipMarker)
+        let kit = CompatibilityParsers.kitInstall(home: NSHomeDirectory(), serviceInstalled: serviceInstalled, serviceIsOurs: ours)
+
+        let ownPaths = [KitPaths.libexec + "/sing-box"] + KitPaths.singBoxCandidates(bundleResources: bundleResources).prefix(1)
+        let pids = CompatibilityParsers.foreignSingBoxPIDs(procs, ownPaths: ownPaths)
+        let job = Self.foreignSingBoxJobs().first
+        let foreign: (label: String?, system: Bool, pids: [Int32])? =
+            (job != nil || !pids.isEmpty) ? (job?.label, job?.system ?? false, pids) : nil
+
+        let vpns = CompatibilityParsers.connectedVPNs(Shell.run("/usr/sbin/scutil", ["--nc", "list"]).output)
+        let apps = CompatibilityParsers.vpnApps(procs)
+        let tailscale = procs.contains { ["tailscaled", "Tailscale", "io.tailscale.ipn.macsys.network-extension"].contains(($0.path as NSString).lastPathComponent) }
+        let tunnels = Interfaces.current().filter { name, addrs in
+            (name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp")) && name != KitPaths.tunInterface
+                && addrs.contains { !$0.contains(":") && !(tailscale && $0.hasPrefix("100.")) }
+        }.keys.sorted()
+
+        var proxy: String?
+        if let store = SCDynamicStoreCreate(nil, "BubbleZip" as CFString, nil, nil),
+           let d = SCDynamicStoreCopyValue(store, "State:/Network/Global/Proxies" as CFString) as? [String: Any] {
+            proxy = CompatibilityParsers.systemProxy(d)
+        }
+
+        let running = Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).status == 0 && ours
+        var busy: [(Int, String?, Int32?)] = []
+        for port in Self.ports where !(running && port != KitExporter.testPort) && !Self.canBind(port) {
+            let owner = CompatibilityParsers.lsofOwner(Shell.run("/usr/sbin/lsof", ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-Fpc"]).output)
+            busy.append((port, owner?.command, owner?.pid))
+        }
+
+        let filters = CompatibilityParsers.networkExtensions(Shell.run("/usr/bin/systemextensionsctl", ["list"]).output)
+            .filter { !$0.localizedCaseInsensitiveContains("tailscale") }
+        let dns = Self.systemDNS()
+        let routerDNS = dns.first.map(SystemSnapshot.isPrivate) == true ? dns : nil
+
+        return CompatibilityReport.findings(kit: kit, foreignSingBox: foreign, systemVPNs: vpns, vpnApps: apps,
+                                            foreignTunnels: tunnels, proxy: proxy, busyPorts: busy, filters: filters,
+                                            routerDNS: routerDNS, tailscale: tailscale)
+    }
+
+    public func fix(_ finding: CompatibilityFinding) async throws {
+        let uid = getuid()
+        switch finding.kind {
+        case .kit(let k):
+            if let plist = k.updaterPlist {
+                Shell.run("/bin/launchctl", ["bootout", "gui/\(uid)/\(KitPaths.kitUpdaterLabel)"])
+                let disabled = plist + ".disabled-by-bubblezip"
+                try? FileManager.default.removeItem(atPath: disabled)
+                try FileManager.default.moveItem(atPath: plist, toPath: disabled)
+            }
+            if k.sbCommand != nil { try await helperCallPublic { $0.setKitCommand(enabled: false, reply: $1) } }
+        case .foreignSingBox(let label, let system, let pids):
+            if let label {
+                if system {
+                    try await helperCallPublic { $0.stopForeignDaemon(label: label, reply: $1) }
+                } else {
+                    Shell.run("/bin/launchctl", ["bootout", "gui/\(uid)/\(label)"])
+                    Shell.run("/bin/launchctl", ["disable", "gui/\(uid)/\(label)"])
+                }
+            }
+            for pid in pids { kill(pid, SIGTERM) }
+        case .systemVPN(let name):
+            let r = Shell.run("/usr/sbin/scutil", ["--nc", "stop", name])
+            if r.status != 0 { throw EngineError.failed("“\(name)” could not be disconnected. Turn it off in System Settings → VPN.") }
+        case .vpnApp(_, let pid), .portBusy(_, _, let pid?):
+            await MainActor.run {
+                if let app = NSRunningApplication(processIdentifier: pid) { app.terminate() } else { kill(pid, SIGTERM) }
+            }
+        case .systemProxy:
+            try await helperCallPublic { $0.disableSystemProxies(reply: $1) }
+        case .routerDNS:
+            try await setSystemDNS(["1.1.1.1"])
+        case .foreignTunnel, .networkFilter, .tailscale, .portBusy:
+            break
+        }
+    }
+
+    /// `helperCall` for this extension.
+    func helperCallPublic(_ body: @escaping (BubbleZipHelperProtocol, @escaping (String?) -> Void) -> Void) async throws {
+        try await helperCallBridge(body)
+    }
+}

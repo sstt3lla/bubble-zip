@@ -1,0 +1,139 @@
+import Foundation
+
+/// The XPC interface of the privileged helper (`BubbleZipHelper`), registered
+/// with `SMAppService.daemon`. Every method answers with an error message or nil.
+/// It mirrors the kit's root steps: install.sh, `sb on/off/reload`, uninstall.sh.
+@objc public protocol BubbleZipHelperProtocol {
+    func version(reply: @escaping (String) -> Void)
+    func install(config: Data, singBoxPath: String, reply: @escaping (String?) -> Void)
+    func start(config: Data, reply: @escaping (String?) -> Void)
+    func stop(reply: @escaping (String?) -> Void)
+    func apply(config: Data, reply: @escaping (String?) -> Void)
+    func repairAnchor(reply: @escaping (String?) -> Void)
+    func setDNS(servers: [String], reply: @escaping (String?) -> Void)
+    func readLog(lines: Int, reply: @escaping (String?, String?) -> Void)
+    func wallRuleCount(reply: @escaping (Int) -> Void)
+    func uninstall(reply: @escaping (String?) -> Void)
+    /// Turns off HTTP/HTTPS/SOCKS/PAC proxies on every network service; the previous settings are saved.
+    func disableSystemProxies(reply: @escaping (String?) -> Void)
+    /// Stops and disables another sing-box launchd daemon (system domain).
+    func stopForeignDaemon(label: String, reply: @escaping (String?) -> Void)
+    /// Moves the kit's `sb` command aside (false) or back (true).
+    func setKitCommand(enabled: Bool, reply: @escaping (String?) -> Void)
+}
+
+/// Paths and names shared with the kit, so the app drives the same service and
+/// the kit's `sb` keeps working next to it.
+public enum KitPaths {
+    public static let label = "com.local.singbox"
+    public static let plist = "/Library/LaunchDaemons/com.local.singbox.plist"
+    public static let anchorFile = "/etc/pf.anchors/com.local.singbox"
+    public static let pfConf = "/etc/pf.conf"
+    public static let libexec = "/usr/local/libexec/singbox"
+    public static let support = "/Library/Application Support/singbox"
+    public static let logFile = "/var/log/singbox.log"
+    public static let group = "_singbox"
+    public static let tunInterface = "utun99"
+    /// Written by Bubble Zip's install, so a service set up by the kit's scripts can be told apart.
+    public static let ownershipMarker = "/Library/Application Support/singbox/.bubblezip"
+    public static let sbCommand = "/usr/local/bin/sb"
+    public static let sbDisabled = "/usr/local/bin/sb.disabled-by-bubblezip"
+    public static let kitUpdaterLabel = "com.local.singbox.vless-refresh"
+
+    public static let helperLabel = "com.bubblezip.app.helper"
+    public static let helperPlistName = "com.bubblezip.app.helper.plist"
+    public static let appBundleID = "com.bubblezip.app"
+
+    // The helper as installed by the .pkg (builds without a Developer ID):
+    // a root-owned copy outside the app, started by launchd on demand.
+    public static let helperToolsDir = "/Library/PrivilegedHelperTools"
+    public static let helperInstalledBinary = "/Library/PrivilegedHelperTools/com.bubblezip.app.helper"
+    public static let helperDaemonPlist = "/Library/LaunchDaemons/com.bubblezip.app.helper.plist"
+    /// Written by the installer: `app=<path>` and one `cdhash=<hex>` per architecture
+    /// of the installed app. The helper accepts only that exact build.
+    public static let helperClientPin = "/Library/PrivilegedHelperTools/com.bubblezip.app.helper.client"
+
+    /// Reads the installer's pin file.
+    public static func readClientPin(_ text: String) -> (app: String?, cdhashes: [String]) {
+        var app: String?
+        var hashes: [String] = []
+        for line in text.split(whereSeparator: \.isNewline) {
+            let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { continue }
+            if parts[0] == "app" { app = parts[1] }
+            if parts[0] == "cdhash", parts[1].range(of: "^[0-9a-fA-F]{40,64}$", options: .regularExpression) != nil {
+                hashes.append(parts[1].lowercased())
+            }
+        }
+        return (app, hashes)
+    }
+
+    /// The kit's pf-killswitch.conf, unchanged.
+    public static let killSwitchRules = """
+    # sing-box global kill-switch anchor (com.local.singbox), installed by Bubble Zip.
+    # Allowed: loopback, local network, DHCP, utun99 and sockets of group _singbox.
+    pass quick on lo0 all no state
+    pass out quick on utun99 all keep state
+    block drop out quick inet proto { tcp, udp } from any to { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 } port { 53, 80, 443, 5351, 1900 }
+    pass out quick inet  from any to { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 224.0.0.0/4 } keep state
+    pass out quick inet6 from any to { ::1, fe80::/10, fc00::/7, ff00::/8 } keep state
+    pass out quick inet  proto udp from any port 68 to any port 67 keep state
+    pass out quick proto { tcp, udp } all group _singbox keep state
+    block drop out quick inet  all
+    block drop out quick inet6 all
+
+    """
+
+    /// The kit's run-daemon.sh, unchanged apart from the header.
+    public static let runDaemonScript = """
+    #!/bin/bash
+    # Entry point of com.local.singbox (installed by Bubble Zip): wall up, then sing-box.
+    set -euo pipefail
+    CONFIG_FILE="${1:?config.json path required}"
+    WORK_DIR="${2:?work dir required}"
+    SINGBOX_BIN="/usr/local/libexec/singbox/sing-box"
+    ANCHOR_FILE="/etc/pf.anchors/com.local.singbox"
+    /sbin/pfctl -E >/dev/null 2>&1 || true
+    if [ -f "${ANCHOR_FILE}" ]; then
+        /sbin/pfctl -a com.local.singbox -f "${ANCHOR_FILE}"
+    fi
+    exec "${SINGBOX_BIN}" run -c "${CONFIG_FILE}" -D "${WORK_DIR}"
+
+    """
+
+    public static func daemonPlist() -> String {
+        """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Label</key><string>\(label)</string>
+            <key>UserName</key><string>root</string>
+            <key>GroupName</key><string>\(group)</string>
+            <key>ProgramArguments</key>
+            <array>
+                <string>/bin/bash</string>
+                <string>\(libexec)/run-daemon.sh</string>
+                <string>\(support)/config.json</string>
+                <string>\(support)</string>
+            </array>
+            <key>WorkingDirectory</key><string>\(support)</string>
+            <key>RunAtLoad</key><true/>
+            <key>KeepAlive</key><true/>
+            <key>ThrottleInterval</key><integer>10</integer>
+            <key>StandardOutPath</key><string>\(logFile)</string>
+            <key>StandardErrorPath</key><string>\(logFile)</string>
+        </dict>
+        </plist>
+
+        """
+    }
+
+    /// sing-box candidates: inside the app first, then Homebrew.
+    public static func singBoxCandidates(bundleResources: URL?) -> [String] {
+        var c: [String] = []
+        if let r = bundleResources { c.append(r.appendingPathComponent("sing-box").path) }
+        c += ["/opt/homebrew/bin/sing-box", "/usr/local/bin/sing-box"]
+        return c
+    }
+}

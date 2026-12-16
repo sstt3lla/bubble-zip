@@ -1,0 +1,108 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build (for example 2.0.1)"
+        required: true
+        default: "2.0.1"
+      publish_release:
+        description: "Publish GitHub Release for this version"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-pkg:
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          swift --version
+          xcrun --show-sdk-path
+
+      - name: Run unit tests
+        run: |
+          cd app
+          SDKROOT="$(xcrun --show-sdk-path)" swift test
+
+      - name: Resolve version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            TAG="${GITHUB_REF_NAME}"
+            PUBLISH="true"
+          else
+            VERSION="${{ inputs.version }}"
+            TAG="v${VERSION}"
+            PUBLISH="${{ inputs.publish_release }}"
+          fi
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "publish=${PUBLISH}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build universal app and pkg
+        env:
+          BZ_UPDATE_REPO: ${{ github.repository }}
+          BZ_LINKS_ACTIVE: "true"
+          BZ_VERSION: ${{ steps.meta.outputs.version }}
+          BZ_BUILD: ${{ github.run_number }}
+        run: |
+          SDKROOT="$(xcrun --show-sdk-path)" scripts/app/build-pkg.sh --build
+
+      - name: Verify built pkg
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          PKG="build/Bubble-Zip-${VERSION}.pkg"
+          (cd build && shasum -a 256 -c "Bubble-Zip-${VERSION}.pkg.sha256")
+          rm -rf /tmp/bz-pkg-verify
+          pkgutil --expand-full "${PKG}" /tmp/bz-pkg-verify
+          APP="/tmp/bz-pkg-verify/BubbleZip-component.pkg/Payload/Applications/Bubble Zip.app"
+          codesign --verify --deep --strict "${APP}"
+          REPO="$(/usr/libexec/PlistBuddy -c 'Print :BZUpdateRepository' "${APP}/Contents/Info.plist")"
+          LINKS="$(/usr/libexec/PlistBuddy -c 'Print :BZLinksActive' "${APP}/Contents/Info.plist")"
+          echo "BZUpdateRepository=${REPO} BZLinksActive=${LINKS}"
+          [ "${REPO}" = "${GITHUB_REPOSITORY}" ]
+          [ "${LINKS}" = "true" ]
+          lipo -info "${APP}/Contents/MacOS/BubbleZip" "${APP}/Contents/MacOS/BubbleZipHelper" "${APP}/Contents/MacOS/bubblezip-mcp" "${APP}/Contents/Resources/sing-box"
+          rm -rf /tmp/bz-pkg-verify
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bubble-Zip-${{ steps.meta.outputs.version }}
+          path: |
+            build/Bubble-Zip-${{ steps.meta.outputs.version }}.pkg
+            build/Bubble-Zip-${{ steps.meta.outputs.version }}.pkg.sha256
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          PKG="build/Bubble-Zip-${VERSION}.pkg"
+          SHA="${PKG}.sha256"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${PKG}" "${SHA}" --clobber
+          else
+            gh release create "${TAG}" "${PKG}" "${SHA}" \
+              --title "Bubble Zip ${VERSION}" \
+              --notes "$(printf '%s\n' \
+                '- Universal macOS 26+ installer (Apple Silicon and Intel) with bundled sing-box 1.14.9' \
+                '- System routing via TUN with pf Leak Protection' \
+                '- Built-in MCP server for AI agents and IP score check')"
+          fi

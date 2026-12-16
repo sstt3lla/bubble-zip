@@ -1,0 +1,10 @@
+# Pinned third-party files shipped in the app (read by fetch-vendor.sh).
+# sing-box: https://github.com/SagerNet/sing-box (GPL-3.0-or-later), the kit's tested version.
+SINGBOX_VERSION=1.14.9
+SINGBOX_SHA256_arm64=eabde74438348b7e4566515eb76a7b575578fd38578189ecbd98586e50c462b5
+SINGBOX_SHA256_amd64=fd04b6a862e146e63d0669d2f94d390e128023a6a0290f25a16f243457d1a4c6
+# Rule databases: SagerNet/sing-geosite and sing-geoip, branch rule-set, pinned commits.
+GEOSITE_COMMIT=b3225c8972815c6cb619d25bee3886332cdeb859
+GEOIP_COMMIT=c948ee42f8a031c96bda72b172dc97a9906083d5
+# tag=sha256 ("-" means not pinned yet)
+RULE_SETS="geosite-anthropic=0d46edd90f2eed3e33734fbb2b4ec873f6e7829b484f55368e3f9141263254b7 geosite-openai=ad54e173ffb96d18ee8916659f1cd4c6a3f9b17a8daa510bb634fc08886a45e4 geosite-google-gemini=b238e2a6c548ec38e4335b31514e75c01c5c99b44719033251c5046c9979f576 geosite-category-ru=ce29af1056713c7581bf712f7ebf393613562004d2bb51a70b6372950011a0a7 geosite-yandex=3fe0f942872acf73b5d0130607f50e6e4787970246afc2ed74cb5b56e07b6a29 geosite-category-ads-all=2e4cb012fde154b548ec755396c8eb84f345664201ffb986f123216b3ac91969 geoip-ru=77bc1d9328af24e5e79cac3e0c6e6964695a7049c4d65e4beea858f0845595eb"

@@ -1,0 +1,21 @@
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Dependencies and builds
+build/
+.build/
+.swiftpm/
+*.xcresult
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+
+# Logs and Python cache
+*.log
+__pycache__/
+*.pyc
