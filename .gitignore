@@ -19,3 +19,6 @@ build/
 *.log
 __pycache__/
 *.pyc
+
+# Локальное, никогда не в git (common/35)
+_local/
