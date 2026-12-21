@@ -8,7 +8,7 @@ import Foundation
 public enum UpdateSignature {
     /// Base64 of the raw 32-byte public key. A fork that publishes its own builds makes
     /// its own pair: `swift scripts/app/new-update-key.swift <owner/repo>`.
-    public static let publicKey = ""
+    public static let publicKey = "Ii9I0Tm3yQ/jnq6nG4dQ07AH4nHpPRo8lQzJo1LVFJo="
 
     public enum Failure: LocalizedError, CustomStringConvertible, Equatable {
         case noKey, invalid, badVersion, notNewer(String)
