@@ -461,6 +461,16 @@ final class Helper: NSObject, BubbleZipHelperProtocol {
         reply(text.split(separator: "\n").suffix(lines).joined(separator: "\n"), nil)
     }
 
+    func clearLog(reply: @escaping (String?) -> Void) {
+        guarded(reply) {
+            guard FileManager.default.fileExists(atPath: KitPaths.logFile) else { return }
+            // Truncate in place: launchd keeps the file open, so it must not be replaced.
+            guard truncate(KitPaths.logFile, 0) == 0 else {
+                throw HelperError.step("The log could not be cleared (\(String(cString: strerror(errno))))")
+            }
+        }
+    }
+
     func wallRuleCount(reply: @escaping (Int) -> Void) {
         let out = Shell.run("/sbin/pfctl", ["-a", KitPaths.label, "-sr"]).output
         reply(out.split(separator: "\n").count)

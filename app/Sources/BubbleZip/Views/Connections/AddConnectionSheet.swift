@@ -25,9 +25,9 @@ struct AddConnectionSheet: View {
 
     var body: some View {
         SheetScaffold(title: "Add Connection",
-                      message: "Paste a proxy address as your provider gave it, a VLESS link or a subscription URL.") {
+                      message: "Paste a proxy address as your provider gave it, a VLESS link or a subscription link (a Happ link works too).") {
             VStack(spacing: Theme.Gap.stackMd) {
-                LinkField(text: $link, prompt: kind == .vpn ? "https://… or vless://…" : "user:password@host:port")
+                LinkField(text: $link, prompt: kind == .vpn ? "https://…, happ://… or vless://…" : "user:password@host:port")
                 ConnectionPreview(link: link, scheme: $scheme, name: $name, nameEdited: $nameEdited, interval: $interval, state: $preview)
                 if let error {
                     Text(error).font(Theme.Font.callout).foregroundStyle(Theme.red)

@@ -4,6 +4,7 @@ import BubbleZipCore
 /// The main window: glow at the top, the selected tab, the floating glass tab bar.
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @State private var rulesScrolled = false
 
     var body: some View {
         @Bindable var model = model
@@ -28,6 +29,9 @@ struct RootView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .scrollIndicators(.never)
+                    .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 6 } action: { _, scrolled in
+                        if tab == .rules { rulesScrolled = scrolled }
+                    }
                     .safeAreaPadding(.top, Theme.Size.titlebar - 28)
                     .opacity(on ? 1 : 0)
                     .allowsHitTesting(on)
@@ -37,6 +41,17 @@ struct RootView: View {
             .transaction { $0.animation = nil }
 
             TabRail(selection: $model.selectedTab)
+
+            // The way back from an opened rule set, where it always was, but pinned:
+            // always in view and always clickable. Once the page scrolls under it,
+            // it gets a soft glass backing so the text does not run into it.
+            if model.selectedTab == .rules, model.openRuleSetID != nil {
+                RulesBackLink(backed: rulesScrolled)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.top, 72)
+                    .padding(.leading, Theme.Pad.contentX)
+                    .ignoresSafeArea()
+            }
 
             HStack(spacing: Theme.Gap.inlineMd) {
                 if model.isSandbox { SandboxBadge() }
@@ -84,25 +99,54 @@ struct RootView: View {
     }
 }
 
+/// "‹ Rules" as it was (blue chevron and text), leaving an opened rule set.
+struct RulesBackLink: View {
+    let backed: Bool
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button {
+            model.openRuleSetID = nil
+        } label: {
+            HStack(spacing: 2) {
+                Icon("outline/chevron-left", size: 14)
+                Text("Rules").font(Theme.Font.bodyMedium)
+            }
+            .foregroundStyle(Theme.link)
+            .padding(.horizontal, backed ? 10 : 0)
+            .padding(.vertical, backed ? 4 : 0)
+            .background { if backed { Capsule().fill(.regularMaterial) } }
+            .padding(.leading, backed ? -10 : 0)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("[", modifiers: .command)
+        .animation(.smooth(duration: 0.2), value: backed)
+        .help("Back to Rules")
+        .accessibilityLabel("Back to Rules")
+    }
+}
+
 /// Navigation rail (Figma `TabBar`, HomeView/mixed 83:14090): a vertical
-/// Liquid Glass capsule with icons only. Hidden by default: a thin gray handle
-/// sits at the left edge, and the rail slides out when the pointer reaches
-/// that edge, like the Dock; it hides again shortly after the pointer leaves.
+/// Liquid Glass capsule with icons only.
+///
+/// Hidden, it is a thin gray handle at the left edge. When the pointer reaches
+/// the edge the same glass capsule grows out of the handle into the full rail,
+/// like a drop of liquid: one shape whose size changes under a bouncy spring
+/// (it overshoots a little and settles), scaled evenly, never turned. The icons
+/// fade in once it is wide enough. It hides again shortly after the pointer leaves.
 struct TabRail: View {
     @Binding var selection: AppTab
     @State private var shown = false
     @State private var hideTask: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var barHeight: CGFloat {
+        CGFloat(AppTab.allCases.count) * Theme.Size.railItem + CGFloat(AppTab.allCases.count - 1) * Theme.Gap.stackXxs + 8
+    }
 
     var body: some View {
         ZStack(alignment: .leading) {
-            // The handle.
-            Capsule()
-                .fill(Theme.labelTertiary)
-                .frame(width: Theme.Size.railHandleWidth, height: Theme.Size.railHandleHeight)
-                .padding(.leading, Theme.Pad.railHandleInset)
-                .opacity(shown ? 0 : 1)
-                .accessibilityHidden(true)
-
             // Hot zone at the left edge: reaching it shows the rail.
             Color.clear
                 .frame(width: Theme.Size.railHotZone)
@@ -111,16 +155,32 @@ struct TabRail: View {
                 .onHover { $0 ? show() : scheduleHide() }
                 .accessibilityHidden(true)
 
-            bar
-                .padding(.leading, Theme.Pad.railInset)
-                .offset(x: shown ? 0 : -(Theme.Size.railWidth + Theme.Pad.railInset + 12))
-                .scaleEffect(shown ? 1 : 0.92, anchor: .leading)
-                .opacity(shown ? 1 : 0)
-                .allowsHitTesting(shown)
-                .onHover { inside in inside ? show() : scheduleHide() }
+            GlassEffectContainer {
+                ZStack {
+                    // The handle: what the capsule is while hidden.
+                    Capsule().fill(Theme.labelTertiary).opacity(shown ? 0 : 1)
+                    bar
+                        .frame(width: Theme.Size.railWidth, height: barHeight)
+                        // The icons sit at their final places and are scaled with the
+                        // capsule (same spring as its size), so they grow and warp with
+                        // it instead of sliding in from an edge.
+                        .scaleEffect(x: shown ? 1 : Theme.Size.railHandleWidth / Theme.Size.railWidth,
+                                     y: shown ? 1 : Theme.Size.railHandleHeight / barHeight)
+                        .opacity(shown ? 1 : 0)
+                        .animation(.easeOut(duration: shown ? 0.2 : 0.1).delay(shown ? 0.03 : 0), value: shown)
+                        .allowsHitTesting(shown)
+                }
+                .frame(width: shown ? Theme.Size.railWidth : Theme.Size.railHandleWidth,
+                       height: shown ? barHeight : Theme.Size.railHandleHeight)
+                .clipShape(Capsule())
+                .glassEffect(.regular, in: Capsule())
+            }
+            .shadow(color: .black.opacity(shown ? 0.16 : 0), radius: 15, y: 8)
+            .padding(.leading, shown ? Theme.Pad.railInset : Theme.Pad.railHandleInset)
+            .onHover { inside in inside ? show() : scheduleHide() }
         }
         .frame(maxHeight: .infinity)
-        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: shown)
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.5, dampingFraction: 0.6), value: shown)
         // ⌘1–⌘4 flash the rail so the user sees where they are.
         .onChange(of: selection) { _, _ in if !shown { show(); scheduleHide(after: 0.9) } }
     }
@@ -152,9 +212,6 @@ struct TabRail: View {
                 .offset(y: CGFloat(index) * step)
                 .animation(.spring(response: 0.28, dampingFraction: 0.86), value: index)
         }
-        .padding(4)
-        .glassEffect(.regular, in: Capsule())
-        .shadow(color: .black.opacity(0.16), radius: 15, y: 8)
     }
 
     private func show() {

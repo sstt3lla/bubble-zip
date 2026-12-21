@@ -29,7 +29,7 @@ The result is `build/Bubble Zip.app`. Options (environment):
 | `CODESIGN_IDENTITY` | `-` (ad hoc) | `Developer ID Application: …` for a release; turns on the hardened runtime |
 | `SING_BOX_BIN` | — | a sing-box binary to ship inside the app (`Contents/Resources/sing-box`); without it the app uses Homebrew's |
 | `BZ_UPDATE_REPO` | — | GitHub `owner/repo` whose releases the app checks for updates |
-| `BZ_VERSION`, `BZ_BUILD` | `2.0.1`, `1` | marketing version and build number |
+| `BZ_VERSION`, `BZ_BUILD` | `2.3.1`, `1` | marketing version and build number |
 | `BZ_LINKS_ACTIVE` | `false` | GitHub links for updates and presets; `false` = placeholders that explain they are not active yet |
 | `BZ_ARCHS` | `arm64 x86_64` | architectures of the app |
 
@@ -53,7 +53,7 @@ The core tests include a parity check: the Swift port of the kit's `build-config
 
 `--scenario` resets the sandbox to a named state: `demo`, `proxy`, `vpn`, `error`, `vpn-error`, `paused`, `off`, `not-installed`, `fresh`, `leak-reset`, `dns-reset`, `other-vpn`, `service-stopped`, `update`, `conflicts`, `ip-flagged` (the proxy's exit address looks flagged). While it runs, `world.json` in the sandbox folder can be edited (break a proxy with latency `-1`, set `anchorInPFConf` to `false`…); the app picks it up within seconds.
 
-Other switches: `--tab home|connections|rules|settings`, `--rule-set <name>`, `--sheet add|rule|log|update`, `--setup <step>`, `--appearance dark`, `--then <mode|pause|resume|error|heal|install|fail-install>` (repeatable, every 2.5 s), `--open-menu`, `--window-height <pt>`.
+Other switches: `--tab home|connections|rules|settings`, `--rule-set <name>`, `--sheet add|rule|log|update`, `--setup <step>` (0 welcome, 1 Keychain, 2 connection, 3 check, 4 test, 5 install), `--appearance dark`, `--then <mode|pause|resume|error|heal|install|fail-install>` (repeatable, every 2.5 s), `--open-menu`, `--window-height <pt>`.
 
 `scripts/app/snapshot.sh <out.png> <scenario> [args…]` launches a scenario and captures it.
 

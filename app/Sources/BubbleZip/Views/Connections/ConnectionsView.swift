@@ -59,7 +59,7 @@ struct ConnectionsView: View {
         .contextMenu {
             if !active && p.isEnabled { Button("Use \(p.name)") { model.useProxy(p.id) } }
             Button("Test Connection") { Task { await model.testProxy(p.id) } }.disabled(!p.isEnabled)
-            if active { Button("Check IP Score") { Task { await model.checkIPScore(.proxy(p.id)) } }.disabled(!model.canMeasureIPScore) }
+            if active { Button("Check IP Score") { Task { await model.checkIPScore(.proxy(p.id)) } }.disabled(!model.canCheckIPScore) }
             Button("Edit…") { editingProxy = p }
             Button("Copy Address") { copy("\(p.scheme == .socks5 ? "socks5" : "http")://\(p.host):\(p.port)") }
             Divider()
@@ -133,7 +133,7 @@ struct ConnectionsView: View {
         .contextMenu {
             if !active && s.isEnabled { Button("Use \(s.name)") { model.useVPN(s.id) } }
             if s.kind == .subscription { Button("Update Now") { Task { await model.refreshSubscription(s.id) } } }
-            if active, let t = model.vpnScoreTarget { Button("Check IP Score") { Task { await model.checkIPScore(t) } }.disabled(!model.canMeasureIPScore) }
+            if active, let t = model.vpnScoreTarget { Button("Check IP Score") { Task { await model.checkIPScore(t) } }.disabled(!model.canCheckIPScore) }
             Button("Edit…") { editingSubscription = s }
             Divider()
             Button(s.isEnabled ? "Turn Off" : "Turn On") { model.toggleSubscription(s.id) }

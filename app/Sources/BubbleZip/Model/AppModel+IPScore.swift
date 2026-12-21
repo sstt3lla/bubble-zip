@@ -57,24 +57,64 @@ extension AppModel {
         return ipScores[ScoreTarget.vpn(subscription.id, server: s).key]
     }
 
+    /// Protection is on: the lookups go through the running service.
     var canMeasureIPScore: Bool { snapshot.serviceRunning && data.pause == nil && data.mode != .off }
 
-    /// The periodic pass (and the one after a connection change).
+    /// Protection is off: a short-lived sing-box carries them instead.
+    var canMeasureIPScoreOffline: Bool { !snapshot.serviceRunning && snapshot.singBoxAvailable }
+
+    /// A check can run now, one way or the other.
+    var canCheckIPScore: Bool { canMeasureIPScore || canMeasureIPScoreOffline }
+
+    /// The periodic pass (and the one after a connection change). While
+    /// protection is on, every connection is checked; while it is off, only a
+    /// connection with no score yet or an old one, so the numbers are there
+    /// when the window opens.
     func refreshIPScores(force: Bool = false) async {
-        guard canMeasureIPScore else { return }
-        for target in [proxyScoreTarget, vpnScoreTarget].compactMap({ $0 }) {
-            await checkIPScore(target, force: force)
+        let targets = [proxyScoreTarget, vpnScoreTarget].compactMap { $0 }
+        if canMeasureIPScore {
+            for target in targets { await checkIPScore(target, force: force) }
+        } else if canMeasureIPScoreOffline {
+            for target in targets where ipScores[target.key]?.isFresh != true {
+                await checkIPScore(target, force: false)
+            }
         }
     }
 
     func checkIPScore(_ target: ScoreTarget, force: Bool = true) async {
-        guard canMeasureIPScore, !scoring.contains(target.key) else { return }
+        guard canCheckIPScore, !scoring.contains(target.key) else { return }
         scoring.insert(target.key)
         defer { scoring.remove(target.key) }
+        scoreErrors[target.key] = nil
         let route = target.route
+        if canMeasureIPScore {
+            await measureIPScore(target, route: route, force: force)
+        } else {
+            // Off: the active connection only (the config is built from it).
+            do {
+                let config = try await buildConfig(mode: route == .vpn ? .vpn : .proxy, test: true)
+                try await engine.beginOfflineProbe(config: config)
+            } catch {
+                scoreErrors[target.key] = error.localizedDescription
+                return
+            }
+            await measureIPScore(target, route: route, force: force)
+            await engine.endOfflineProbe()
+        }
+    }
+
+    private func measureIPScore(_ target: ScoreTarget, route: RouteTarget, force: Bool) async {
         // 1. The exit address, through the connection.
-        guard let selfAnswer = try? await engine.probe(IPPassport.selfLookup, via: route),
-              let ip = IPPassport.exitIP(from: selfAnswer) else { return }
+        let selfAnswer: Data
+        do { selfAnswer = try await engine.probe(IPPassport.selfLookup, via: route) }
+        catch {
+            scoreErrors[target.key] = "No answer through this connection (\(error.localizedDescription)). Check that the proxy or VPN works."
+            return
+        }
+        guard let ip = IPPassport.exitIP(from: selfAnswer) else {
+            scoreErrors[target.key] = "The connection answered, but the exit address could not be read."
+            return
+        }
         let old = ipScores[target.key]
         if !force, let old, old.ipHash == IPPassport.hash(ip), old.isFresh { return }
 

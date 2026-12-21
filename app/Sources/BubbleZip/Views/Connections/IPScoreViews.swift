@@ -43,7 +43,7 @@ struct ScoreTag: View {
     }
 
     private var help: String {
-        guard let report else { return checking ? "Checking the IP score…" : "IP score: not checked yet. It is measured while protection is on." }
+        guard let report else { return checking ? "Checking the IP score…" : "IP score: not checked yet. Open Connections and press the score to measure it." }
         return "IP score \(report.score.map(String.init) ?? "—"): \(report.level.title). \(report.summary)"
     }
 }
@@ -103,8 +103,10 @@ struct IPPassportView: View {
                     .font(Theme.Font.subheadline).foregroundStyle(Theme.labelTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(model.canMeasureIPScore ? "Checking runs through this connection; it takes a few seconds." : "The score is measured through the connection itself, so protection has to be on.")
-                    .font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
+                Text(model.scoreErrors[key] ?? (checking
+                     ? "Checking runs through this connection; it takes a few seconds."
+                     : (model.canCheckIPScore ? "Not checked yet. Press Check Again to measure it now." : "The score can be measured once Bubble Zip is set up.")))
+                    .font(Theme.Font.callout).foregroundStyle(model.scoreErrors[key] == nil ? Theme.labelSecondary : Theme.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -115,7 +117,7 @@ struct IPPassportView: View {
                 Spacer()
                 if let recheck {
                     Button("Check Again", action: recheck).capsuleButton()
-                        .disabled(checking || !model.canMeasureIPScore)
+                        .disabled(checking || !model.canCheckIPScore)
                 }
             }
         }

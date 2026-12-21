@@ -5,7 +5,7 @@ import BubbleZipCore
 /// First launch, in the kit's safe order: connect, test without touching the
 /// system, then install the service and Leak Protection.
 struct SetupAssistantView: View {
-    enum Step: Int, CaseIterable { case welcome, connect, check, test, install }
+    enum Step: Int, CaseIterable { case welcome, keychain, connect, check, test, install }
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismissWindow) private var dismissWindow
@@ -33,6 +33,10 @@ struct SetupAssistantView: View {
     @State private var checkErrors: [String] = []
     @State private var checked = false
 
+    // The welcome mascot follows the pointer.
+    @State private var pointer: CGPoint?
+    @State private var mascotCenter: CGPoint?
+
     // Install
     @State private var installing = false
     @State private var installError: String?
@@ -56,6 +60,13 @@ struct SetupAssistantView: View {
             .padding(.bottom, 20)
         }
         .frame(width: Theme.Size.setupWidth, height: Theme.Size.setupHeight)
+        .coordinateSpace(.named("setup"))
+        .onContinuousHover(coordinateSpace: .named("setup")) { phase in
+            switch phase {
+            case .active(let p): pointer = p
+            case .ended: pointer = nil
+            }
+        }
         .onAppear {
             if let s = model.options.setupStep, let st = Step(rawValue: s) { step = st }
             if model.isSandbox, model.options.setupStep != nil, link.isEmpty {
@@ -67,6 +78,7 @@ struct SetupAssistantView: View {
     private var glow: MoodPalette {
         switch step {
         case .welcome: .proxy
+        case .keychain: .neutral
         case .install: installError == nil ? .mixed : .error
         default: .neutral
         }
@@ -75,11 +87,21 @@ struct SetupAssistantView: View {
     @ViewBuilder private var page: some View {
         switch step {
         case .welcome: welcome
+        case .keychain: keychain
         case .connect: connect
         case .check: check
         case .test: test
         case .install: install
         }
+    }
+
+    /// The pointer's direction from the mascot, stronger the farther it is (full at 200 pt).
+    private var mascotLook: CGSize? {
+        guard let p = pointer, let c = mascotCenter else { return nil }
+        let dx = p.x - c.x, dy = p.y - c.y
+        let dist = max(hypot(dx, dy), 1)
+        let strength = min(dist / 200, 1)
+        return CGSize(width: dx / dist * strength, height: dy / dist * strength)
     }
 
     private func go(_ s: Step) {
@@ -91,14 +113,18 @@ struct SetupAssistantView: View {
 
     private var welcome: some View {
         VStack(spacing: Theme.Gap.stackLg) {
-            BubbleMascot(mood: .proxy, size: 88)
+            BubbleMascot(mood: .proxy, size: 88, look: mascotLook)
+                .onGeometryChange(for: CGPoint.self) { proxy in
+                    let f = proxy.frame(in: .named("setup"))
+                    return CGPoint(x: f.midX, y: f.midY)
+                } action: { mascotCenter = $0 }
             title("Welcome to Bubble Zip",
                   "Send your Mac’s traffic through your own proxy — and make sure nothing leaks if it drops.")
             FormSection {
                 FormRow(title: "Everything through your proxy", subtitle: "No per-app setup: browsers, apps and Terminal all follow",
                         icon: "filled/server", tint: Theme.blue)
                 RowDivider(iconInset: true)
-                FormRow(title: "VPN where it helps", subtitle: "Telegram and SSH can use your VPN subscription",
+                FormRow(title: "VPN where it helps", subtitle: "Send the apps and sites you choose through your VPN subscription",
                         icon: "filled/shield-lock", tint: Theme.purple)
                 RowDivider(iconInset: true)
                 FormRow(title: "Leak Protection", subtitle: "If the connection drops, traffic stops too — your home IP stays hidden",
@@ -108,10 +134,24 @@ struct SetupAssistantView: View {
         .padding(.horizontal, Theme.Pad.setupX)
     }
 
+    /// Before the first Keychain prompt: shows the alert and the button to press.
+    private var keychain: some View {
+        VStack(spacing: Theme.Gap.stackLg) {
+            title("macOS Will Ask for Your Password",
+                  "Bubble Zip keeps your proxy passwords in the Keychain. When this alert appears, choose Always Allow, or macOS asks again every time.")
+            KeychainPromptIllustration()
+            Text("After an update macOS may ask once more. Choose Always Allow again.")
+                .font(Theme.Font.subheadline)
+                .foregroundStyle(Theme.labelSecondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, Theme.Pad.setupX)
+    }
+
     private var connect: some View {
         VStack(spacing: Theme.Gap.stackLg) {
             IconTile(icon: "filled/server", tint: Theme.blue, size: .md)
-            title("Add Your First Connection", "Paste your proxy as the provider gave it, a VLESS link or a subscription URL.")
+            title("Add Your First Connection", "Paste your proxy as the provider gave it, a VLESS link or a subscription link (a Happ link works too).")
             if let kit = kitWithConnections, !kitImported {
                 IssueBannerView(issue: Issue(id: "kit", severity: .info, title: "Your Bubble Zip kit is on this Mac",
                                              message: "Import its proxy and VPN subscription instead of pasting them again.",
@@ -227,7 +267,7 @@ struct SetupAssistantView: View {
         let (icon, tint, detail): (String?, Color, String?) = switch s.state {
         case .passed(let d): ("filled/circle-check", Theme.green, d)
         case .failed(let m): ("filled/circle-x", Theme.red, m)
-        case .skipped: ("filled/circle-check", Theme.gray, "No VPN added — skipped")
+        case .skipped: ("filled/circle-check", Theme.gray, "Skipped")
         case .running, .pending: (nil, Theme.gray, nil)
         }
         return HStack(spacing: Theme.Gap.inlineLg) {
@@ -239,8 +279,7 @@ struct SetupAssistantView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(s.state == .running && s.kind == .telegramVPN ? "Checking Telegram through VPN…" :
-                        (s.kind == .telegramVPN ? "Telegram works through VPN" : s.title))
+                Text(s.title)
                     .font(Theme.Font.body)
                     .foregroundStyle(s.state == .pending ? Theme.labelTertiary : Theme.labelPrimary)
                 if let detail, s.kind == .addressChanges || isFailed(s) || s.state == .skipped {
@@ -270,7 +309,7 @@ struct SetupAssistantView: View {
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel("Step \(step.rawValue + 1) of 4")
+            .accessibilityLabel("Step \(step.rawValue + 1) of \(Step.allCases.count)")
             Spacer()
             if step != .welcome {
                 Button("Back") { go(Step(rawValue: step.rawValue - 1)!) }
@@ -285,6 +324,8 @@ struct SetupAssistantView: View {
     @ViewBuilder private var primaryButton: some View {
         switch step {
         case .welcome:
+            Button("Continue") { go(.keychain) }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+        case .keychain:
             Button("Continue") { go(.connect) }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
         case .connect:
             Button("Continue") { Task { await saveConnection() } }
@@ -365,7 +406,7 @@ struct SetupAssistantView: View {
         testing = true
         testPassed = false
         let hasVPN = model.data.activeVPN != nil
-        steps = [TestStep(kind: .proxyResponds), TestStep(kind: .addressChanges), TestStep(kind: .encryptedDNS), TestStep(kind: .telegramVPN)]
+        steps = [TestStep(kind: .proxyResponds), TestStep(kind: .addressChanges), TestStep(kind: .encryptedDNS)]
         do {
             let mode: RoutingMode = model.data.activeProxy == nil ? .vpn : .mixed
             let config = try await model.buildConfig(mode: mode, test: true)

@@ -73,7 +73,7 @@ public enum TestStepState: Equatable, Sendable {
 }
 
 public struct TestStep: Identifiable, Equatable, Sendable {
-    public enum Kind: String, Sendable { case proxyResponds, addressChanges, encryptedDNS, telegramVPN }
+    public enum Kind: String, Sendable { case proxyResponds, addressChanges, encryptedDNS }
     public var id: Kind { kind }
     public var kind: Kind
     public var state: TestStepState
@@ -85,7 +85,6 @@ public struct TestStep: Identifiable, Equatable, Sendable {
         case .proxyResponds: "Proxy responds"
         case .addressChanges: "Your address changes"
         case .encryptedDNS: "Encrypted DNS works"
-        case .telegramVPN: "Checking Telegram through VPN"
         }
     }
 }
@@ -137,6 +136,8 @@ public protocol ProtectionEngine: AnyObject, Sendable {
     func setSystemDNS(_ servers: [String]) async throws
     func log(lines: Int) async throws -> [String]
     func logSize() async -> Int64?
+    /// Empties the log (asks the helper; the sandbox forgets its lines).
+    func clearLog() async throws
     func uninstall() async throws
 
     /// Delay through an outbound when the service runs; TCP connect otherwise.
@@ -157,8 +158,16 @@ public protocol ProtectionEngine: AnyObject, Sendable {
     func fix(_ finding: CompatibilityFinding) async throws
 
     func fetch(_ url: URL) async throws -> Data
+    /// Downloads a VPN subscription the way subscription apps do (Happ-style
+    /// client name and device headers), so panels that check them answer.
+    func fetchSubscription(_ url: URL, deviceID: String) async throws -> Data
     /// GET through one connection only (the probe ports), for the IP score.
     func probe(_ url: URL, via route: RouteTarget) async throws -> Data
+    /// While protection is off there is no connection to probe through. This
+    /// starts a short-lived sing-box as the user (local port only, no system
+    /// changes) from a test config, and `probe` then goes through it.
+    func beginOfflineProbe(config: Data) async throws
+    func endOfflineProbe() async
     func gatewayAddress() async -> String?
     func checkForUpdate(currentVersion: String) async throws -> ReleaseInfo?
 }

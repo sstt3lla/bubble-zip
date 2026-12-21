@@ -14,6 +14,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     private let workDirectory: URL
     private let lock = NSLock()
     private var trafficMemory: [String: (outbound: String, bytes: Int64, app: String?)] = [:]
+    private var offlineProbe: Process?
 
     public init(clashSecret: String, bundleResources: URL?, updateRepository: String?, workDirectory: URL) {
         self.clash = ClashAPI(secret: clashSecret)
@@ -154,6 +155,8 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         return text.split(whereSeparator: \.isNewline).map(String.init)
     }
 
+    public func clearLog() async throws { try await helperCall { $0.clearLog(reply: $1) } }
+
     public func logSize() async -> Int64? {
         (try? FileManager.default.attributesOfItem(atPath: KitPaths.logFile)[.size] as? NSNumber)?.int64Value
     }
@@ -270,16 +273,6 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         } else {
             step(.encryptedDNS, .failed("Names could not be resolved through the proxy.")); return false
         }
-        if hasVPN {
-            step(.telegramVPN, .running)
-            if (try? await via.data(from: URL(string: "https://web.telegram.org/")!)) != nil {
-                step(.telegramVPN, .passed(detail: nil))
-            } else {
-                step(.telegramVPN, .failed("Telegram did not open through the VPN. You can continue and fix it later."))
-            }
-        } else {
-            step(.telegramVPN, .skipped)
-        }
         return true
     }
 
@@ -293,9 +286,65 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         return data
     }
 
+    public func fetchSubscription(_ url: URL, deviceID: String) async throws -> Data {
+        var req = URLRequest(url: url, timeoutInterval: 30)
+        // Panels (Remnawave, Marzban, 3x-ui…) pick the format from the client name
+        // and many refuse unknown clients or ones without a device id.
+        req.setValue("Happ/2.7.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("*/*", forHTTPHeaderField: "Accept")
+        req.setValue(deviceID, forHTTPHeaderField: "x-hwid")
+        req.setValue("macOS", forHTTPHeaderField: "x-device-os")
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        req.setValue("\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)", forHTTPHeaderField: "x-ver-os")
+        req.setValue("Mac", forHTTPHeaderField: "x-device-model")
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.httpCookieStorage = nil
+        let (data, resp) = try await URLSession(configuration: cfg).data(for: req)
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw LinkError.http(http.statusCode) }
+        return data
+    }
+
+    public func beginOfflineProbe(config: Data) async throws {
+        guard let bin = singBoxPath() else { throw EngineError.singBoxMissing }
+        let busy = lock.withLock { offlineProbe != nil }
+        guard !busy, !Self.isListening(KitExporter.testPort) else {
+            throw EngineError.failed("Another check is running. Try again in a moment.")
+        }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: workDirectory, withIntermediateDirectories: true)
+        let cfgURL = workDirectory.appendingPathComponent("config-score.json")
+        try config.write(to: cfgURL, options: .atomic)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: cfgURL.path)
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: bin)
+        proc.arguments = ["run", "-c", cfgURL.path, "-D", workDirectory.path]
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        do { try proc.run() } catch {
+            try? fm.removeItem(at: cfgURL)
+            throw EngineError.failed("sing-box did not start: \(error.localizedDescription)")
+        }
+        lock.withLock { offlineProbe = proc }
+        // Ready when the local port answers (up to 4 s).
+        for _ in 0..<40 {
+            if !proc.isRunning { break }
+            if Self.isListening(KitExporter.testPort) { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        await endOfflineProbe()
+        throw EngineError.failed("The check could not start: the connection settings were rejected.")
+    }
+
+    public func endOfflineProbe() async {
+        let proc = lock.withLock { () -> Process? in defer { offlineProbe = nil }; return offlineProbe }
+        if let proc, proc.isRunning { proc.terminate() }
+        try? FileManager.default.removeItem(at: workDirectory.appendingPathComponent("config-score.json"))
+    }
+
     public func probe(_ url: URL, via route: RouteTarget) async throws -> Data {
         let cfg = URLSessionConfiguration.ephemeral
-        let port = route == .vpn ? KitExporter.probeVPNPort : KitExporter.probeProxyPort
+        let offline = lock.withLock { offlineProbe != nil }
+        let port = offline ? KitExporter.testPort : (route == .vpn ? KitExporter.probeVPNPort : KitExporter.probeProxyPort)
         cfg.connectionProxyDictionary = ["SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": port]
         cfg.timeoutIntervalForRequest = 15
         cfg.httpCookieStorage = nil
@@ -380,17 +429,26 @@ enum Interfaces {
 extension SystemEngine {
     static let ports = [KitExporter.mixedPort, KitExporter.testPort, KitExporter.clashPort, KitExporter.probeProxyPort, KitExporter.probeVPNPort]
 
-    static func canBind(_ port: Int) -> Bool {
+    /// True when a program is really listening on 127.0.0.1:port.
+    ///
+    /// A plain `bind` test said "busy" for a port that nobody listens on: the
+    /// app itself polls the Clash API on 19090, and after sing-box stops the
+    /// closed connections stay in TIME_WAIT for up to 30 s, which makes `bind`
+    /// fail without SO_REUSEADDR. A connect only succeeds when a listener answers.
+    static func isListening(_ port: Int) -> Bool {
         let s = socket(AF_INET, SOCK_STREAM, 0)
-        guard s >= 0 else { return true }
+        guard s >= 0 else { return false }
         defer { close(s) }
         var addr = sockaddr_in()
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = in_port_t(UInt16(port).bigEndian)
         addr.sin_addr.s_addr = inet_addr("127.0.0.1")
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        var noSigPipe: Int32 = 1
+        setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+        // Loopback answers at once: success (listener) or ECONNREFUSED (nobody).
         return withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         } == 0
     }
 
@@ -439,7 +497,7 @@ extension SystemEngine {
 
         let running = Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).status == 0 && ours
         var busy: [(Int, String?, Int32?)] = []
-        for port in Self.ports where !(running && port != KitExporter.testPort) && !Self.canBind(port) {
+        for port in Self.ports where !(running && port != KitExporter.testPort) && Self.isListening(port) {
             let owner = CompatibilityParsers.lsofOwner(Shell.run("/usr/sbin/lsof", ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-Fpc"]).output)
             busy.append((port, owner?.command, owner?.pid))
         }

@@ -184,16 +184,10 @@ struct RuleSetView: View {
         let binding = Binding<RuleSet>(get: { model.ruleSet(setID) ?? set }, set: { model.updateRuleSet($0) })
         VStack(alignment: .leading, spacing: Theme.Gap.section) {
             VStack(alignment: .leading, spacing: Theme.Gap.stackXs) {
-                Button { model.openRuleSetID = nil } label: {
-                    HStack(spacing: 2) {
-                        Icon("outline/chevron-left", size: 14)
-                        Text("Rules").font(Theme.Font.bodyMedium)
-                    }
-                    .foregroundStyle(Theme.link)
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut("[", modifiers: .command)
-                .padding(.bottom, 6)
+                // Room for "‹ Rules": the link itself is pinned in the window
+                // (`RulesBackLink` in RootView), because a link that scrolls into
+                // the title-bar zone stays visible but stops taking clicks.
+                Color.clear.frame(height: 18).padding(.bottom, 6)
                 Text(set.name).font(Theme.Font.title).foregroundStyle(Theme.labelPrimary)
                 Text(set.isOwn ? "Your preset · \(set.rules.count) rules · \(position(set))"
                                : "\(set.remote?.sourceName ?? "GitHub") preset · \(position(set))")
