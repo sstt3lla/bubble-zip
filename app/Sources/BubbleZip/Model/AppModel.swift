@@ -92,7 +92,7 @@ final class AppModel {
     private var notifiedIssues: Set<String> = []
     private var lastStatus: ProtectionStatus?
 
-    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.3.1"
+    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.3.2"
     var rulesDirectory: URL { store.rulesDirectory }
 
     init(options: LaunchOptions = .current) {
@@ -112,10 +112,13 @@ final class AppModel {
             let secrets = KeychainSecretStore()
             self.secrets = secrets
             self.store = DataStore(directory: DataStore.defaultDirectory)
-            var clash = (try? secrets.get("clash-api-secret")) ?? nil
+            // Reads the keychain once. If macOS refused access, the saved secret stays as it is.
+            var clash: String?
+            var refused = false
+            do { clash = try secrets.get("clash-api-secret") } catch { refused = true }
             if clash == nil {
                 clash = UUID().uuidString + UUID().uuidString
-                try? secrets.set("clash-api-secret", clash!)
+                if !refused { try? secrets.set("clash-api-secret", clash!) }
             }
             let resources = Bundle.main.resourceURL
             let repo = Bundle.main.object(forInfoDictionaryKey: "BZUpdateRepository") as? String

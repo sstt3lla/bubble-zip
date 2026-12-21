@@ -13,32 +13,55 @@ public protocol SecretStore: AnyObject, Sendable {
 
 public enum SecretError: LocalizedError {
     case keychain(OSStatus)
+    case damaged
 
     public var errorDescription: String? {
         switch self {
         case .keychain(let status):
             let msg = SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)"
             return "Keychain: \(msg)"
+        case .damaged:
+            return "Keychain: the saved Bubble Zip passwords cannot be read"
         }
     }
+}
+
+/// The raw keychain items of one service. A protocol, so tests can count reads
+/// and refuse access without touching the real keychain.
+protocol KeychainItems: Sendable {
+    /// Account names only. Never shows a system prompt.
+    func accounts() throws -> [String]
+    func read(_ account: String) throws -> String?
+    func write(_ account: String, _ value: String) throws
+    func remove(_ account: String) throws
 }
 
 /// Generic passwords in the login keychain. Items created by the app are
 /// trusted only for the app's own code signature, so other programs
 /// (including scripts and AI agents) get a system prompt instead of the value.
-public final class KeychainSecretStore: SecretStore, @unchecked Sendable {
-    public let service: String
+struct LoginKeychainItems: KeychainItems {
+    let service: String
 
-    public init(service: String = "Bubble Zip") { self.service = service }
-
-    private func query(_ key: String) -> [String: Any] {
+    private func query(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
-         kSecAttrAccount as String: key]
+         kSecAttrAccount as String: account]
     }
 
-    public func get(_ key: String) throws -> String? {
-        var q = query(key)
+    func accounts() throws -> [String] {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecReturnAttributes as String: true,
+                                kSecMatchLimit as String: kSecMatchLimitAll]
+        var out: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let items = out as? [[String: Any]] else { throw SecretError.keychain(status) }
+        return items.compactMap { $0[kSecAttrAccount as String] as? String }
+    }
+
+    func read(_ account: String) throws -> String? {
+        var q = query(account)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
@@ -48,13 +71,13 @@ public final class KeychainSecretStore: SecretStore, @unchecked Sendable {
         return String(data: data, encoding: .utf8)
     }
 
-    public func set(_ key: String, _ value: String) throws {
+    func write(_ account: String, _ value: String) throws {
         let data = Data(value.utf8)
-        let status = SecItemUpdate(query(key) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        let status = SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if status == errSecItemNotFound {
-            var q = query(key)
+            var q = query(account)
             q[kSecValueData as String] = data
-            q[kSecAttrLabel as String] = "Bubble Zip: \(key.split(separator: "-").first ?? "secret")"
+            q[kSecAttrLabel as String] = "Bubble Zip: \(account.split(separator: "-").first ?? "secret")"
             q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
             let add = SecItemAdd(q as CFDictionary, nil)
             guard add == errSecSuccess else { throw SecretError.keychain(add) }
@@ -63,9 +86,149 @@ public final class KeychainSecretStore: SecretStore, @unchecked Sendable {
         }
     }
 
-    public func delete(_ key: String) throws {
-        let status = SecItemDelete(query(key) as CFDictionary)
+    func remove(_ account: String) throws {
+        let status = SecItemDelete(query(account) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw SecretError.keychain(status) }
+    }
+}
+
+/// All secrets in one keychain item, read once per launch and then kept in
+/// memory. macOS asks for access per item, and asks again after every update of
+/// an app without a Developer ID signature, so one item means one prompt.
+///
+/// Versions up to 2.3.2 kept one item per secret. They are copied on the first
+/// launch and removed on a later one, after the common item was read back.
+public final class KeychainSecretStore: SecretStore, @unchecked Sendable {
+    static let vaultAccount = "secrets"
+
+    private enum State {
+        case notLoaded
+        case vault([String: String])
+        /// Some old items were refused: work with the old items as they are
+        /// and try the move again on the next launch.
+        case separateItems([String: String], refused: [String: Error])
+        /// The common item was refused or is damaged. Remembered until the next
+        /// launch, so the prompt does not come back on every read, and never
+        /// overwritten.
+        case unavailable(Error)
+    }
+
+    private let items: KeychainItems
+    private let lock = NSLock()
+    private var state = State.notLoaded
+
+    public convenience init(service: String = "Bubble Zip") {
+        self.init(items: LoginKeychainItems(service: service))
+    }
+
+    init(items: KeychainItems) { self.items = items }
+
+    public func get(_ key: String) throws -> String? {
+        try lock.withLock {
+            switch loaded() {
+            case .vault(let dict): return dict[key]
+            case .separateItems(let dict, let refused):
+                if let error = refused[key] { throw error }
+                return dict[key]
+            case .unavailable(let error): throw error
+            case .notLoaded: return nil
+            }
+        }
+    }
+
+    public func set(_ key: String, _ value: String) throws {
+        try lock.withLock {
+            switch loaded() {
+            case .vault(var dict):
+                guard dict[key] != value else { return }
+                dict[key] = value
+                try saveVault(dict)
+                state = .vault(dict)
+            case .separateItems(var dict, var refused):
+                try items.write(key, value)
+                dict[key] = value
+                refused[key] = nil
+                state = .separateItems(dict, refused: refused)
+            case .unavailable(let error): throw error
+            case .notLoaded: return
+            }
+        }
+    }
+
+    public func delete(_ key: String) throws {
+        try lock.withLock {
+            switch loaded() {
+            case .vault(var dict):
+                // The old item goes first: if it stayed, the next launch would bring the secret back.
+                try items.remove(key)
+                guard dict.removeValue(forKey: key) != nil else { return }
+                try saveVault(dict)
+                state = .vault(dict)
+            case .separateItems(var dict, var refused):
+                try items.remove(key)
+                dict[key] = nil
+                refused[key] = nil
+                state = .separateItems(dict, refused: refused)
+            case .unavailable(let error): throw error
+            case .notLoaded: return
+            }
+        }
+    }
+
+    // MARK: Loading (called under the lock)
+
+    private func loaded() -> State {
+        if case .notLoaded = state { state = load() }
+        return state
+    }
+
+    private func load() -> State {
+        do {
+            let old = try items.accounts().filter { $0 != Self.vaultAccount }
+            guard let text = try items.read(Self.vaultAccount) else { return moveToVault(old) }
+            var dict = try Self.decode(text)
+            // Written by an older version after the move: take them in as well.
+            let missing = old.filter { dict[$0] == nil }
+            var refused = Set<String>()
+            for account in missing {
+                do { dict[account] = try items.read(account) } catch { refused.insert(account) }
+            }
+            if refused.count < missing.count { try saveVault(dict) }
+            // The common item is readable, so the old copies are no longer needed.
+            for account in old where dict[account] != nil { try? items.remove(account) }
+            return .vault(dict)
+        } catch {
+            return .unavailable(error)
+        }
+    }
+
+    private func moveToVault(_ old: [String]) -> State {
+        var dict: [String: String] = [:]
+        var refused: [String: Error] = [:]
+        for account in old {
+            do { dict[account] = try items.read(account) } catch { refused[account] = error }
+        }
+        guard refused.isEmpty else { return .separateItems(dict, refused: refused) }
+        guard !dict.isEmpty else { return .vault([:]) }
+        do {
+            try saveVault(dict)
+            guard let text = try items.read(Self.vaultAccount), try Self.decode(text) == dict else { throw SecretError.damaged }
+            return .vault(dict)
+        } catch {
+            try? items.remove(Self.vaultAccount)
+            return .separateItems(dict, refused: [:])
+        }
+    }
+
+    private func saveVault(_ dict: [String: String]) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        try items.write(Self.vaultAccount, String(decoding: try encoder.encode(dict), as: UTF8.self))
+    }
+
+    private static func decode(_ text: String) throws -> [String: String] {
+        guard let dict = try? JSONDecoder().decode([String: String].self, from: Data(text.utf8)) else { throw SecretError.damaged }
+        return dict
     }
 }
 

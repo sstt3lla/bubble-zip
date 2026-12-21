@@ -140,7 +140,7 @@ struct SetupAssistantView: View {
             title("macOS Will Ask for Your Password",
                   "Bubble Zip keeps your proxy passwords in the Keychain. When this alert appears, choose Always Allow, or macOS asks again every time.")
             KeychainPromptIllustration()
-            Text("After an update macOS may ask once more. Choose Always Allow again.")
+            Text("After an update macOS asks once more. Choose Always Allow again.")
                 .font(Theme.Font.subheadline)
                 .foregroundStyle(Theme.labelSecondary)
                 .multilineTextAlignment(.center)

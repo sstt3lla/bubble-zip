@@ -7,14 +7,14 @@
 #                      from scripts/app/fetch-vendor.sh)
 #   BZ_ARCHS           architectures (default "arm64 x86_64": one universal app)
 #   BZ_UPDATE_REPO     GitHub "owner/repo" for update checks
-#   BZ_VERSION         marketing version (default 2.3.1), BZ_BUILD build number
+#   BZ_VERSION         marketing version (default 2.3.2), BZ_BUILD build number
 set -euo pipefail
 CONFIG="${1:-release}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PKG="${ROOT}/app"
 OUT="${ROOT}/build"
 APP="${OUT}/Bubble Zip.app"
-VERSION="${BZ_VERSION:-2.3.1}"
+VERSION="${BZ_VERSION:-2.3.2}"
 BUILD="${BZ_BUILD:-1}"
 if [ -z "${SDKROOT:-}" ]; then
     if [ -d "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" ]; then
