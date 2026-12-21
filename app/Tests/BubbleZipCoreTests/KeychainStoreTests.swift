@@ -50,7 +50,8 @@ private final class FakeItems: KeychainItems, @unchecked Sendable {
         let first = KeychainSecretStore(items: items)
         for (k, v) in old { #expect(try first.get(k) == v) }
         #expect(items.values.count == old.count + 1)
-        #expect(items.reads.count == old.count + 1)
+        // Looks for the common item, reads every old item once, reads the new one back.
+        #expect(items.reads == [vault] + old.keys.sorted() + [vault])
 
         let second = KeychainSecretStore(items: items)
         for (k, v) in old { #expect(try second.get(k) == v) }
