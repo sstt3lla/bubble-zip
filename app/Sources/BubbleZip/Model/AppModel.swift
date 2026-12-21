@@ -64,6 +64,8 @@ final class AppModel {
     var ipScores: [String: IPPassport.Report] = [:]
     /// Keys being checked right now.
     var scoring: Set<String> = []
+    /// Why a score could not be measured, by target key.
+    var scoreErrors: [String: String] = [:]
     /// The latest protection change an agent asked for (shown on Home).
     var agentRequest: AgentChangeRequest?
     var compatibility: [CompatibilityFinding] = []
@@ -90,7 +92,7 @@ final class AppModel {
     private var notifiedIssues: Set<String> = []
     private var lastStatus: ProtectionStatus?
 
-    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0.1"
+    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.3.1"
     var rulesDirectory: URL { store.rulesDirectory }
 
     init(options: LaunchOptions = .current) {
@@ -427,6 +429,11 @@ final class AppModel {
             return
         }
         guard snapshot.serviceInstalled else { openSetupWindow?(); return }
+        // From the first moment until the service is up and the snapshot is fresh,
+        // the status is "connecting", not "the service stopped" (red).
+        let starting = !snapshot.serviceRunning
+        if starting { transitioning = true }
+        defer { if starting { transitioning = false } }
         data.pause = nil
         data.mode = mode
         data.lastActiveMode = mode
@@ -521,6 +528,7 @@ final class AppModel {
     func applyNow(startIfStopped: Bool = false) async {
         applyTask?.cancel()
         guard snapshot.serviceInstalled, data.mode != .off, data.pause == nil else { return }
+        let outerTransition = transitioning
         do {
             let config = try await buildConfig()
             let hash = Self.hash(config)
@@ -530,7 +538,6 @@ final class AppModel {
             } else if startIfStopped {
                 // Only a real start shows "Connecting…" on Home.
                 transitioning = true
-                defer { transitioning = false }
                 try await engine.start(config: config)
             }
             appliedConfigHash = hash
@@ -539,6 +546,8 @@ final class AppModel {
             lastError = error.localizedDescription
         }
         await refresh()
+        // Cleared only after the fresh snapshot is in, unless a caller holds it.
+        if !outerTransition { transitioning = false }
     }
 
     private func dataChanged(from old: AppData) {

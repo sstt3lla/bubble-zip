@@ -65,6 +65,14 @@ extension AppModel {
         data.proxies[i] = updated
     }
 
+    /// The random id of this install for subscription providers (made once).
+    func subscriptionDeviceID() -> String {
+        if let id = data.settings.subscriptionDeviceID, !id.isEmpty { return id }
+        let id = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+        data.settings.subscriptionDeviceID = id
+        return id
+    }
+
     /// Downloads a subscription (or takes a single vless link) and parses it.
     func loadServers(from link: String) async throws -> (servers: [VPNServer], outbounds: [String: JSONValue]) {
         switch LinkParser.detect(link) {
@@ -75,7 +83,7 @@ extension AppModel {
             }
             return ([VPNServer(id: tag, name: server.name)], [tag: ob])
         case .subscription(let url):
-            let body = String(decoding: try await engine.fetch(url), as: UTF8.self)
+            let body = String(decoding: try await engine.fetchSubscription(url, deviceID: subscriptionDeviceID()), as: UTF8.self)
             return LinkParser.servers(fromLinks: try LinkParser.subscriptionLinks(from: body))
         default:
             throw LinkError.noServers
@@ -90,7 +98,11 @@ extension AppModel {
         let isSingle: Bool = { if case .vless = LinkParser.detect(link) { return true }; return false }()
         var sub = VPNSubscription(name: name.isEmpty ? "VPN" : name, kind: isSingle ? .single : .subscription,
                                   servers: parsed.servers, updateInterval: isSingle ? .manual : interval, lastUpdated: Date())
-        try secrets.set(sub.urlSecretKey, link)
+        // An app deep link (happ://add/https://…) is stored as the address inside it.
+        var stored = link
+        if case .subscription(let url) = LinkParser.detect(link) { stored = url.absoluteString }
+        else if case .vless = LinkParser.detect(link), let inner = LinkParser.unwrapClientLinkText(link) { stored = inner }
+        try secrets.set(sub.urlSecretKey, stored)
         try secrets.set(sub.outboundsSecretKey, String(decoding: try JSONValue.object(parsed.outbounds).encoded(pretty: false), as: UTF8.self))
         if sub.supportedServers.isEmpty { sub.isEnabled = true }
         data.subscriptions.append(sub)
@@ -360,7 +372,10 @@ extension AppModel {
     @discardableResult
     func installService() async -> String? {
         busy.insert("install")
-        defer { busy.remove("install") }
+        // Until the service is up and measured the status reads "connecting":
+        // a stale snapshot must never show "no connection" (red) in between.
+        transitioning = true
+        defer { busy.remove("install"); transitioning = false }
         do {
             if snapshot.dnsIsLocal { try await engine.setSystemDNS(["1.1.1.1"]) }
             let mode = data.mode == .off ? (data.lastActiveMode == .off ? .mixed : data.lastActiveMode) : data.mode

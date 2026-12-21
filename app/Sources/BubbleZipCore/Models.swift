@@ -282,6 +282,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var agentPermissionStored: AgentPermission?
     /// The kit was taken over (its connections imported, updater and `sb` moved aside).
     public var kitTakenOver: Bool?
+    /// A random id of this install, sent to subscription providers as `x-hwid`
+    /// (subscriptions that limit devices, as Happ and v2RayTun users know them,
+    /// refuse a client without one). Not derived from the hardware.
+    public var subscriptionDeviceID: String?
 
     public var agentsAllowed: Bool {
         get { agentsAllowedStored ?? true }

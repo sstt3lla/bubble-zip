@@ -173,6 +173,30 @@ enum MoodPalette: String, CaseIterable, Equatable {
         }
     }
 
+    private var baseHex: UInt32 {
+        switch self {
+        case .mixed: 0x34C759
+        case .proxy: 0x007AFF
+        case .vpn: 0xAF52DE
+        case .paused: 0xFF9500
+        case .error: 0xFF3B30
+        case .neutral: 0xAEAEB2
+        }
+    }
+    private var highlightHex: UInt32 {
+        switch self {
+        case .mixed: 0x007AFF
+        case .proxy: 0x5AC8FA
+        case .vpn: 0xFF2D55
+        case .paused: 0xFFCC00
+        case .error: 0xFF8400
+        case .neutral: 0x8E8E93
+        }
+    }
+    var highlightRGBA: RGBA { RGBA(hex: highlightHex) }
+    var glowRGBA: RGBA { self == .neutral ? RGBA(hex: 0x252525, alpha: 0.05) : RGBA(hex: baseHex, alpha: 0.10) }
+    var glowAccentRGBA: RGBA { self == .neutral ? RGBA(hex: 0x252525, alpha: 0.03) : RGBA(hex: highlightHex, alpha: 0.07) }
+
     /// Window glow (paint style `WindowGlow/*`): status color at 10 %.
     var glow: Color {
         switch self {
@@ -188,6 +212,29 @@ enum MoodPalette: String, CaseIterable, Equatable {
         default: highlight.opacity(0.07)
         }
     }
+}
+
+/// A color as plain numbers, so that blending two palettes is arithmetic we
+/// control. `Color.mix` resolves lazily at draw time, and on near-transparent
+/// colors that produced one or two frames of saturated pink and yellow when the
+/// window glow changed.
+struct RGBA: Equatable {
+    var r, g, b, a: Double
+
+    init(hex: UInt32, alpha: Double = 1) {
+        r = Double((hex >> 16) & 0xFF) / 255; g = Double((hex >> 8) & 0xFF) / 255
+        b = Double(hex & 0xFF) / 255; a = alpha
+    }
+
+    func mixed(with o: RGBA, by t: Double) -> RGBA {
+        let t = min(max(t, 0), 1)
+        var c = self
+        c.r += (o.r - r) * t; c.g += (o.g - g) * t; c.b += (o.b - b) * t; c.a += (o.a - a) * t
+        return c
+    }
+
+    func opacity(_ k: Double) -> RGBA { var c = self; c.a *= k; return c }
+    var color: Color { Color(.sRGB, red: r, green: g, blue: b, opacity: a) }
 }
 
 extension Color {

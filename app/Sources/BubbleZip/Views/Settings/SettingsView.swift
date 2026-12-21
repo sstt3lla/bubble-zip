@@ -101,6 +101,7 @@ struct SettingsView: View {
         .sheet(isPresented: $showLog) { LogSheet() }
         .sheet(isPresented: $showTips) { TipsSheet() }
         .task { logSize = await model.engine.logSize() }
+        .onChange(of: showLog) { _, open in if !open { Task { logSize = await model.engine.logSize() } } }
         .onAppear { if model.options.sheet == "log" { showLog = true } }
     }
 
@@ -189,6 +190,8 @@ struct LogSheet: View {
     @State private var loading = true
     @State private var error: String?
     @State private var filter = ""
+    @State private var confirmClear = false
+    @State private var clearing = false
 
     var shown: [String] {
         filter.isEmpty ? lines : lines.filter { $0.localizedCaseInsensitiveContains(filter) }
@@ -232,12 +235,32 @@ struct LogSheet: View {
                     NSPasteboard.general.setString(shown.joined(separator: "\n"), forType: .string)
                 }.capsuleButton()
                 Button("Refresh") { Task { await load() } }.capsuleButton()
+                Button("Clear Log") { confirmClear = true }
+                    .capsuleButton()
+                    .disabled(clearing || loading || lines.isEmpty)
                 Button("Done") { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
             }
         }
         .padding(Theme.Pad.sheetX)
         .frame(width: 500)
         .task { await load() }
+        .confirmationDialog("Clear the log?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Clear Log", role: .destructive) { Task { await clear() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("All recorded connections are deleted. This cannot be undone. Protection keeps working.")
+        }
+    }
+
+    private func clear() async {
+        clearing = true
+        defer { clearing = false }
+        do {
+            try await model.engine.clearLog()
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     private func load() async {

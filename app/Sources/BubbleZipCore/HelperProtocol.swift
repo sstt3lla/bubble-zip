@@ -13,6 +13,8 @@ import Foundation
     func setDNS(servers: [String], reply: @escaping (String?) -> Void)
     func readLog(lines: Int, reply: @escaping (String?, String?) -> Void)
     func wallRuleCount(reply: @escaping (Int) -> Void)
+    /// Empties the sing-box log (the file stays, owner and mode unchanged).
+    func clearLog(reply: @escaping (String?) -> Void)
     func uninstall(reply: @escaping (String?) -> Void)
     /// Turns off HTTP/HTTPS/SOCKS/PAC proxies on every network service; the previous settings are saved.
     func disableSystemProxies(reply: @escaping (String?) -> Void)

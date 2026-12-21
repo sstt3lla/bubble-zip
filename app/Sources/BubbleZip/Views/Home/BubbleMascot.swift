@@ -11,11 +11,27 @@ import SwiftUI
 struct BubbleMascot: View {
     let mood: MoodPalette
     var size: CGFloat = Theme.Size.mascot
+    /// Where the pointer is, relative to the mascot: each axis from -1 (left,
+    /// up) to 1 (right, down), 0 when it is near or away. The eye looks that
+    /// way first, the body leans after it. Zero keeps the mascot still.
+    var look: CGSize? = nil
 
+    @State private var smoother = LookSmoother()
+    @State private var idle = true
     @State private var event = MascotEvent(id: 0, kind: .none)
     @State private var fromMood: MoodPalette?
+    /// The palette being drawn; it follows `mood` one step late, so the frame in
+    /// which `mood` changes never shows the new color at full strength first.
+    @State private var shownMood: MoodPalette
     @State private var colorProgress: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(mood: MoodPalette, size: CGFloat = Theme.Size.mascot, look: CGSize? = nil) {
+        self.mood = mood
+        self.size = size
+        self.look = look
+        _shownMood = State(initialValue: mood)
+    }
 
     var body: some View {
         KeyframeAnimator(initialValue: MascotPose(), trigger: event) { pose in
@@ -37,7 +53,8 @@ struct BubbleMascot: View {
         }
         .onChange(of: mood) { old, new in
             // A change during a change starts from the color mostly visible.
-            fromMood = colorProgress > 0.5 ? old : (fromMood ?? old)
+            fromMood = colorProgress > 0.5 ? shownMood : (fromMood ?? old)
+            shownMood = new
             colorProgress = 0
             withAnimation(.smooth(duration: 0.9)) { colorProgress = 1 }
             guard !reduceMotion else { return }
@@ -46,20 +63,68 @@ struct BubbleMascot: View {
         .accessibilityHidden(true)
     }
 
+    /// The sphere with its look-at-the-pointer lean. The lean is smoothed every
+    /// frame (an exponential approach, ≈ 0.09 s) instead of restarting a spring on
+    /// every pointer event, which felt like a stepper motor. The timeline runs
+    /// only while the pointer is tracked and until the lean has settled.
     private func sphere(_ pose: MascotPose) -> some View {
-        ZStack {
-            MascotBody(from: fromMood ?? mood, to: mood, progress: colorProgress, size: size)
-            .clipShape(Circle())
-            .shadow(color: .black.opacity(0.22), radius: 30, y: 24)
+        TimelineView(.animation(paused: idle)) { timeline in
+            let l = smoother.step(toward: reduceMotion ? .zero : (look ?? .zero), at: timeline.date)
+            sphereBody(pose, look: l)
+                .onChange(of: timeline.date) { _, _ in
+                    if look == nil, smoother.settled { idle = true }
+                }
+        }
+        .onChange(of: look != nil) { _, tracking in if tracking { idle = false } }
+    }
 
-            // Eye: r = 13 of 56, centered at (36, 36) of 112.
-            Circle()
-                .fill(.white)
-                .frame(width: size * 0.232, height: size * 0.232 * pose.eyeScaleY)
-                .scaleEffect(pose.eyeScale)
-                .position(x: size * 0.3214 + pose.eyeDX, y: size * 0.3214 + pose.eyeDY)
+    private func sphereBody(_ pose: MascotPose, look: CGSize) -> some View {
+        // Everything that follows the pointer is moved with `.offset`, a render-time
+        // transform. `.position` and `.frame` are layout, and layout snaps to whole
+        // device pixels: the slow lean then moved in 0.5 pt steps, which read as a
+        // stepper motor however smooth the numbers were.
+        ZStack(alignment: .topLeading) {
+            MascotBody(from: fromMood ?? mood, to: shownMood, progress: colorProgress, size: size)
+                .clipShape(Circle())
+                .offset(x: look.width * size * 0.03, y: look.height * size * 0.03)
+
+            // Eye: r = 13 of 56, centered at (36, 36) of 112. It moves further
+            // than the body, so the mascot seems to turn its head.
+            let eyeW = size * 0.232 * pose.eyeScale
+            let eyeH = size * 0.232 * pose.eyeScaleY * pose.eyeScale
+            let ex = size * 0.3214 + pose.eyeDX + look.width * size * 0.11
+            let ey = size * 0.3214 + pose.eyeDY + look.height * size * 0.11
+            // A Canvas draws at exact fractional coordinates with antialiasing.
+            Canvas { ctx, _ in
+                ctx.fill(Path(ellipseIn: CGRect(x: ex - eyeW / 2, y: ey - eyeH / 2, width: eyeW, height: eyeH)), with: .color(.white))
+            }
+            .frame(width: size, height: size)
         }
         .frame(width: size, height: size)
+        .rotation3DEffect(.degrees(Double(look.width) * 9), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+        .rotation3DEffect(.degrees(Double(-look.height) * 9), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
+        // Outside the tilt: a shadow drawn inside the tilted layer is cut off at
+        // its edges and shows as a pale strip.
+        .shadow(color: .black.opacity(0.22), radius: 30, y: 24)
+    }
+}
+
+/// Smooths the pointer lean between frames. Not observed: the timeline reads it.
+final class LookSmoother {
+    private(set) var current = CGSize.zero
+    private var last: Date?
+
+    var settled: Bool { abs(current.width) < 0.002 && abs(current.height) < 0.002 }
+
+    func step(toward target: CGSize, at now: Date) -> CGSize {
+        defer { last = now }
+        guard let last else { return current }
+        let dt = min(max(now.timeIntervalSince(last), 0), 0.1)
+        let k = CGFloat(1 - exp(-dt / 0.09))
+        current.width += (target.width - current.width) * k
+        current.height += (target.height - current.height) * k
+        if target == .zero, settled { current = .zero }
+        return current
     }
 }
 
@@ -95,7 +160,7 @@ private struct MascotBody: View, Animatable {
                 stops: [.init(color: to.base, location: 0), .init(color: to.base, location: a),
                         .init(color: from.base, location: b), .init(color: from.base, location: 1)],
                 center: Self.highlightCenter, startRadius: 0, endRadius: size * 0.77))
-        let highlight = p >= 1 ? to.highlight : from.highlight.mix(with: to.highlight, by: Double(eased))
+        let highlight = from.highlightRGBA.mixed(with: to.highlightRGBA, by: p >= 1 ? 1 : Double(eased)).color
         ZStack {
             Circle().fill(fill)
             Circle().fill(RadialGradient(

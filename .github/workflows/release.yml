@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to build (for example 2.0.1)"
+        description: "Version to build (for example 2.3.1)"
         required: true
-        default: "2.0.1"
+        default: "2.3.1"
       publish_release:
         description: "Publish GitHub Release for this version"
         type: boolean
@@ -59,14 +59,68 @@ jobs:
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
           echo "publish=${PUBLISH}" >> "${GITHUB_OUTPUT}"
 
+      # Optional Developer ID signing and notarization. Add these repository
+      # secrets to turn it on; without them the build is unsigned as before.
+      #   MACOS_CERT_P12         base64 of a .p12 with "Developer ID Application" and "Developer ID Installer"
+      #   MACOS_CERT_PASSWORD    its password
+      #   NOTARY_KEY_P8          base64 of the App Store Connect API key (.p8)
+      #   NOTARY_KEY_ID, NOTARY_ISSUER_ID
+      - name: Import signing certificate
+        id: signing
+        if: github.actor == github.repository_owner && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+        run: |
+          if [ -z "${MACOS_CERT_P12}" ] || [ -z "${NOTARY_KEY_P8}" ]; then
+            echo "signed=false" >> "${GITHUB_OUTPUT}"
+            echo "No signing secrets: building an unsigned package."
+            exit 0
+          fi
+          KEYCHAIN="${RUNNER_TEMP}/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "${MACOS_CERT_P12}" | base64 --decode > "${RUNNER_TEMP}/cert.p12"
+          security create-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
+          security set-keychain-settings -lut 21600 "${KEYCHAIN}"
+          security unlock-keychain -p "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}"
+          security import "${RUNNER_TEMP}/cert.p12" -P "${MACOS_CERT_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN}"
+          security set-key-partition-list -S apple-tool:,apple: -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN}" >/dev/null
+          security list-keychains -d user -s "${KEYCHAIN}" login.keychain-db
+          rm -f "${RUNNER_TEMP}/cert.p12"
+          echo "${NOTARY_KEY_P8}" | base64 --decode > "${RUNNER_TEMP}/notary-key.p8"
+          APP_ID="$(security find-identity -v -p codesigning "${KEYCHAIN}" | grep 'Developer ID Application' | head -1 | sed 's/.*"\(.*\)"/\1/')"
+          PKG_ID="$(security find-identity -v "${KEYCHAIN}" | grep 'Developer ID Installer' | head -1 | sed 's/.*"\(.*\)"/\1/')"
+          [ -n "${APP_ID}" ] && [ -n "${PKG_ID}" ] || { echo "The certificate file needs both Developer ID Application and Installer." >&2; exit 1; }
+          echo "signed=true" >> "${GITHUB_OUTPUT}"
+          echo "app_id=${APP_ID}" >> "${GITHUB_OUTPUT}"
+          echo "pkg_id=${PKG_ID}" >> "${GITHUB_OUTPUT}"
+
       - name: Build universal app and pkg
         env:
           BZ_UPDATE_REPO: ${{ github.repository }}
           BZ_LINKS_ACTIVE: "true"
           BZ_VERSION: ${{ steps.meta.outputs.version }}
           BZ_BUILD: ${{ github.run_number }}
+          CODESIGN_IDENTITY: ${{ steps.signing.outputs.app_id }}
+          PKG_SIGN_IDENTITY: ${{ steps.signing.outputs.pkg_id }}
         run: |
           SDKROOT="$(xcrun --show-sdk-path)" scripts/app/build-pkg.sh --build
+
+      - name: Notarize and staple
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          PKG="build/Bubble-Zip-${VERSION}.pkg"
+          xcrun notarytool submit "${PKG}" --key "${RUNNER_TEMP}/notary-key.p8" \
+            --key-id "${NOTARY_KEY_ID}" --issuer "${NOTARY_ISSUER_ID}" --wait
+          xcrun stapler staple "${PKG}"
+          spctl --assess --type install -vv "${PKG}"
+          # The stapled package changed: write its checksum again.
+          (cd build && shasum -a 256 "Bubble-Zip-${VERSION}.pkg" > "Bubble-Zip-${VERSION}.pkg.sha256")
 
       - name: Verify built pkg
         run: |

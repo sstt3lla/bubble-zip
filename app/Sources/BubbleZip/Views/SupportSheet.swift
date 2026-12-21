@@ -48,7 +48,7 @@ struct SupportButton: View {
     @State private var open = false
 
     var body: some View {
-        Button("Support") { open = true }
+        Button("Support project") { open = true }
             .capsuleButton()
             .controlSize(.small)
             .sheet(isPresented: $open) { SupportSheet() }

@@ -31,6 +31,8 @@ public struct SandboxWorld: Codable, Equatable, Sendable {
     public var runningVPNApp: String?
     public var systemProxy: String?
     public var busyPort: Int?
+    /// The log was cleared: only what happens after that is in it.
+    public var logCleared: Bool?
     public var networkFilter: String?
     public var tailscale: Bool?
     public var dnsBeforeBubbleZip: [String]?
@@ -73,6 +75,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
     private var startedAt = Date()
     private var trafficBase: [String: Int64] = [:]
     private var selected: [String: String] = [:]
+    private var offlineProbeOn = false
     /// Simulated delays, shortened in tests.
     public var delay: Duration
 
@@ -196,7 +199,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
             ("ssh", "github.com:22", "vpn-auto"),
             ("Google Chrome", "www.youtube.com:443", "isp-main"),
         ]
-        for i in 0..<max(0, lines - w.actions.count) {
+        for i in 0..<(w.logCleared == true ? 0 : max(0, lines - w.actions.count)) {
             let s = samples[i % samples.count]
             let t = now.addingTimeInterval(Double(-(lines - i) * 7))
             out.append("\(fmt.string(from: t)) INFO [\(1000 + i)] outbound/\(s.2): process \(s.0) → \(s.1)")
@@ -204,7 +207,12 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
         return out + w.actions.suffix(lines)
     }
 
-    public func logSize() async -> Int64? { 52 * 1024 * 1024 }
+    public func logSize() async -> Int64? { load().logCleared == true ? 0 : 52 * 1024 * 1024 }
+
+    public func clearLog() async throws {
+        await pause()
+        mutate { $0.logCleared = true; $0.actions = [] }
+    }
 
     public func uninstall() async throws {
         await pause()
@@ -336,14 +344,6 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
         step(.encryptedDNS, .running)
         await pause()
         step(.encryptedDNS, .passed(detail: nil))
-        if hasVPN {
-            step(.telegramVPN, .running)
-            await pause(); await pause()
-            step(.telegramVPN, .passed(detail: nil))
-        } else {
-            step(.telegramVPN, .skipped)
-        }
-        record("safe test on 127.0.0.1:\(KitExporter.testPort) finished")
         return true
     }
 
@@ -383,6 +383,10 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
         record("fixed: \(finding.title)")
     }
 
+    public func fetchSubscription(_ url: URL, deviceID: String) async throws -> Data {
+        try await fetch(url)
+    }
+
     public func fetch(_ url: URL) async throws -> Data {
         await pause()
         let s = url.absoluteString
@@ -393,10 +397,17 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
     }
 
     /// Simulated lookups for the IP score; nothing leaves the Mac.
+    public func beginOfflineProbe(config: Data) async throws {
+        await pause()
+        lock.withLock { offlineProbeOn = true }
+    }
+
+    public func endOfflineProbe() async { lock.withLock { offlineProbeOn = false } }
+
     public func probe(_ url: URL, via route: RouteTarget) async throws -> Data {
         await pause()
         let w = load()
-        guard w.running else { throw LinkError.http(502) }
+        guard w.running || lock.withLock({ offlineProbeOn }) else { throw LinkError.http(502) }
         let vpn = route == .vpn
         let flagged = !vpn && w.proxyIPFlagged == true
         let ip = vpn ? "45.140.12.7" : "185.143.0.12"

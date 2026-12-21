@@ -60,6 +60,17 @@ public enum LinkParser {
         if s.contains(where: { $0.isWhitespace }) { return .invalid("The link contains spaces or line breaks") }
         let lower = s.lowercased()
 
+        // Links of subscription apps (Happ, v2RayTun, Hiddify, Clash, sing-box…)
+        // wrap the real address: happ://add/https://…, clash://install-config?url=…
+        switch unwrapClientLink(s) {
+        case .some(.encrypted(let app)):
+            return .invalid("This is an encrypted \(app) link. Only \(app) can read it. Ask your provider for the regular subscription link that starts with https://")
+        case .some(.link(let inner)):
+            return detectLink(inner)
+        case .none:
+            break
+        }
+
         if lower.hasPrefix("vless://") {
             let server = parseVLESS(s)
             if server.outbound == nil, let reason = server.unsupportedReason, reason.hasPrefix("Invalid") {
@@ -87,6 +98,47 @@ public enum LinkParser {
         if lower.contains("://") { return .invalid("Unsupported link type") }
         // Providers hand out bare addresses; the type comes from the picker.
         return parseBareProxy(s)
+    }
+
+    enum ClientLink: Equatable {
+        case link(String)
+        case encrypted(String)
+    }
+
+    /// Deep-link schemes of subscription apps and the name shown to the user.
+    static let clientSchemes: [String: String] = [
+        "happ": "Happ", "v2raytun": "v2RayTun", "v2rayng": "v2rayNG", "v2rayn": "v2rayN",
+        "hiddify": "Hiddify", "clash": "Clash", "clashmeta": "Clash", "flclash": "FlClash", "flclashx": "FlClashX",
+        "stash": "Stash", "sing-box": "sing-box", "singbox": "sing-box", "streisand": "Streisand",
+        "karing": "Karing", "v2box": "V2Box", "foxray": "FoxRay", "shadowrocket": "Shadowrocket",
+    ]
+
+    /// The address inside an app deep link, or a note that it is encrypted
+    /// (`happ://crypt3/…`: made for the app's own key, nobody else can open it).
+    static func unwrapClientLink(_ s: String) -> ClientLink? {
+        guard let sep = s.range(of: "://") else { return nil }
+        let scheme = s[..<sep.lowerBound].lowercased()
+        guard let app = clientSchemes[scheme] else { return nil }
+        var rest = String(s[sep.upperBound...])
+        if rest.lowercased().hasPrefix("crypt") { return .encrypted(app) }
+        // `…?url=<encoded address>` (Clash, sing-box, v2rayNG, Karing).
+        if let q = rest.firstIndex(of: "?"),
+           let item = URLComponents(string: "x://x?" + rest[rest.index(after: q)...])?.queryItems?
+            .first(where: { ["url", "link", "sub"].contains($0.name.lowercased()) })?.value, !item.isEmpty {
+            return .link(item)
+        }
+        // `…/https://address` or an address with its colons escaped.
+        if rest.lowercased().contains("%3a%2f%2f"), let decoded = rest.removingPercentEncoding { rest = decoded }
+        let lowered = rest.lowercased()
+        let starts = ["https://", "http://", "vless://"].compactMap { lowered.range(of: $0)?.lowerBound }
+        guard let first = starts.min() else { return .link(rest) }
+        return .link(String(rest[first...]))
+    }
+
+    /// The address inside an app deep link (nil for anything else).
+    public static func unwrapClientLinkText(_ s: String) -> String? {
+        if case .link(let inner)? = unwrapClientLink(s) { return inner }
+        return nil
     }
 
     /// `user:pass@host:port`, `host:port@user:pass`, `host:port:user:pass`,
@@ -232,6 +284,21 @@ public enum LinkParser {
                 return links(text)
             }
         }
+        // Servers of other kinds: say which, instead of "no servers".
+        var seen: [String] = []
+        let candidates = [raw] + [compact, compact.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")].compactMap { variant -> String? in
+            let padded = variant + String(repeating: "=", count: (4 - variant.count % 4) % 4)
+            return Data(base64Encoded: padded).flatMap { String(data: $0, encoding: .utf8) }
+        }
+        for text in candidates {
+            // A link starts a line ("ss://" must not be found inside "vmess://").
+            let starts = Set(text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+            for scheme in ["vmess", "trojan", "ss", "hysteria2", "hy2", "tuic", "wireguard"]
+            where !seen.contains(scheme) && starts.contains(where: { $0.hasPrefix("\(scheme)://") }) {
+                seen.append(scheme)
+            }
+        }
+        if !seen.isEmpty { throw LinkError.otherProtocols(seen) }
         throw LinkError.noServers
     }
 
@@ -272,12 +339,14 @@ public enum LinkParser {
 
 public enum LinkError: LocalizedError, Equatable {
     case noServers
+    case otherProtocols([String])
     case http(Int)
     case linksInactive(String)
 
     public var errorDescription: String? {
         switch self {
         case .noServers: "The subscription has no vless:// servers"
+        case .otherProtocols(let list): "The subscription has \(list.joined(separator: ", ")) servers only. Bubble Zip supports VLESS: ask your provider for a VLESS subscription."
         case .http(let code): "The server answered HTTP \(code)"
         case .linksInactive(let tag): "The rule database \(tag) is not inside the app, and download links are not active in this build yet."
         }
