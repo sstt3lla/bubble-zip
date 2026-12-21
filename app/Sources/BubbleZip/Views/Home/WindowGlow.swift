@@ -122,7 +122,8 @@ private struct GlowDrift: View, Animatable {
                     let raw = t / Self.period + Double(index) * 0.5 + 0.2
                     let phase = raw - raw.rounded(.down)
                     let envelope = pow(sin(.pi * phase), 1.4)
-                    let sway = sin(raw * 2 * .pi * 1.5 + Double(index) * 2)
+                    let angle: Double = raw * 2 * Double.pi * 1.5
+                    let sway: Double = sin(angle + Double(index) * 2)
                     var layer = context
                     layer.translateBy(x: size.width * (-0.25 + 1.5 * phase), y: size.height * (0.1 + 0.015 * sway))
                     layer.scaleBy(x: 1, y: 0.7)
