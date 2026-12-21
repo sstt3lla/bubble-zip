@@ -22,6 +22,8 @@ import Foundation
     func stopForeignDaemon(label: String, reply: @escaping (String?) -> Void)
     /// Moves the kit's `sb` command aside (false) or back (true).
     func setKitCommand(enabled: Bool, reply: @escaping (String?) -> Void)
+    /// Installs a downloaded .pkg after checking its signature and version (see `UpdateSignature`).
+    func installUpdate(packagePath: String, version: String, signature: String, reply: @escaping (String?) -> Void)
 }
 
 /// Paths and names shared with the kit, so the app drives the same service and
@@ -55,6 +57,10 @@ public enum KitPaths {
     // The helper as installed by the .pkg (builds without a Developer ID):
     // a root-owned copy outside the app, started by launchd on demand.
     public static let helperToolsDir = "/Library/PrivilegedHelperTools"
+    /// One-shot job that runs the installer: the helper itself is replaced meanwhile.
+    public static let updateLabel = "com.bubblezip.app.update"
+    public static let updateDir = "/Library/PrivilegedHelperTools/com.bubblezip.app.update"
+    public static let updateLog = "/var/log/bubblezip-update.log"
     public static let helperInstalledBinary = "/Library/PrivilegedHelperTools/com.bubblezip.app.helper"
     public static let helperDaemonPlist = "/Library/LaunchDaemons/com.bubblezip.app.helper.plist"
     /// Written by the installer: `app=<path>` and one `cdhash=<hex>` per architecture

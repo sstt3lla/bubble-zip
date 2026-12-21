@@ -15,7 +15,7 @@ Bubble Zip не продаёт и не раздаёт прокси или VPN: �
 
 ## Установка из готового пакета
 
-1. Скачай `Bubble-Zip-2.3.2.pkg` со страницы релизов: https://github.com/sstt3lla/bubble-zip/releases/latest
+1. Скачай `Bubble-Zip-2.4.0.pkg` со страницы релизов: https://github.com/sstt3lla/bubble-zip/releases/latest
 2. Открой `.pkg`. Поскольку текущая сборка не подписана платным сертификатом Apple Developer ID, при блокировке Gatekeeper открой **Системные настройки -> Конфиденциальность и безопасность -> Открыть всё равно**.
 3. Введи пароль администратора один раз для установки приложения в `/Applications/Bubble Zip.app` и системного помощника `com.bubblezip.app.helper`.
 4. После установки откроется мастер настройки Setup Assistant: добавь свой прокси или подписку, проверь подключение на локальном тесте и включи защиту.
@@ -57,3 +57,4 @@ cd app && swift test
 
 - Исходный код Bubble Zip распространяется по лицензии MIT ([LICENSE](LICENSE)).
 - Готовый пакет `.pkg` включает неизменённый бинарный файл `sing-box` (лицензия GPL-3.0-or-later, исходный код: https://github.com/SagerNet/sing-box) и базы маршрутизации из проектов `SagerNet/sing-geosite` и `SagerNet/sing-geoip`.
+- В пакет также входит неизменённый `Xray-core` (лицензия MPL-2.0, исходный код: https://github.com/XTLS/Xray-core): он обслуживает серверы с транспортом XHTTP.

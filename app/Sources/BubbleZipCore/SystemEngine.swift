@@ -405,6 +405,11 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         guard let repo = updateRepository, !repo.isEmpty else { return nil }
         return try await UpdateChecker.latest(repository: repo, currentVersion: currentVersion)
     }
+
+    /// Hands a downloaded package to the root helper, which checks it and starts the installer.
+    public func installUpdate(package: URL, version: String, signature: String) async throws {
+        try await helperCall { $0.installUpdate(packagePath: package.path, version: version, signature: signature, reply: $1) }
+    }
 }
 
 // MARK: - Small utilities

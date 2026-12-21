@@ -196,6 +196,84 @@ struct Root {
         }
     }
 
+    // MARK: update
+
+    /// The package is copied into a root-only folder first and checked there, so it cannot
+    /// be swapped between the check and the installation.
+    static func installUpdate(from path: String, version: String, signature: String) throws {
+        guard Helper.installedByPackage else { throw HelperError.step("This build updates through the installer.") }
+        guard let pin = try? String(contentsOfFile: KitPaths.helperClientPin, encoding: .utf8),
+              let app = KitPaths.readClientPin(pin).app,
+              let info = NSDictionary(contentsOfFile: app + "/Contents/Info.plist"),
+              let installed = info["CFBundleShortVersionString"] as? String else {
+            throw HelperError.step("The installed version is unknown.")
+        }
+        guard Shell.run("/bin/launchctl", ["print", "system/\(KitPaths.updateLabel)"]).output.contains("state = running") == false else {
+            throw HelperError.step("An update is already being installed.")
+        }
+        let dir = KitPaths.updateDir
+        try? fm.removeItem(atPath: dir)
+        try mkdir(dir, mode: 0o700)
+        do {
+            let pkg = dir + "/update.pkg"
+            try copyRegularFile(from: path, to: pkg, limit: 1 << 30)
+            try UpdateSignature.verify(package: pkg, version: version, signature: signature, installed: installed)
+            try write(Data(updateScript.utf8), to: dir + "/run.sh", mode: 0o700)
+            let job: [String: Any] = ["Label": KitPaths.updateLabel, "RunAtLoad": true,
+                                      "ProgramArguments": ["/bin/bash", dir + "/run.sh", app],
+                                      "StandardOutPath": KitPaths.updateLog, "StandardErrorPath": KitPaths.updateLog]
+            let plist = dir + "/job.plist"
+            try write(try PropertyListSerialization.data(fromPropertyList: job, format: .xml, options: 0), to: plist, mode: 0o644)
+            _ = Shell.run("/bin/launchctl", ["bootout", "system/\(KitPaths.updateLabel)"])
+            try run("/bin/launchctl", ["bootstrap", "system", plist])
+        } catch {
+            try? fm.removeItem(atPath: dir)
+            throw error
+        }
+    }
+
+    static func copyRegularFile(from src: String, to dst: String, limit: Int64) throws {
+        let fd = open(src, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw HelperError.step("The downloaded update cannot be read.") }
+        let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var st = stat()
+        guard fstat(fd, &st) == 0, st.st_mode & S_IFMT == S_IFREG, st.st_size > 0, st.st_size <= limit,
+              fm.createFile(atPath: dst, contents: nil, attributes: [.posixPermissions: 0o600]),
+              let output = FileHandle(forWritingAtPath: dst) else {
+            throw HelperError.step("The downloaded update cannot be read.")
+        }
+        defer { try? output.close() }
+        var copied: Int64 = 0
+        while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+            copied += Int64(chunk.count)
+            guard copied <= limit else { throw HelperError.step("The downloaded update is too large.") }
+            try output.write(contentsOf: chunk)
+        }
+    }
+
+    /// The package's own scripts quit the app, replace the helper and open the app again.
+    /// When the installer fails, the helper and the app that are still there are started.
+    static let updateScript = """
+    #!/bin/bash
+    APP="$1"
+    DIR="\(KitPaths.updateDir)"
+    PLIST="\(KitPaths.helperDaemonPlist)"
+    sleep 1
+    echo "$(/bin/date '+%Y-%m-%d %H:%M:%S') installing"
+    if /usr/sbin/installer -pkg "$DIR/update.pkg" -target /; then
+        echo "installed"
+    else
+        echo "the installer failed"
+        /bin/launchctl print "system/\(KitPaths.helperLabel)" >/dev/null 2>&1 || /bin/launchctl bootstrap system "$PLIST"
+        U="$(/usr/bin/stat -f %Su /dev/console)"
+        if [ -n "$U" ] && [ "$U" != root ] && [ "$U" != loginwindow ]; then
+            /bin/launchctl asuser "$(/usr/bin/id -u "$U")" /usr/bin/sudo -u "$U" /usr/bin/open "$APP"
+        fi
+    fi
+    /bin/rm -rf "$DIR"
+    /bin/launchctl bootout "system/\(KitPaths.updateLabel)"
+    """
+
     // MARK: pf
 
     static func ensureAnchorLines() throws {
@@ -601,6 +679,10 @@ final class Helper: NSObject, BubbleZipHelperProtocol {
 
     func setKitCommand(enabled: Bool, reply: @escaping (String?) -> Void) {
         guarded(reply) { try Root.setKitCommand(enabled: enabled) }
+    }
+
+    func installUpdate(packagePath: String, version: String, signature: String, reply: @escaping (String?) -> Void) {
+        guarded(reply) { try Root.installUpdate(from: packagePath, version: version, signature: signature) }
     }
 
     func uninstall(reply: @escaping (String?) -> Void) {

@@ -30,17 +30,60 @@ public enum UpdateChecker {
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("BubbleZip-Updater", forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await session.data(for: req)
-        if let http = resp as? HTTPURLResponse, http.statusCode == 404 { return nil }
-        let json = try JSONValue.parse(data)
+        guard let http = resp as? HTTPURLResponse, http.statusCode == 404 else {
+            return release(from: try JSONValue.parse(data), currentVersion: currentVersion)
+        }
+        // A private repository answers 404. The user's own GitHub CLI, if there is one,
+        // may still see it; the app never reads its token.
+        return await Task.detached { () -> ReleaseInfo? in
+            guard let gh = GitHubCLI.path else { return nil }
+            let r = Shell.run(gh, ["api", "repos/\(repository)/releases/latest"])
+            guard r.status == 0, let json = try? JSONValue.parse(Data(r.output.utf8)) else { return nil }
+            var info = release(from: json, currentVersion: currentVersion)
+            info?.throughGitHubCLI = true
+            return info
+        }.value
+    }
+
+    /// The release GitHub describes, or nil when it is not newer.
+    public static func release(from json: JSONValue, currentVersion: String) -> ReleaseInfo? {
         guard let tag = json["tag_name"]?.stringValue, isNewer(tag, than: currentVersion) else { return nil }
         // A .pkg (installs the helper too; needed without a Developer ID) wins over a .zip.
         let assets = json["assets"]?.arrayValue ?? []
-        func named(_ ext: String) -> JSONValue? {
-            assets.first { let n = $0["name"]?.stringValue?.lowercased() ?? ""; return n.hasSuffix(ext) && n.contains("bubble") }
+        func named(_ ext: String) -> URL? {
+            assets.first { let n = $0["name"]?.stringValue?.lowercased() ?? ""; return n.hasSuffix(ext) && n.contains("bubble") }?["browser_download_url"]?
+                .stringValue.flatMap(URL.init(string:))
         }
-        let asset = named(".pkg") ?? named(".zip")
-        let download = asset?["browser_download_url"]?.stringValue.flatMap(URL.init(string:))
-        let version = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-        return ReleaseInfo(version: version, notes: notes(fromBody: json["body"]?.stringValue ?? ""), downloadURL: download)
+        return ReleaseInfo(version: tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV")),
+                           notes: notes(fromBody: json["body"]?.stringValue ?? ""),
+                           downloadURL: named(".pkg") ?? named(".zip"), signatureURL: named(".pkg.sig"))
+    }
+}
+
+/// GitHub's command line tool, used only when the repository is private.
+public enum GitHubCLI {
+    static var path: String? {
+        [NSHomeDirectory() + "/.local/bin/gh", "/opt/homebrew/bin/gh", "/usr/local/bin/gh"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    /// Repository, tag and file name of a release file's address.
+    public static func parts(of url: URL) -> (repository: String, tag: String, file: String)? {
+        let p = url.pathComponents   // "/", owner, repo, "releases", "download", tag, file
+        guard url.host == "github.com", p.count == 7, p[3] == "releases", p[4] == "download",
+              !p.dropFirst().contains(where: { $0.hasPrefix("-") }) else { return nil }
+        return ("\(p[1])/\(p[2])", p[5], p[6])
+    }
+
+    public static func download(_ url: URL, to directory: URL) async throws -> URL {
+        try await Task.detached {
+            guard let gh = path, let p = parts(of: url) else { throw EngineError.failed("The update could not be downloaded.") }
+            let r = Shell.run(gh, ["release", "download", p.tag, "--repo", p.repository, "--pattern", p.file, "--dir", directory.path, "--clobber"])
+            let file = directory.appendingPathComponent(p.file)
+            guard r.status == 0, FileManager.default.fileExists(atPath: file.path) else {
+                throw EngineError.failed("The update could not be downloaded.")
+            }
+            return file
+        }.value
     }
 }
