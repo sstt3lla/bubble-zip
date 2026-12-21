@@ -121,7 +121,7 @@ public struct VPNServer: Codable, Identifiable, Hashable, Sendable {
     public var id: String
     public var name: String
     public var isSupported: Bool
-    /// Why sing-box cannot use it (for example the xhttp transport).
+    /// Why sing-box cannot use it (for example the kcp transport).
     public var unsupportedReason: String?
 
     public init(id: String, name: String, isSupported: Bool = true, unsupportedReason: String? = nil) {
@@ -167,6 +167,9 @@ public struct VPNSubscription: Codable, Identifiable, Hashable, Sendable {
     public var updateInterval: UpdateInterval
     public var lastUpdated: Date?
     public var isEnabled: Bool
+    /// Names of servers left out of the automatic choice. Names, because the ids
+    /// change when the subscription updates. Optional so older saved data still loads.
+    public var autoExcludedStored: [String]?
 
     public init(id: UUID = UUID(), name: String, kind: Kind = .subscription, servers: [VPNServer] = [],
                 selection: ServerSelection = .automatic, updateInterval: UpdateInterval = .hour1,
@@ -182,6 +185,29 @@ public struct VPNSubscription: Codable, Identifiable, Hashable, Sendable {
 
     public var supportedServers: [VPNServer] { servers.filter(\.isSupported) }
     public var unsupportedServers: [VPNServer] { servers.filter { !$0.isSupported } }
+
+    /// Servers the automatic choice may use. Never empty while there are supported
+    /// servers: if an update removes the last allowed one, all of them count again.
+    public var automaticServers: [VPNServer] {
+        let allowed = supportedServers.filter { !(autoExcludedStored ?? []).contains($0.name) }
+        return allowed.isEmpty ? supportedServers : allowed
+    }
+
+    public func isAutomatic(_ server: VPNServer) -> Bool { automaticServers.contains { $0.id == server.id } }
+
+    /// False when nothing changed: the last automatic server cannot be excluded.
+    @discardableResult
+    public mutating func setAutomatic(_ allowed: Bool, server: VPNServer) -> Bool {
+        var names = autoExcludedStored ?? []
+        if allowed {
+            names.removeAll { $0 == server.name }
+        } else {
+            guard automaticServers.contains(where: { $0.name != server.name }) else { return false }
+            if !names.contains(server.name) { names.append(server.name) }
+        }
+        autoExcludedStored = names.isEmpty ? nil : names
+        return true
+    }
 }
 
 // MARK: - Rules
@@ -257,11 +283,19 @@ public struct RoutingSettings: Codable, Hashable, Sendable {
     public var blockQUIC: Bool
     public var ruleSets: [RuleSet]
     public var presetsAutoUpdate: Bool
+    /// Optional so older saved data still loads.
+    public var appleDirectStored: Bool?
 
     public init(defaultRoute: RouteTarget = .proxy, localNetworkDirect: Bool = true, blockQUIC: Bool = true,
                 ruleSets: [RuleSet] = [], presetsAutoUpdate: Bool = true) {
         self.defaultRoute = defaultRoute; self.localNetworkDirect = localNetworkDirect; self.blockQUIC = blockQUIC
         self.ruleSets = ruleSets; self.presetsAutoUpdate = presetsAutoUpdate
+    }
+
+    /// Apple's own system services reach Apple's servers without the proxy.
+    public var appleDirect: Bool {
+        get { appleDirectStored ?? true }
+        set { appleDirectStored = newValue }
     }
 }
 

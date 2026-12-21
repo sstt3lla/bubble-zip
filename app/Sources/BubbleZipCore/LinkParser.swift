@@ -258,6 +258,31 @@ public enum LinkParser {
             var ws: [String: JSONValue] = ["type": "ws", "path": .string(q["path"] ?? "/")]
             if let h = q["host"], !h.isEmpty { ws["headers"] = ["Host": .string(h)] }
             ob["transport"] = .object(ws)
+        case "xhttp", "splithttp":
+            // Carried by Xray, see `XrayBridge`.
+            let alpn = (q["alpn"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            if alpn == ["h3"] {
+                return ParsedServer(name: name, outbound: nil, unsupportedReason: "They use the xhttp transport over HTTP/3")
+            }
+            var x: [String: JSONValue] = ["type": "xhttp", "path": .string(q["path"] ?? "/"), "mode": .string(q["mode"].flatMap { $0.isEmpty ? nil : $0 } ?? "auto")]
+            if let h = q["host"], !h.isEmpty { x["host"] = .string(h) }
+            if let extra = q["extra"], !extra.isEmpty {
+                guard let parsed = try? JSONValue.parse(Data(extra.utf8)), case .object = parsed else {
+                    return ParsedServer(name: name, outbound: nil, unsupportedReason: "The xhttp settings in the link cannot be read")
+                }
+                x["extra"] = parsed
+            }
+            ob["transport"] = .object(x)
+            if let e = q["encryption"], !e.isEmpty { ob["encryption"] = .string(e) }
+            if case .object(var tls)? = ob["tls"] {
+                if !alpn.isEmpty { tls["alpn"] = .array(alpn.map(JSONValue.string)) }
+                if case .object(var reality)? = tls["reality"] {
+                    if let v = q["spx"], !v.isEmpty { reality["spider_x"] = .string(v) }
+                    if let v = q["pqv"], !v.isEmpty { reality["mldsa65_verify"] = .string(v) }
+                    tls["reality"] = .object(reality)
+                }
+                ob["tls"] = .object(tls)
+            }
         case "grpc":
             ob["transport"] = ["type": "grpc", "service_name": .string(q["serviceName"] ?? "")]
         case "tcp", "none":
