@@ -191,6 +191,20 @@ public struct ServiceConfig: Equatable, Sendable {
     public var xray: JSONValue?
 
     public init(singBox: JSONValue, xray: JSONValue? = nil) {
-        self.singBox = singBox; self.xray = xray
+        self.singBox = singBox
+        // JSONValue takes a nil literal as JSON null; null means "no Xray" here.
+        self.xray = xray == .some(.null) ? nil : xray
+    }
+
+    /// What travels to the helper. Without Xray it is the plain sing-box config;
+    /// with it both sit in one envelope, which an older helper refuses as a whole.
+    public func encoded() throws -> Data {
+        guard let xray else { return try singBox.encoded() }
+        return try JSONValue.object(["sing_box": singBox, "xray": xray]).encoded()
+    }
+
+    public init(decoding data: Data) throws {
+        let v = try JSONValue.parse(data)
+        if let s = v["sing_box"] { self.init(singBox: s, xray: v["xray"]) } else { self.init(singBox: v) }
     }
 }

@@ -46,6 +46,11 @@ struct RulesView: View {
                     Toggle("", isOn: $model.data.routing.localNetworkDirect).labelsHidden().toggleStyle(.switch)
                 }
                 RowDivider()
+                FormRow(title: "Apple services go direct",
+                        subtitle: "macOS updates, iCloud and the App Store. Apple sees your real address, other apps stay behind the proxy") {
+                    Toggle("", isOn: $model.data.routing.appleDirect).labelsHidden().toggleStyle(.switch)
+                }
+                RowDivider()
                 FormRow(title: "Block QUIC", subtitle: "Recommended: browsers fall back to HTTPS through the proxy") {
                     Toggle("", isOn: $model.data.routing.blockQUIC).labelsHidden().toggleStyle(.switch)
                 }

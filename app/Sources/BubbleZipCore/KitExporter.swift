@@ -281,7 +281,7 @@ public struct KitExporter {
         var config = try builder.build(routes: out.routes, proxies: out.proxies, mode: test ? .test : .tun)
         config = XrayBridge.addingReturnPath(config, servers: out.bridged, ports: ports)
         return ServiceConfig(singBox: test ? config : Self.addingProbes(config),
-                             xray: out.bridged.isEmpty ? nil : XrayBridge.config(servers: out.bridged, ports: ports))
+                             xray: out.bridged.isEmpty ? Optional<JSONValue>.none : XrayBridge.config(servers: out.bridged, ports: ports))
     }
 
     /// The sing-box half of `buildService`.

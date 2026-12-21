@@ -182,7 +182,7 @@ struct ConnectionsView: View {
             set: { model.selectServer($0 == "auto" ? .automatic : .server($0), in: s.id) }
         )
         let options = [("auto", "Automatic (fastest)")] + s.supportedServers.map { ($0.id, $0.name) }
-        return FormRow(title: "Server") { RowPicker(selection: binding, options: options) }
+        return FormRow(title: "Server", subtitle: "The automatic choice uses the servers with a check mark") { RowPicker(selection: binding, options: options) }
     }
 
     private func serverRow(_ server: VPNServer, in s: VPNSubscription) -> some View {
@@ -197,6 +197,9 @@ struct ConnectionsView: View {
                 .foregroundStyle(Theme.accent)
                 .opacity(current ? 1 : 0)
             Text(server.name).font(Theme.Font.body).foregroundStyle(Theme.labelPrimary)
+            if !s.isAutomatic(server) {
+                Text("Manual only").font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
+            }
             // Servers measured before keep their score (each server has its own exit address).
             if let r = model.ipScore(subscription: s, server: server.id) {
                 let key = AppModel.ScoreTarget.vpn(s.id, server: server.id).key
@@ -215,6 +218,11 @@ struct ConnectionsView: View {
                 .background(Theme.blue.opacity(0.14), in: Capsule())
             }
             if let lat = model.latency[server.id], isActiveSub { LatencyLabel(state: lat) }
+            Toggle("", isOn: automaticBinding(server, in: s))
+                .labelsHidden()
+                .toggleStyle(.checkbox)
+                .help("Use this server in the automatic choice")
+                .accessibilityLabel("Use \(server.name) in the automatic choice")
         }
         .padding(.horizontal, Theme.Pad.rowX)
         .padding(.vertical, Theme.Pad.rowY)
@@ -223,9 +231,15 @@ struct ConnectionsView: View {
         .contextMenu {
             Button("Use \(server.name)") { model.selectServer(.server(server.id), in: s.id) }
             Button("Choose Automatically") { model.selectServer(.automatic, in: s.id) }
+            Divider()
+            Toggle("Include in Automatic Choice", isOn: automaticBinding(server, in: s))
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(current ? .isSelected : [])
+    }
+
+    private func automaticBinding(_ server: VPNServer, in s: VPNSubscription) -> Binding<Bool> {
+        Binding(get: { s.isAutomatic(server) }, set: { model.setAutomatic($0, server: server, in: s.id) })
     }
 
     // MARK: Local proxy

@@ -174,6 +174,19 @@ extension AppModel {
         }
     }
 
+    /// Lets the automatic choice use a server, or keeps it out. The server can
+    /// still be chosen by hand. The last automatic server stays in.
+    func setAutomatic(_ allowed: Bool, server: VPNServer, in subscriptionID: UUID) {
+        guard let i = data.subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
+        var sub = data.subscriptions[i]
+        if sub.setAutomatic(allowed, server: server) {
+            data.subscriptions[i] = sub
+        } else if !allowed, sub.isAutomatic(server) {
+            alert = AppAlert(title: "At least one server must stay",
+                             message: "“\(server.name)” is the last server the automatic choice can use. Allow another one first.")
+        }
+    }
+
     private func failures(reset key: String) { latency[key] = nil }
 
     // MARK: Rules
