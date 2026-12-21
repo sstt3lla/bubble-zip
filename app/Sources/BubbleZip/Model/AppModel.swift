@@ -95,6 +95,8 @@ final class AppModel {
     @ObservationIgnored private var scoreTask: Task<Void, Never>?
     private var loops: [Task<Void, Never>] = []
     private var notifiedIssues: Set<String> = []
+    /// Subscriptions with skipped servers that were already read again since this launch.
+    private var rereadSubscriptions: Set<UUID> = []
     private var lastStatus: ProtectionStatus?
 
     let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.4.0"
@@ -657,6 +659,11 @@ final class AppModel {
         // Subscriptions on their interval; applied automatically only when the
         // server list is the same or the user turned it on — new servers are announced.
         for sub in data.subscriptions where sub.isEnabled && sub.kind == .subscription {
+            // A newer app may support servers an older one skipped: read the list again once per launch.
+            if sub.servers.contains(where: { !$0.isSupported }), rereadSubscriptions.insert(sub.id).inserted {
+                await refreshSubscription(sub.id, quiet: true)
+                continue
+            }
             guard let every = sub.updateInterval.seconds else { continue }
             if Date().timeIntervalSince(sub.lastUpdated ?? .distantPast) >= every {
                 await refreshSubscription(sub.id, quiet: true)

@@ -143,6 +143,10 @@ struct ConnectionsView: View {
         .accessibilityHint(expanded ? "Collapse servers" : "Show servers")
 
         if expanded && s.isEnabled {
+            if s.kind == .subscription {
+                RowDivider()
+                serverListRow(s)
+            }
             RowDivider()
             serverPickerRow(s)
             ForEach(s.supportedServers) { server in
@@ -174,6 +178,17 @@ struct ConnectionsView: View {
     private func unsupportedReason(_ s: VPNSubscription) -> String {
         let reasons = Set(s.unsupportedServers.compactMap(\.unsupportedReason))
         return reasons.count == 1 ? reasons.first! : "sing-box cannot use them"
+    }
+
+    /// A visible way to fetch the server list now; the context menu has the same action.
+    private func serverListRow(_ s: VPNSubscription) -> some View {
+        FormRow(title: "Server list", subtitle: s.lastUpdated.map { "Updated \(Self.relative($0))" } ?? "Not updated yet") {
+            if model.busy.contains("sub-\(s.id)") {
+                ProgressView().controlSize(.small)
+            } else {
+                Button("Update Now") { Task { await model.refreshSubscription(s.id) } }.capsuleButton()
+            }
+        }
     }
 
     private func serverPickerRow(_ s: VPNSubscription) -> some View {
