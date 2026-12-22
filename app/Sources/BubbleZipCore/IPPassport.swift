@@ -407,6 +407,8 @@ public enum IPPassport {
         public var timezone: String?
         public var sites: [SiteCheck] = []
         public var warningDismissed = false
+        /// When the exit address was last seen unchanged.
+        public var confirmed: Date?
 
         public var isFresh: Bool { Date().timeIntervalSince(date) < IPPassport.fullCheckEvery }
 

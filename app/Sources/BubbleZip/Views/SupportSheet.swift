@@ -1,34 +1,13 @@
 import AppKit
-import CoreImage
 import BubbleZipCore
 import SwiftUI
 
-/// What the Support popup offers; read from `Resources/Support/support.json`.
-struct SupportConfig: Decodable {
-    struct Currency: Decodable, Hashable, Identifiable {
-        var id: String
-        var title: String
-        var address: String
-        var uri: String?
-        var qrImage: String?
-
-        /// What the QR code holds, or nil while the address is not set yet.
-        func payload(amountUSD: Int) -> String? {
-            guard !address.isEmpty else { return nil }
-            return (uri ?? "{address}")
-                .replacingOccurrences(of: "{address}", with: address)
-                .replacingOccurrences(of: "{amount}", with: String(amountUSD))
-        }
+extension SupportConfig {
+    static var fallback: SupportConfig {
+        SupportConfig(title: L("Support Bubble Zip"),
+                      message: L("Bubble Zip is free. If it helps you, you can support its development with crypto."),
+                      amountsUSD: [5, 10, 20, 50], defaultAmountUSD: 10, currencies: [])
     }
-
-    var title: String
-    var message: String
-    var amountsUSD: [Int]
-    var defaultAmountUSD: Int?
-    var currencies: [Currency]
-
-    static var fallback: SupportConfig { SupportConfig(title: L("Support Bubble Zip"), message: "", amountsUSD: [5, 10, 20, 50],
-                                        defaultAmountUSD: 10, currencies: []) }
 
     static func load() -> SupportConfig {
         guard let url = IconCache.bundle.url(forResource: "support", withExtension: "json", subdirectory: "Support"),
@@ -36,114 +15,232 @@ struct SupportConfig: Decodable {
               let c = try? JSONDecoder().decode(SupportConfig.self, from: data) else { return .fallback }
         return c
     }
-
-    static func image(named name: String) -> NSImage? {
-        let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
-        return IconCache.bundle.url(forResource: base, withExtension: ext.isEmpty ? "png" : ext, subdirectory: "Support")
-            .flatMap(NSImage.init(contentsOf:))
-    }
 }
 
-/// Secondary capsule button at the top right of the window.
+/// Primary (blue) capsule button at the top right of the window.
 struct SupportButton: View {
     @State private var open = false
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         Button(L("Support project")) { open = true }
-            .capsuleButton()
+            .capsuleButton(prominent: true)
             .controlSize(.small)
             .sheet(isPresented: $open) { SupportSheet() }
+            // `--sheet support` opens it for screenshots.
+            .onAppear { if model.options.sheet == "support" { open = true } }
     }
 }
 
 struct SupportSheet: View {
     @Environment(\.dismiss) private var dismiss
     private let config = SupportConfig.load()
-    @State private var amount = 10
+    /// Nil is "Custom": the sender chooses the amount in the wallet.
+    @State private var amount: Int?
     @State private var currencyID = ""
+    @State private var copied = false
+    @State private var copiedReset: Task<Void, Never>?
+    @State private var copyHovered = false
+
+    /// The address and the idle copy icon.
+    private static let quiet = Color.black.opacity(0.4)
 
     private var currency: SupportConfig.Currency? {
         config.currencies.first { $0.id == currencyID } ?? config.currencies.first
     }
 
     var body: some View {
-        SheetScaffold(title: config.title, message: config.message.isEmpty ? nil : config.message) {
-            VStack(spacing: Theme.Gap.stackLg) {
-                Picker(L("Amount"), selection: $amount) {
-                    ForEach(config.amountsUSD, id: \.self) { Text(verbatim: "$\($0)").tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-
-                qr
-                    .frame(width: 180, height: 180)
-                    .frame(maxWidth: .infinity)
-
-                FormSection {
-                    FormRow(title: L("Currency")) {
-                        if config.currencies.isEmpty {
-                            Text(L("None yet")).foregroundStyle(Theme.labelTertiary)
-                        } else {
-                            RowPicker(selection: $currencyID, options: config.currencies.map { ($0.id, $0.title) })
-                        }
-                    }
-                    RowDivider()
-                    FormRow(title: L("Address")) {
-                        Text(verbatim: currency?.address.isEmpty == false ? currency!.address : L("Coming soon"))
-                            .font(Theme.Font.mono)
-                            .foregroundStyle(currency?.address.isEmpty == false ? Theme.labelSecondary : Theme.labelTertiary)
-                            .lineLimit(1).truncationMode(.middle)
-                            .textSelection(.enabled)
-                    }
+        VStack(spacing: 20) {
+            VStack(spacing: Theme.Gap.stackXs) {
+                Text(verbatim: LKey(config.title)).font(Theme.Font.title2).foregroundStyle(Theme.labelPrimary)
+                if !config.message.isEmpty {
+                    Text(verbatim: LKey(config.message)).font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-        } footer: {
-            Button(L("Copy Address")) {
-                guard let a = currency?.address, !a.isEmpty else { return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(a, forType: .string)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 12)
+
+            payCard
+        }
+        .padding(.horizontal, Theme.Pad.sheetX)
+        .padding(.top, 32)
+        .padding(.bottom, 24)
+        .frame(width: 380)
+        .overlay(alignment: .topTrailing) {
+            Button { dismiss() } label: {
+                Icon("filled/x", size: 12)
+                    .foregroundStyle(Theme.labelSecondary)
+                    .frame(width: 24, height: 24)
+                    .background(Theme.fillTertiary, in: Circle())
+                    .contentShape(Circle())
             }
-            .buttonStyle(.plain).foregroundStyle(Theme.link).font(Theme.Font.bodyMedium)
-            .disabled(currency?.address.isEmpty != false)
-            Spacer()
-            Button(L("Done")) { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+            .padding(12)
+            .help(L("Close"))
+            .accessibilityLabel(L("Close"))
         }
         .onAppear {
-            amount = config.defaultAmountUSD.flatMap { config.amountsUSD.contains($0) ? $0 : nil } ?? config.amountsUSD.first ?? 10
             currencyID = config.currencies.first?.id ?? ""
+            amount = currency?.amountURI == nil ? nil : config.defaultAmountUSD
+        }
+        .onChange(of: currencyID) {
+            if currency?.amountURI == nil { amount = nil }
+            copied = false
+        }
+    }
+
+    /// Narrow sums and a wide "Custom". The system segmented control is wider than the
+    /// window here and would push the whole block past its edges.
+    private var amountChoice: some View {
+        HStack(spacing: 6) {
+            ForEach(config.amountsUSD.map { Int?.some($0) } + [nil], id: \.self) { value in
+                let on = amount == value
+                Button { amount = value } label: {
+                    Text(verbatim: value.map { "$\($0)" } ?? L("Custom"))
+                        .font(Theme.Font.bodyMedium)
+                        .foregroundStyle(on ? Color.white : Theme.labelPrimary)
+                        .frame(minWidth: 46, maxWidth: value == nil ? .infinity : 46, minHeight: 28)
+                        .background(on ? Theme.accent : Theme.fillTertiary, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+
+    @ViewBuilder private var currencyMenu: some View {
+        if let currency {
+            Menu {
+                ForEach(config.currencies) { c in
+                    Button { currencyID = c.id } label: { currencyLabel(c) }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    currencyLabel(currency)
+                    Icon("outline/chevron-down", size: 12).foregroundStyle(Theme.labelSecondary)
+                }
+                .font(Theme.Font.bodyMedium)
+                .foregroundStyle(Theme.labelPrimary)
+                .padding(.leading, 6)
+                .padding(.trailing, 10)
+                .frame(height: 28)
+                .background(Theme.fillTertiary, in: Capsule())
+                .contentShape(Capsule())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+        } else {
+            Text(L("None yet")).foregroundStyle(Theme.labelTertiary)
+        }
+    }
+
+    private func currencyLabel(_ c: SupportConfig.Currency) -> some View {
+        HStack(spacing: 6) {
+            if let icon = CoinIcon.image(c, size: 18) { Image(nsImage: icon).renderingMode(.original) }
+            Text(c.title)
+        }
+    }
+
+    /// Code, address and the choice on one grey card. The card stays light in
+    /// dark mode too: the code is drawn straight on it and has to scan.
+    /// Spacing grows from the inside out: 12 within a group, 16 to the card's
+    /// edge, 20 between the groups, 24 above the code.
+    private var payCard: some View {
+        VStack(spacing: 20) {
+            VStack(spacing: 20) {
+                qr.frame(width: 216, height: 216)
+                addressPill
+            }
+            choice
+        }
+        .padding(.top, 24)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity)
+        .background(Color(white: 0.955), in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .environment(\.colorScheme, .light)
+    }
+
+    private var choice: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text(L("Currency")).font(Theme.Font.body).foregroundStyle(Theme.labelPrimary)
+                Spacer()
+                currencyMenu
+            }
+            if currency?.amountURI != nil {
+                // The title above: five choices do not fit beside it.
+                VStack(alignment: .leading, spacing: Theme.Gap.stackSm) {
+                    Text(L("Amount")).font(Theme.Font.body).foregroundStyle(Theme.labelPrimary)
+                    amountChoice
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var addressPill: some View {
+        HStack(spacing: 8) {
+            let known = currency?.address.isEmpty == false
+            Text(verbatim: known ? currency!.address : L("Coming soon"))
+                .font(.system(size: 15, design: .monospaced))
+                .foregroundStyle(Self.quiet)
+                .lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // Not selectable: a selected line re-cuts the address, and it
+                // must never look as if it changed.
+                .allowsHitTesting(false)
+            Button(action: copy) {
+                Icon(copied ? "filled/circle-check" : "filled/copy", size: 18)
+                    .foregroundStyle(copied || copyHovered ? Color.black : Self.quiet)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .onHover { copyHovered = $0 }
+            .animation(.easeOut(duration: 0.12), value: copyHovered)
+            .disabled(!known)
+            .help(copied ? L("Copied") : L("Copy Address"))
+            .accessibilityLabel(copied ? L("Copied") : L("Copy Address"))
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .frame(height: 40)
+        .background(Color.black.opacity(0.06), in: Capsule())
+    }
+
+    private func copy() {
+        guard let a = currency?.address, !a.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(a, forType: .string)
+        copied = true
+        copiedReset?.cancel()
+        copiedReset = Task {
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { copied = false }
         }
     }
 
     @ViewBuilder private var qr: some View {
-        if let name = currency?.qrImage, let img = SupportConfig.image(named: name) {
-            Image(nsImage: img).resizable().interpolation(.none).scaledToFit()
-        } else if let payload = currency?.payload(amountUSD: amount), let img = QRCode.image(payload) {
-            Image(nsImage: img).resizable().interpolation(.none).scaledToFit()
-                .padding(10)
-                .background(.white, in: RoundedRectangle(cornerRadius: Theme.Radius.section, style: .continuous))
+        if let currency, let payload = currency.payload(amountUSD: amount),
+           let version = SupportQR.version(for: currency, amounts: config.amountsUSD),
+           let grid = SupportQR.grid(payload, version: version) {
+            SupportQRView(grid: grid)
+                .overlay {
+                    if let icon = CoinIcon.image(currency, size: 216 * SupportQR.logoShare) {
+                        Image(nsImage: icon)
+                    }
+                }
         } else {
-            // Placeholder until the final build gets real addresses.
             VStack(spacing: Theme.Gap.stackSm) {
                 Icon("outline/qrcode", size: 40).foregroundStyle(Theme.labelTertiary)
                 Text(L("QR code coming soon")).font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.fillQuaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.section, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.section, style: .continuous)
-                .strokeBorder(Theme.separator, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
         }
-    }
-}
-
-enum QRCode {
-    static func image(_ text: String) -> NSImage? {
-        guard let f = CIFilter(name: "CIQRCodeGenerator") else { return nil }
-        f.setValue(Data(text.utf8), forKey: "inputMessage")
-        f.setValue("M", forKey: "inputCorrectionLevel")
-        guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)) else { return nil }
-        let rep = NSCIImageRep(ciImage: out)
-        let img = NSImage(size: rep.size)
-        img.addRepresentation(rep)
-        return img
     }
 }

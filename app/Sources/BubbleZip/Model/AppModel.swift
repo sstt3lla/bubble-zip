@@ -59,6 +59,8 @@ final class AppModel {
     var serviceDownSince: Date?
     var release: ReleaseInfo?
     var showUpdateSheet = false
+    @ObservationIgnored var checkedForUpdateSinceLaunch = false
+    @ObservationIgnored var announcedVersion: String?
     var updateProgress: String?
     var alert: AppAlert?
     var selectedTab: AppTab = .home
@@ -73,6 +75,11 @@ final class AppModel {
     var scoring: Set<String> = []
     /// Why a score could not be measured, by target key.
     var scoreErrors: [String: String] = [:]
+    /// Lookups that have answered in the check now running, by target key.
+    var scoreAnswered: [String: [IPPassport.Source: IPPassport.Row]] = [:]
+    @ObservationIgnored var scoreChain: Task<Void, Never>?
+    @ObservationIgnored var scoreExitChecked: [String: Date] = [:]
+    @ObservationIgnored var scoreRetry: [String: (count: Int, at: Date)] = [:]
     /// The latest protection change an agent asked for (shown on Home).
     var agentRequest: AgentChangeRequest?
     var compatibility: [CompatibilityFinding] = []
@@ -106,7 +113,7 @@ final class AppModel {
     private var rereadSubscriptions: Set<UUID> = []
     private var lastStatus: ProtectionStatus?
 
-    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.5.0"
+    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.6.0"
     var rulesDirectory: URL { store.rulesDirectory }
 
     init(options: LaunchOptions = .current) {
@@ -126,6 +133,8 @@ final class AppModel {
             let secrets = KeychainSecretStore()
             self.secrets = secrets
             self.store = DataStore(directory: DataStore.defaultDirectory)
+            // Say what macOS is about to ask before it asks.
+            KeychainNotice.showIfNeeded(secrets)
             // Reads the keychain once. If macOS refused access, the saved secret stays as it is.
             var clash: String?
             var refused = false
@@ -193,11 +202,11 @@ final class AppModel {
             }
         })
         loops.append(Task { [weak self] in
-            // IP score: exit address every 30 min, full passport when it changes or once a day.
-            try? await Task.sleep(for: .seconds(self?.isSandbox == true ? 4 : 20))
+            // IP score: what is due is decided in `refreshIPScores`.
+            try? await Task.sleep(for: .seconds(self?.isSandbox == true ? 4 : 8))
             while !Task.isCancelled {
                 await self?.refreshIPScores()
-                try? await Task.sleep(for: .seconds(self?.isSandbox == true ? 30 : IPPassport.exitCheckEvery))
+                try? await Task.sleep(for: .seconds(self?.isSandbox == true ? 6 : 20))
             }
         })
         loops.append(Task { [weak self] in
@@ -392,7 +401,8 @@ final class AppModel {
     var alternative: (title: String, action: Issue.Action)? {
         if mainRoute == .proxy {
             if let vpn = data.activeVPN, !vpn.supportedServers.isEmpty { return (L("Use \(vpn.name)"), .useVPNMode) }
-            if let p = data.proxies.first(where: { $0.isEnabled && $0.id != data.activeProxyID && latency[$0.id.uuidString] != .timeout }) {
+            if let p = data.proxies.first(where: { $0.isEnabled && $0.id != data.activeProxyID && latency[$0.id.uuidString] != .timeout
+                && scoreErrors[ScoreTarget.proxy($0.id).key] == nil }) {
                 return (L("Use \(p.name)"), .useProxy(p.id))
             }
         }
@@ -528,8 +538,11 @@ final class AppModel {
 
     // MARK: Config
 
-    func buildConfig(mode: RoutingMode? = nil, test: Bool = false) async throws -> Data {
-        let exporter = KitExporter(data: data, secrets: secrets, clashSecret: clashSecret)
+    func buildConfig(mode: RoutingMode? = nil, test: Bool = false, proxy: UUID? = nil) async throws -> Data {
+        var source = data
+        // A check of another proxy: a config with that proxy alone.
+        if let proxy { source.activeProxyID = proxy; source.activeVPNID = nil }
+        let exporter = KitExporter(data: source, secrets: secrets, clashSecret: clashSecret)
         let effective = mode ?? (data.mode == .off ? data.lastActiveMode : data.mode)
         let out = try exporter.export(mode: effective == .off ? .mixed : effective, testMode: test)
         try await ensureRuleFiles(out.ruleSetURLs)
@@ -604,11 +617,16 @@ final class AppModel {
             || old.activeProxyID != data.activeProxyID || old.activeVPNID != data.activeVPNID || old.routing != data.routing
         let connectionChanged = old.activeProxyID != data.activeProxyID || old.activeVPNID != data.activeVPNID
             || old.activeVPN?.selection != data.activeVPN?.selection
+        if old.activeProxyID != data.activeProxyID {
+            for id in [old.activeProxyID, data.activeProxyID].compactMap({ $0 }) { latency[id.uuidString] = nil }
+        }
         if connectionChanged {
             // A new connection gets its score once sing-box runs with it.
+            scoreExitChecked = [:]
+            scoreRetry = [:]
             scoreTask?.cancel()
             scoreTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(6))
+                try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled else { return }
                 await self?.refreshIPScores()
             }
@@ -641,7 +659,8 @@ final class AppModel {
             failures[p.id.uuidString] = 0
         }
         await withTaskGroup(of: (String, Int?).self) { group in
-            if data.pause == nil, let p = data.activeProxy, p.isEnabled {
+            // Right after a switch the service still answers for the old proxy.
+            if data.pause == nil, !transitioning, let p = data.activeProxy, p.isEnabled {
                 group.addTask { [engine] in (p.id.uuidString, await engine.latency(tag: KitExporter.proxyTag, host: nil, port: nil)) }
             }
             if snapshot.serviceRunning, let vpn = data.activeVPN {
@@ -721,7 +740,9 @@ final class AppModel {
             let oldest = data.routing.ruleSets.compactMap { $0.remote != nil ? ($0.lastUpdated ?? .distantPast) : nil }.min()
             if let oldest, Date().timeIntervalSince(oldest) > 86400 { await updatePresets() }
         }
-        if Date().timeIntervalSince(data.settings.lastUpdateCheck ?? .distantPast) > 86400 {
+        // Once at every launch, then every few hours while the app runs.
+        if !checkedForUpdateSinceLaunch || Date().timeIntervalSince(data.settings.lastUpdateCheck ?? .distantPast) > 6 * 3600 {
+            checkedForUpdateSinceLaunch = true
             await checkForUpdates(userInitiated: false)
         }
     }

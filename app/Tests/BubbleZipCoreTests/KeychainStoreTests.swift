@@ -123,6 +123,14 @@ private final class FakeItems: KeychainItems, @unchecked Sendable {
         #expect(try KeychainSecretStore(items: items).get("proxy-9") == "late")
     }
 
+    @Test func promptsAreCountedWithoutReading() throws {
+        #expect(KeychainSecretStore(items: FakeItems()).expectedPrompts() == 0)
+        let items = FakeItems(old)
+        #expect(KeychainSecretStore(items: items).expectedPrompts() == old.count)
+        #expect(items.reads.isEmpty)
+        #expect(KeychainSecretStore(items: try movedItems()).expectedPrompts() == 1)
+    }
+
     @Test func freshInstallStartsEmpty() throws {
         let items = FakeItems()
         let store = KeychainSecretStore(items: items)

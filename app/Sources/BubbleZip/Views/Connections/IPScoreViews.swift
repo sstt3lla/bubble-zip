@@ -23,7 +23,7 @@ struct ScoreTag: View {
     var body: some View {
         let level = report?.level ?? .unknown
         HStack(spacing: Theme.Gap.inlineXs) {
-            if checking && report == nil {
+            if checking {
                 ProgressView().controlSize(.mini).frame(width: 10, height: 10)
             } else {
                 Icon("filled/trophy", size: 10).foregroundStyle(level.color)
@@ -37,6 +37,8 @@ struct ScoreTag: View {
         .padding(.vertical, Theme.Pad.tagY)
         .background(level.color.opacity(level == .unknown ? 0.12 : 0.16), in: Capsule())
         .fixedSize()
+        // Older than a day: paler until the next check.
+        .opacity(report?.isFresh == false && !checking ? 0.55 : 1)
         .help(help)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(help)
@@ -53,6 +55,7 @@ struct ScoreTagButton: View {
     let key: String
     let report: IPPassport.Report?
     var checking = false
+    var canRecheck = true
     var recheck: (() -> Void)?
     @State private var open = false
 
@@ -60,31 +63,55 @@ struct ScoreTagButton: View {
         Button { open = true } label: { ScoreTag(report: report, checking: checking) }
             .buttonStyle(.plain)
             .popover(isPresented: $open, arrowEdge: .bottom) {
-                IPPassportView(key: key, report: report, checking: checking, recheck: recheck)
+                IPPassportView(key: key, canRecheck: canRecheck, recheck: recheck)
             }
     }
 }
 
-/// What the eight lookups said (ip-passport skill, answer layout).
+/// What the eight lookups said (ip-passport skill, answer layout). It reads the
+/// model itself: a popover does not redraw from values its opener passed in.
 struct IPPassportView: View {
     let key: String
-    let report: IPPassport.Report?
-    var checking: Bool
+    var canRecheck = true
     var recheck: (() -> Void)?
     @Environment(AppModel.self) private var model
     @State private var showSources = false
 
     var body: some View {
+        let report = model.ipScores[key]
+        let checking = model.scoring.contains(key)
+        /// Set while the lookups of a new passport are out.
+        let answered = model.scoreAnswered[key]
+        let error = model.scoreErrors[key]
         VStack(alignment: .leading, spacing: Theme.Gap.stackMd) {
-            HStack(spacing: Theme.Gap.inlineMd) {
-                ScoreTag(report: report, checking: checking)
-                Text(report?.level.title ?? L("Not checked")).font(Theme.Font.headline)
-                Spacer()
-                if let report {
-                    Text(verbatim: report.maskedIP).font(Theme.Font.mono).foregroundStyle(Theme.labelSecondary)
+            VStack(alignment: .leading, spacing: Theme.Gap.stackXs) {
+                HStack(spacing: Theme.Gap.inlineMd) {
+                    ScoreTag(report: report, checking: checking)
+                    Text(report?.level.title ?? L("Not checked")).font(Theme.Font.headline)
+                    Spacer()
+                    if let report {
+                        Text(verbatim: report.maskedIP).font(Theme.Font.mono).foregroundStyle(Theme.labelSecondary)
+                    }
+                }
+                TimelineView(.periodic(from: .now, by: 30)) { _ in
+                    Text(verbatim: status(report, checking: checking, answered: answered?.count))
+                        .font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
                 }
             }
-            if let report {
+            if let error, !checking {
+                Text(verbatim: report == nil ? error : L("Last check failed. \(error)"))
+                    .font(Theme.Font.callout).foregroundStyle(Theme.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let answered {
+                FormSection {
+                    ForEach(Array(IPPassport.Source.allCases.enumerated()), id: \.element) { i, source in
+                        if i > 0 { RowDivider() }
+                        if let row = answered[source] { rowView(row) }
+                        else { FormRow(title: source.title) { ProgressView().controlSize(.small) } }
+                    }
+                }
+            } else if let report {
                 Text(report.summary).font(Theme.Font.callout).fixedSize(horizontal: false, vertical: true)
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.Gap.stackMd) {
@@ -102,14 +129,13 @@ struct IPPassportView: View {
                     }
                 }
                 .frame(height: 380)
-                Text(verbatim: L("Checked \(ConnectionsView.relative(report.date)). Checked again once a day and whenever the address changes."))
+                Text(L("The score is about the address now, not about your accounts. It is checked again after a day and whenever the address changes."))
                     .font(Theme.Font.subheadline).foregroundStyle(Theme.labelTertiary)
                     .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(model.scoreErrors[key] ?? (checking
-                     ? L("Checking runs through this connection; it takes a few seconds.")
-                     : (model.canCheckIPScore ? L("Not checked yet. Press Check Again to measure it now.") : L("The score can be measured once Bubble Zip is set up."))))
-                    .font(Theme.Font.callout).foregroundStyle(model.scoreErrors[key] == nil ? Theme.labelSecondary : Theme.red)
+            } else if error == nil || checking {
+                Text(checking ? L("Checking runs through this connection; it takes a few seconds.")
+                     : (canRecheck ? L("Not checked yet. Press Check Again to measure it now.") : L("The score can be measured once Bubble Zip is set up.")))
+                    .font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -119,13 +145,27 @@ struct IPPassportView: View {
                 }
                 Spacer()
                 if let recheck {
-                    Button(L("Check Again"), action: recheck).capsuleButton()
-                        .disabled(checking || !model.canCheckIPScore)
+                    Button(checking ? L("Checking…") : L("Check Again"), action: recheck).capsuleButton()
+                        .disabled(checking || !canRecheck)
                 }
             }
         }
         .padding(Theme.Pad.sheetX)
         .frame(width: 440)
+    }
+
+    private func status(_ report: IPPassport.Report?, checking: Bool, answered: Int?) -> String {
+        if checking {
+            guard let answered, answered > 0 else { return L("Checking the exit address…") }
+            return L("Checking · \(answered) of \(IPPassport.Source.allCases.count) answered")
+        }
+        guard let report else { return L("Never checked") }
+        let when = ConnectionsView.relative(report.date)
+        var text = report.isFresh ? L("Checked \(when)") : L("Outdated · checked \(when)")
+        if let c = report.confirmed, c.timeIntervalSince(report.date) > 60 {
+            text += L(" · same address \(ConnectionsView.relative(c))")
+        }
+        return text
     }
 
     private func row(_ title: String, _ value: String, color: Color = Theme.labelSecondary) -> some View {

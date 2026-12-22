@@ -36,10 +36,12 @@ extension AppModel {
                          confirmTitle: L("Delete"), destructive: true) { [weak self] in self?.deleteProxy(p.id) }
     }
 
-    func testProxy(_ id: UUID) async {
+    /// `quiet`: the app checks by itself after an edit, nothing to explain.
+    func testProxy(_ id: UUID, quiet: Bool = false) async {
         guard let p = data.proxies.first(where: { $0.id == id }) else { return }
         guard p.id == data.activeProxyID, mayUseNetwork else {
             latency[id.uuidString] = nil
+            guard !quiet else { return }
             alert = AppAlert(title: L("“\(p.name)” was not checked"),
                              message: L("A check goes out only through a working connection, so your real address is not shown. Make this proxy active and turn protection on, then check again."))
             return
@@ -57,6 +59,7 @@ extension AppModel {
         p.country = nil
         data.proxies.append(p)
         if makeActive ?? (data.activeProxyID == nil) { data.activeProxyID = p.id }
+        connectionEdited(proxy: p.id)
         return p
     }
 
@@ -67,7 +70,12 @@ extension AppModel {
             if pw.isEmpty { try? secrets.delete(p.secretKey); updated.hasPassword = false }
             else { try? secrets.set(p.secretKey, pw); updated.hasPassword = true }
         }
+        let old = data.proxies[i]
         data.proxies[i] = updated
+        if newPassword != nil || old.host != updated.host || old.port != updated.port
+            || old.scheme != updated.scheme || old.username != updated.username {
+            connectionEdited(proxy: p.id)
+        }
     }
 
     /// The random id of this install for subscription providers (made once).
@@ -469,7 +477,9 @@ extension AppModel {
                     if data.settings.autoInstallUpdates, !userInitiated, !isSandbox, !NSApp.isActive {
                         if await installUpdate(quiet: true) { return }
                     }
-                    if data.settings.autoInstallUpdates && !userInitiated {
+                    // The window may be closed, so say it in a notification too, once.
+                    if !userInitiated && announcedVersion != r.version {
+                        announcedVersion = r.version
                         notifier?.updateAvailable(version: r.version)
                     }
                     showUpdateSheet = true

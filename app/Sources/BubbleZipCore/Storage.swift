@@ -123,6 +123,14 @@ public final class KeychainSecretStore: SecretStore, @unchecked Sendable {
 
     init(items: KeychainItems) { self.items = items }
 
+    /// How many times macOS will ask when a new build first reads the secrets:
+    /// once for the common item, or once per item of the old layout, which has
+    /// to be moved. Reads names only, so it asks nothing itself.
+    public func expectedPrompts() -> Int {
+        let accounts = (try? items.accounts()) ?? []
+        return accounts.contains(Self.vaultAccount) ? 1 : accounts.count
+    }
+
     public func get(_ key: String) throws -> String? {
         try lock.withLock {
             switch loaded() {

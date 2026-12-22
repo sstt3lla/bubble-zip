@@ -3,6 +3,18 @@ import Foundation
 /// Checks GitHub releases (`/repos/<owner>/<repo>/releases/latest`). The repo
 /// comes from Info.plist (`BZUpdateRepository`, for example `owner/bubble-zip`).
 public enum UpdateChecker {
+    public enum CheckError: LocalizedError, Equatable {
+        case notVisible, status(Int)
+        public var errorDescription: String? {
+            switch self {
+            case .notVisible:
+                L("GitHub did not show the releases. The repository is private: install GitHub’s command line tool and run “gh auth login” with an account that can read it.")
+            case .status(let code):
+                L("GitHub answered with error \("\(code)"). Try again later.")
+            }
+        }
+    }
+
     public static func isNewer(_ candidate: String, than current: String) -> Bool {
         func parts(_ v: String) -> [Int] {
             v.trimmingCharacters(in: CharacterSet(charactersIn: "vV ")).split(separator: ".").map { Int($0) ?? 0 }
@@ -30,15 +42,16 @@ public enum UpdateChecker {
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("BubbleZip-Updater", forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await TunnelSession.data(for: req)
-        guard let http = resp as? HTTPURLResponse, http.statusCode == 404 else {
-            return release(from: try JSONValue.parse(data), currentVersion: currentVersion)
-        }
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 200 { return release(from: try JSONValue.parse(data), currentVersion: currentVersion) }
+        // "Not visible" is not "up to date": say so instead of staying silent.
+        guard status == 404 else { throw CheckError.status(status) }
         // A private repository answers 404. The user's own GitHub CLI, if there is one,
         // may still see it; the app never reads its token.
-        return await Task.detached { () -> ReleaseInfo? in
-            guard let gh = GitHubCLI.path else { return nil }
+        return try await Task.detached { () -> ReleaseInfo? in
+            guard let gh = GitHubCLI.path else { throw CheckError.notVisible }
             let r = Shell.run(gh, ["api", "repos/\(repository)/releases/latest"])
-            guard r.status == 0, let json = try? JSONValue.parse(Data(r.output.utf8)) else { return nil }
+            guard r.status == 0, let json = try? JSONValue.parse(Data(r.output.utf8)) else { throw CheckError.notVisible }
             var info = release(from: json, currentVersion: currentVersion)
             info?.throughGitHubCLI = true
             return info

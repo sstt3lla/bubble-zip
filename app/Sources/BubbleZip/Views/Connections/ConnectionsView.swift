@@ -58,8 +58,8 @@ struct ConnectionsView: View {
         .onTapGesture(count: 2) { if p.isEnabled { model.useProxy(p.id) } }
         .contextMenu {
             if !active && p.isEnabled { Button(L("Use \(p.name)")) { model.useProxy(p.id) } }
-            Button(L("Test Connection")) { Task { await model.testProxy(p.id) } }.disabled(!p.isEnabled)
-            if active { Button(L("Check IP Score")) { Task { await model.checkIPScore(.proxy(p.id)) } }.disabled(!model.canCheckIPScore) }
+            if active { Button(L("Test Connection")) { Task { await model.testProxy(p.id) } }.disabled(!p.isEnabled) }
+            Button(L("Check IP Score")) { Task { await model.checkIPScore(.proxy(p.id)) } }.disabled(!model.canCheckIPScore(.proxy(p.id)))
             Button(L("Edit…")) { editingProxy = p }
             Button(L("Copy Address")) { copy("\(p.scheme == .socks5 ? "socks5" : "http")://\(p.host):\(p.port)") }
             Divider()
@@ -71,12 +71,13 @@ struct ConnectionsView: View {
         .accessibilityAction(named: L("Use")) { model.useProxy(p.id) }
     }
 
-    /// Score of a proxy: the active one always (gray until measured), others only if measured before.
+    /// Score of a proxy: every enabled one (gray until measured).
     private func proxyScoreTag(_ p: ProxyConnection) -> AnyView? {
         let target = AppModel.ScoreTarget.proxy(p.id)
         let report = model.ipScore(proxy: p.id)
-        guard p.id == model.data.activeProxyID || report != nil else { return nil }
-        return AnyView(ScoreTagButton(key: target.key, report: report, checking: model.scoring.contains(target.key)) {
+        guard p.isEnabled || report != nil else { return nil }
+        return AnyView(ScoreTagButton(key: target.key, report: report, checking: model.scoring.contains(target.key),
+                                      canRecheck: model.canCheckIPScore(target)) {
             Task { await model.checkIPScore(target) }
         })
     }
@@ -84,7 +85,8 @@ struct ConnectionsView: View {
     /// Score of the server the subscription uses now.
     private func vpnScoreTag(_ s: VPNSubscription) -> AnyView? {
         guard s.id == model.data.activeVPNID, let t = model.vpnScoreTarget else { return nil }
-        return AnyView(ScoreTagButton(key: t.key, report: model.ipScore(subscription: s), checking: model.scoring.contains(t.key)) {
+        return AnyView(ScoreTagButton(key: t.key, report: model.ipScore(subscription: s), checking: model.scoring.contains(t.key),
+                                      canRecheck: model.canCheckIPScore(t)) {
             Task { await model.checkIPScore(t) }
         })
     }
@@ -133,7 +135,7 @@ struct ConnectionsView: View {
         .contextMenu {
             if !active && s.isEnabled { Button(L("Use \(s.name)")) { model.useVPN(s.id) } }
             if s.kind == .subscription { Button(L("Update Now")) { Task { await model.refreshSubscription(s.id) } } }
-            if active, let t = model.vpnScoreTarget { Button(L("Check IP Score")) { Task { await model.checkIPScore(t) } }.disabled(!model.canCheckIPScore) }
+            if active, let t = model.vpnScoreTarget { Button(L("Check IP Score")) { Task { await model.checkIPScore(t) } }.disabled(!model.canCheckIPScore(t)) }
             Button(L("Edit…")) { editingSubscription = s }
             Divider()
             Button(s.isEnabled ? L("Turn Off") : L("Turn On")) { model.toggleSubscription(s.id) }
@@ -143,14 +145,15 @@ struct ConnectionsView: View {
         .accessibilityHint(expanded ? L("Collapse servers") : L("Show servers"))
 
         if expanded && s.isEnabled {
+            RowDivider()
+            serverPickerRow(s)
             if s.kind == .subscription {
                 RowDivider()
                 serverListRow(s)
             }
-            RowDivider()
-            serverPickerRow(s)
             ForEach(s.supportedServers) { server in
-                RowDivider(iconInset: true)
+                // Inset only while the rows carry the mark on the left.
+                RowDivider(iconInset: s.selection != .automatic)
                 serverRow(server, in: s)
             }
             if !s.unsupportedServers.isEmpty {
@@ -197,7 +200,8 @@ struct ConnectionsView: View {
             set: { model.selectServer($0 == "auto" ? .automatic : .server($0), in: s.id) }
         )
         let options = [("auto", L("Automatic (fastest)"))] + s.supportedServers.map { ($0.id, $0.name) }
-        return FormRow(title: L("Server"), subtitle: L("The automatic choice uses the servers with a check mark")) { RowPicker(selection: binding, options: options) }
+        let note = s.selection == .automatic ? L("The automatic choice uses the servers with a check mark") : L("Traffic goes through the chosen server")
+        return FormRow(title: L("Server"), subtitle: note) { RowPicker(selection: binding, options: options) }
     }
 
     private func serverRow(_ server: VPNServer, in s: VPNSubscription) -> some View {
@@ -208,17 +212,21 @@ struct ConnectionsView: View {
             return isActiveSub && model.currentVPNServer == server.id
         }()
         return HStack(spacing: Theme.Gap.inlineLg) {
-            Icon("outline/check", size: 14)
-                .foregroundStyle(Theme.accent)
-                .opacity(current ? 1 : 0)
+            // One mark per mode: the chosen server on the left, or the pool on the right.
+            if !auto {
+                Icon("outline/check", size: 14)
+                    .foregroundStyle(Theme.accent)
+                    .opacity(current ? 1 : 0)
+            }
             Text(server.name).font(Theme.Font.body).foregroundStyle(Theme.labelPrimary)
-            if !s.isAutomatic(server) {
+            if auto && !s.isAutomatic(server) {
                 Text(L("Manual only")).font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
             }
             // Servers measured before keep their score (each server has its own exit address).
             if let r = model.ipScore(subscription: s, server: server.id) {
                 let key = AppModel.ScoreTarget.vpn(s.id, server: server.id).key
                 ScoreTagButton(key: key, report: r, checking: model.scoring.contains(key),
+                               canRecheck: model.canCheckIPScore(.vpn(s.id, server: server.id)),
                                recheck: current ? { Task { await model.checkIPScore(.vpn(s.id, server: server.id)) } } : nil)
             }
             Spacer()
@@ -233,11 +241,13 @@ struct ConnectionsView: View {
                 .background(Theme.blue.opacity(0.14), in: Capsule())
             }
             if let lat = model.latency[server.id], isActiveSub { LatencyLabel(state: lat) }
-            Toggle("", isOn: automaticBinding(server, in: s))
-                .labelsHidden()
-                .toggleStyle(.checkbox)
-                .help(L("Use this server in the automatic choice"))
-                .accessibilityLabel(L("Use \(server.name) in the automatic choice"))
+            if auto {
+                Toggle("", isOn: automaticBinding(server, in: s))
+                    .labelsHidden()
+                    .toggleStyle(.checkbox)
+                    .help(L("Use this server in the automatic choice"))
+                    .accessibilityLabel(L("Use \(server.name) in the automatic choice"))
+            }
         }
         .padding(.horizontal, Theme.Pad.rowX)
         .padding(.vertical, Theme.Pad.rowY)

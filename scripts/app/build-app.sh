@@ -6,15 +6,16 @@
 #   SING_BOX_BIN       sing-box to ship inside the app (default: build/vendor/sing-box
 #                      from scripts/app/fetch-vendor.sh)
 #   BZ_ARCHS           architectures (default "arm64 x86_64": one universal app)
-#   BZ_UPDATE_REPO     GitHub "owner/repo" for update checks
-#   BZ_VERSION         marketing version (default 2.5.0), BZ_BUILD build number
+#   BZ_UPDATE_REPO     GitHub "owner/repo" for update checks (default sstt3lla/bubble-zip)
+#   BZ_LINKS_ACTIVE    "false" turns updates and preset downloads off (default "true")
+#   BZ_VERSION         marketing version (default 2.6.0), BZ_BUILD build number
 set -euo pipefail
 CONFIG="${1:-release}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PKG="${ROOT}/app"
 OUT="${ROOT}/build"
 APP="${OUT}/Bubble Zip.app"
-VERSION="${BZ_VERSION:-2.5.0}"
+VERSION="${BZ_VERSION:-2.6.0}"
 BUILD="${BZ_BUILD:-1}"
 if [ -z "${SDKROOT:-}" ]; then
     if [ -d "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" ]; then
@@ -28,6 +29,15 @@ ARCH_ARGS=()
 for a in ${BZ_ARCHS:-arm64 x86_64}; do ARCH_ARGS+=(--arch "$a"); done
 VENDOR="${ROOT}/build/vendor"
 SING_BOX_BIN="${SING_BOX_BIN:-${VENDOR}/sing-box}"
+
+# A release is a complete set: sing-box, Xray and the rule databases go inside,
+# so nothing is left to download after installing.
+if [ "${CONFIG}" = "release" ]; then
+    for f in "${SING_BOX_BIN}" "${VENDOR}/xray"; do
+        [ -x "$f" ] || { echo "missing $f: run scripts/app/fetch-vendor.sh" >&2; exit 1; }
+    done
+    ls "${VENDOR}/rules/"*.srs >/dev/null 2>&1 || { echo "missing rule databases: run scripts/app/fetch-vendor.sh" >&2; exit 1; }
+fi
 
 echo "== swift build (${CONFIG}, ${BZ_ARCHS:-arm64 x86_64})"
 for product in BubbleZip BubbleZipHelper bubblezip-mcp; do
@@ -96,8 +106,8 @@ cat > "${APP}/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>BZUpdateRepository</key><string>${BZ_UPDATE_REPO:-}</string>
-    <key>BZLinksActive</key><${BZ_LINKS_ACTIVE:-false}/>
+    <key>BZUpdateRepository</key><string>${BZ_UPDATE_REPO-sstt3lla/bubble-zip}</string>
+    <key>BZLinksActive</key><${BZ_LINKS_ACTIVE:-true}/>
     <key>NSHumanReadableCopyright</key><string>Bubble Zip</string>
 </dict>
 </plist>

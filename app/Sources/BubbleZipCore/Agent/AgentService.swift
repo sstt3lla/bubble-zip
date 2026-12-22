@@ -231,6 +231,10 @@ public final class AgentService {
                     })]
         case "test_connection":
             guard let id = uuid(a["proxy_id"]), d.proxies.contains(where: { $0.id == id }) else { throw AgentError.notFound("Unknown proxy_id") }
+            if id != d.activeProxyID {
+                return ["proxy_id": .string(id.uuidString), "latency_ms": .null, "reachable": .null,
+                        "note": "Latency is measured only for the proxy in use."]
+            }
             let ms = await host.agentTestProxy(id)
             return ["proxy_id": .string(id.uuidString), "latency_ms": ms.map { JSONValue($0) } ?? .null, "reachable": .bool(ms != nil)]
 

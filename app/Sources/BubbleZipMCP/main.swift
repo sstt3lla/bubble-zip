@@ -41,7 +41,7 @@ func ensureApp() {
     for _ in 0..<40 where !client.connect() { Thread.sleep(forTimeInterval: 0.25) }
 }
 
-let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "2.5.0"
+let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "2.6.0"
 let server = MCPServer(version: version) { request in
     ensureApp()
     return try client.send(request)

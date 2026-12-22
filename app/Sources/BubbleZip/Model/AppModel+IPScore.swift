@@ -1,13 +1,17 @@
 import Foundation
 import BubbleZipCore
 
-/// IP score of the active proxy and VPN server (the ip-passport skill).
+/// IP score of every proxy and of the VPN server in use (the ip-passport skill).
 ///
-/// When: the exit address is read every 30 minutes (one request through the
-/// connection); the full passport runs when that address changes, when the
-/// active connection or server changes, and otherwise at most once a day.
-/// Only while protection runs, because the lookups go through the connection
-/// itself. Only a hash and a masked form of the address are kept.
+/// When: at once after a connection is added or edited; again when the result
+/// is a day old; for the connection in use the exit address is also re-read
+/// every 30 minutes and the passport redone if it changed. A failed check is
+/// repeated after 20 s, 1 min and 5 min. Checks run one at a time.
+///
+/// The connection in use is measured through the running service, any other
+/// through a short-lived sing-box of its own, so the lookups always leave
+/// through the connection being judged. Only a hash and a masked form of the
+/// address are kept.
 extension AppModel {
     enum ScoreTarget: Hashable {
         case proxy(UUID)
@@ -57,68 +61,144 @@ extension AppModel {
         return ipScores[ScoreTarget.vpn(subscription.id, server: s).key]
     }
 
-    /// Protection is on: the lookups go through the running service.
+    /// Protection is on: the lookups of the connection in use go through the running service.
     var canMeasureIPScore: Bool { snapshot.serviceRunning && data.pause == nil && data.mode != .off }
 
-    /// Protection is off: a short-lived sing-box carries them instead.
-    var canMeasureIPScoreOffline: Bool { !snapshot.serviceRunning && snapshot.singBoxAvailable }
-
-    /// A check can run now, one way or the other.
-    var canCheckIPScore: Bool { canMeasureIPScore || canMeasureIPScoreOffline }
-
-    /// The periodic pass (and the one after a connection change). While
-    /// protection is on, every connection is checked; while it is off, only a
-    /// connection with no score yet or an old one, so the numbers are there
-    /// when the window opens.
-    func refreshIPScores(force: Bool = false) async {
-        let targets = [proxyScoreTarget, vpnScoreTarget].compactMap { $0 }
-        if canMeasureIPScore {
-            for target in targets { await checkIPScore(target, force: force) }
-        } else if canMeasureIPScoreOffline {
-            for target in targets where ipScores[target.key]?.isFresh != true {
-                await checkIPScore(target, force: false)
-            }
+    /// The running service carries the probe of this connection.
+    private func isLive(_ t: ScoreTarget) -> Bool {
+        guard canMeasureIPScore else { return false }
+        switch t {
+        case .proxy(let id): return id == data.activeProxyID
+        case .vpn: return t == vpnScoreTarget
         }
     }
 
-    func checkIPScore(_ target: ScoreTarget, force: Bool = true) async {
-        guard canCheckIPScore, !scoring.contains(target.key) else { return }
-        scoring.insert(target.key)
-        defer { scoring.remove(target.key) }
-        scoreErrors[target.key] = nil
-        let route = target.route
-        if canMeasureIPScore {
-            await measureIPScore(target, route: route, force: force)
-        } else {
-            // Off: the active connection only (the config is built from it).
+    /// A check can run now, one way or the other. Another proxy can always be
+    /// checked on the side; a VPN server only when it is the one in use.
+    func canCheckIPScore(_ t: ScoreTarget) -> Bool {
+        if isLive(t) { return true }
+        // A pause closes what goes through the proxy, checks included.
+        guard data.pause == nil, snapshot.singBoxAvailable else { return false }
+        switch t {
+        case .proxy(let id): return data.proxies.contains { $0.id == id && $0.isEnabled }
+        case .vpn: return t == vpnScoreTarget && !snapshot.serviceRunning
+        }
+    }
+
+    private var scoreTargets: [ScoreTarget] {
+        // The connections in use first.
+        let proxies = data.proxies.filter(\.isEnabled).sorted { a, _ in a.id == data.activeProxyID }
+        return proxies.map { .proxy($0.id) } + [vpnScoreTarget].compactMap { $0 }
+    }
+
+    private func isDue(_ t: ScoreTarget) -> Bool {
+        if let retry = scoreRetry[t.key] { return Date() >= retry.at }
+        guard let report = ipScores[t.key], report.isFresh else { return true }
+        guard isLive(t) else { return false }
+        return Date().timeIntervalSince(scoreExitChecked[t.key] ?? .distantPast) >= IPPassport.exitCheckEvery
+    }
+
+    /// The background pass: whatever is due, one after another.
+    /// Only behind a running protection: on its own the app never goes out directly.
+    func refreshIPScores() async {
+        guard mayUseNetwork else { return }
+        for target in scoreTargets where isDue(target) { await checkIPScore(target, force: false) }
+    }
+
+    /// A new or edited proxy: its old result goes, ping and score are measured at once.
+    func connectionEdited(proxy id: UUID) {
+        let key = ScoreTarget.proxy(id).key
+        ipScores[key] = nil
+        scoreErrors[key] = nil
+        scoreRetry[key] = nil
+        latency[id.uuidString] = nil
+        saveIPScores()
+        Task { [weak self] in await self?.testProxy(id, quiet: true) }
+        // The delay lets the service take the new settings first.
+        Task { [weak self] in await self?.checkIPScore(.proxy(id), force: false, after: 1.5) }
+    }
+
+    /// `force`: the user asked, so the whole passport is redone.
+    func checkIPScore(_ target: ScoreTarget, force: Bool = true, after delay: Double = 0) async {
+        let key = target.key
+        guard canCheckIPScore(target), !scoring.contains(key) else { return }
+        scoring.insert(key)
+        // Loaders in the passport from the click on.
+        if force { scoreAnswered[key] = [:] }
+        let previous = scoreChain
+        let task = Task { [weak self] in
+            await previous?.value
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            await self?.runIPScore(target, force: force)
+            self?.scoring.remove(key)
+            self?.scoreAnswered[key] = nil
+        }
+        scoreChain = task
+        await task.value
+    }
+
+    private func runIPScore(_ target: ScoreTarget, force: Bool) async {
+        // While the service is restarting it would answer for the old connection.
+        for _ in 0..<60 where transitioning { try? await Task.sleep(for: .milliseconds(300)) }
+        // Not asked for by the user: only while the protection works.
+        guard force || mayUseNetwork, canCheckIPScore(target) else { return }
+        let key = target.key, live = isLive(target)
+        scoreErrors[key] = nil
+        if !live {
             do {
-                let config = try await buildConfig(mode: route == .vpn ? .vpn : .proxy, test: true)
+                var other: UUID?
+                if case .proxy(let id) = target { other = id }
+                let config = try await buildConfig(mode: other == nil ? .vpn : .proxy, test: true, proxy: other)
                 try await engine.beginOfflineProbe(config: config)
             } catch {
-                scoreErrors[target.key] = error.localizedDescription
+                scoreFailed(key, error.localizedDescription)
                 return
             }
-            await measureIPScore(target, route: route, force: force)
-            await engine.endOfflineProbe()
         }
+        await measureIPScore(target, live: live, force: force)
+        if !live { await engine.endOfflineProbe() }
     }
 
-    private func measureIPScore(_ target: ScoreTarget, route: RouteTarget, force: Bool) async {
+    private func scoreFailed(_ key: String, _ message: String) {
+        scoreErrors[key] = message
+        let count = (scoreRetry[key]?.count ?? 0) + 1
+        let wait: TimeInterval = [20, 60, 300].dropFirst(count - 1).first ?? IPPassport.exitCheckEvery
+        scoreRetry[key] = (count, Date().addingTimeInterval(wait))
+    }
+
+    private func proxyNow(_ target: ScoreTarget) -> ProxyConnection? {
+        if case .proxy(let id) = target { return data.proxies.first { $0.id == id } }
+        return nil
+    }
+
+    private func measureIPScore(_ target: ScoreTarget, live: Bool, force: Bool) async {
+        let key = target.key, route = target.route, before = proxyNow(target)
+        // The connection was edited or switched under the check: drop the result.
+        func outdated() -> Bool { proxyNow(target) != before || (live && !isLive(target)) }
+
         // 1. The exit address, through the connection.
         let selfAnswer: Data
         do { selfAnswer = try await engine.probe(IPPassport.selfLookup, via: route) }
         catch {
-            scoreErrors[target.key] = L("No answer through this connection (\(error.localizedDescription)). Check that the proxy or VPN works.")
+            if !outdated() { scoreFailed(key, L("No answer through this connection (\(error.localizedDescription)). Check that the proxy or VPN works.")) }
             return
         }
+        guard !outdated() else { return }
         guard let ip = IPPassport.exitIP(from: selfAnswer) else {
-            scoreErrors[target.key] = L("The connection answered, but the exit address could not be read.")
+            scoreFailed(key, L("The connection answered, but the exit address could not be read."))
             return
         }
-        let old = ipScores[target.key]
-        if !force, let old, old.ipHash == IPPassport.hash(ip), old.isFresh { return }
+        scoreExitChecked[key] = Date()
+        let old = ipScores[key]
+        if !force, let old, old.ipHash == IPPassport.hash(ip), old.isFresh {
+            scoreRetry[key] = nil
+            ipScores[key]?.confirmed = Date()
+            saveIPScores()
+            return
+        }
 
-        // 2. The other lookups, through the same connection.
+        // 2. The other lookups, through the same connection, shown as they come in.
+        scoreAnswered[key] = [:]
         var answers: [IPPassport.Source: Data] = [:]
         var failures: [IPPassport.Source: String] = [:]
         await withTaskGroup(of: (IPPassport.Source, Result<Data, Error>).self) { group in
@@ -133,15 +213,20 @@ extension AppModel {
                 case .success(let d): answers[source] = d
                 case .failure(let e): failures[source] = e.localizedDescription
                 }
+                let partial = IPPassport.evaluate(ip: ip, answers: answers, failures: failures, expectHosting: route == .vpn)
+                scoreAnswered[key]?[source] = partial.rows.first { $0.source == source }
             }
         }
+        guard !outdated() else { return }
         var report = IPPassport.evaluate(ip: ip, answers: answers, failures: failures, expectHosting: route == .vpn)
         report.sites = await checkSites(via: route)
         // A warning the user hid stays hidden for the same address.
         if let old, old.ipHash == report.ipHash { report.warningDismissed = old.warningDismissed }
-        ipScores[target.key] = report
+        scoreRetry[key] = nil
+        ipScores[key] = report
         saveIPScores()
-        if report.level == .flagged, old?.level != .flagged || old?.ipHash != report.ipHash, !report.warningDismissed {
+        let inUse = target == proxyScoreTarget || target == vpnScoreTarget
+        if inUse, report.level == .flagged, old?.level != .flagged || old?.ipHash != report.ipHash, !report.warningDismissed {
             notifier?.ipFlagged(name: scoreName(target), score: report.score)
         }
     }
