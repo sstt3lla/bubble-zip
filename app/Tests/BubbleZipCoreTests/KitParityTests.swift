@@ -110,3 +110,44 @@ import Testing
         }
     }
 }
+
+private extension KitConfigBuilder {
+    /// Reads a JSON object and keeps its key order (JSONSerialization loses it),
+    /// so `sing-box-proxies.json` is processed in file order like in Python.
+    static func orderedObject(_ data: Data) throws -> [(String, JSONValue)] {
+        let value = try JSONValue.parse(data)
+        guard case .object(let dict) = value else { return [] }
+        let text = String(decoding: data, as: UTF8.self)
+        // Top-level keys appear as `"key": ` at nesting depth 1.
+        var order: [String] = []
+        var depth = 0, inString = false, escaped = false
+        var current = ""
+        var lastString: String?
+        for ch in text {
+            if inString {
+                if escaped { escaped = false; current.append(ch); continue }
+                if ch == "\\" { escaped = true; current.append(ch); continue }
+                if ch == "\"" { inString = false; lastString = current; continue }
+                current.append(ch); continue
+            }
+            switch ch {
+            case "\"": inString = true; current = ""
+            case "{", "[": depth += 1; lastString = nil
+            case "}", "]": depth -= 1; lastString = nil
+            case ":":
+                if depth == 1, let key = lastString,
+                   let decoded = try? JSONDecoder().decode(String.self, from: Data("\"\(key)\"".utf8)) {
+                    order.append(decoded)
+                }
+                lastString = nil
+            case ",": lastString = nil
+            default: break
+            }
+        }
+        var seen = Set<String>()
+        return order.compactMap { k in
+            guard seen.insert(k).inserted, let v = dict[k] else { return nil }
+            return (k, v)
+        }
+    }
+}
