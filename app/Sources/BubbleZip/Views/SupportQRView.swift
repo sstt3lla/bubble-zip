@@ -47,8 +47,17 @@ struct SupportQRView: View {
         func dark(_ g: [[Bool]], _ x: Int, _ y: Int) -> Bool {
             x >= 0 && y >= 0 && x < n && y < n && g[y][x] && !skipped(x, y)
         }
+        // Spelled out in small typed steps: older compilers give up on one long expression.
+        func around(_ x: Int, _ y: Int) -> [(Int, Int)] {
+            let cells: [(Int, Int)] = [(x - 1, y), (x, y - 1), (x + 1, y), (x, y + 1)]
+            return cells
+        }
         func neighbour(_ g: [[Bool]], _ x: Int, _ y: Int) -> (Int, Int)? {
-            [(x - 1, y), (x, y - 1), (x + 1, y), (x, y + 1)].first { dark(g, $0.0, $0.1) }
+            around(x, y).first { cell in dark(g, cell.0, cell.1) }
+        }
+        func changes(_ x: Int, _ y: Int) -> Bool {
+            guard x >= 0, y >= 0, x < n, y < n else { return false }
+            return from[y][x] != grid[y][x]
         }
 
         var still = Path(), flowing = Path()
@@ -63,22 +72,24 @@ struct SupportQRView: View {
                 if new && old {
                     still.addPath(square(CGFloat(x), CGFloat(y), 1))
                     // Next to a change it also feeds the ink, so drops join it.
-                    if [(x - 1, y), (x, y - 1), (x + 1, y), (x, y + 1)].contains(where: {
-                        $0.0 >= 0 && $0.1 >= 0 && $0.0 < n && $0.1 < n && from[$0.1][$0.0] != grid[$0.1][$0.0]
-                    }) { flowing.addPath(square(CGFloat(x), CGFloat(y), 1)) }
+                    let nearChange: Bool = around(x, y).contains { cell in changes(cell.0, cell.1) }
+                    if nearChange { flowing.addPath(square(CGFloat(x), CGFloat(y), 1)) }
                     continue
                 }
                 guard new || old else { continue }
                 // The wave starts in the middle and reaches the edges a bit later.
-                let far = min(1, hypot(Double(x) - Double(n) / 2, Double(y) - Double(n) / 2) / (Double(n) * 0.7))
-                let local = min(1, max(0, (t - far * 0.35) / 0.65))
+                let middle: Double = Double(n) / 2
+                let distance: Double = hypot(Double(x) - middle, Double(y) - middle)
+                let far: Double = min(1, distance / (Double(n) * 0.7))
+                let local: Double = min(1, max(0, (t - far * 0.35) / 0.65))
                 let e = CGFloat(local * local * (3 - 2 * local))
                 let other = neighbour(new ? from : grid, x, y) ?? (x, y)
-                let away = new ? 1 - e : e
-                let scale = new ? e : 1 - e
+                let away: CGFloat = new ? 1 - e : e
+                let scale: CGFloat = new ? e : 1 - e
                 if scale > 0.02 {
-                    flowing.addPath(square(CGFloat(x) + CGFloat(other.0 - x) * away,
-                                           CGFloat(y) + CGFloat(other.1 - y) * away, scale))
+                    let atX: CGFloat = CGFloat(x) + CGFloat(other.0 - x) * away
+                    let atY: CGFloat = CGFloat(y) + CGFloat(other.1 - y) * away
+                    flowing.addPath(square(atX, atY, scale))
                 }
             }
         }
