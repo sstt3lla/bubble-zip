@@ -156,7 +156,8 @@ public struct KitExporter {
         var bridged: [(String, JSONValue)] = []
         let ports: XrayBridge.Ports = testMode ? .test : .service
 
-        if let p = data.activeProxy {
+        // VPN only: the proxy stays out of the config, so nothing can fall back to it.
+        if let p = data.activeProxy, mode != .vpn {
             var ob: [String: JSONValue] = [
                 "enabled": true,
                 "type": .string(p.scheme == .socks5 ? "socks" : "http"),
@@ -230,9 +231,22 @@ public struct KitExporter {
             if defaultOutbound == Self.vpnTag, !hasVPN { throw ExportError.noVPN }
             rules = Self.kitRules(data.routing)
         }
+        // A pause closes the proxy's traffic instead of letting it out directly.
+        // What goes through the VPN or directly keeps working. The proxy outbound
+        // stays only to look up names, so those lookups do not leak either.
+        let paused = data.pause != nil && !testMode
+        if paused {
+            if defaultOutbound == Self.proxyTag { defaultOutbound = "block" }
+            rules = rules.map { rule in
+                guard rule["outbound"]?.stringValue == Self.proxyTag, case .object(var r) = rule else { return rule }
+                r["outbound"] = "block"
+                return .object(r)
+            }
+        }
         // After the user's rules: those decide first. With everything direct there
-        // is nothing to separate.
-        if data.routing.appleDirect, defaultOutbound != "direct" {
+        // is nothing to separate. "Proxy only" and "VPN only" mean exactly that.
+        let appleDirect = data.routing.appleDirect && mode != .proxy && mode != .vpn && defaultOutbound != "direct"
+        if appleDirect {
             rules += AppleDirect.rules(defaultOutbound: defaultOutbound)
         }
 
@@ -249,7 +263,10 @@ public struct KitExporter {
             "auto_ru_direct": false,
             // Any program could name the VPN server's domain and slip out directly.
             "server_domains_direct": false,
-            "dns_protected": .array(data.routing.appleDirect ? AppleDirect.relayDomains.map(JSONValue.string) : []),
+            "dns_protected": .array(appleDirect ? AppleDirect.relayDomains.map(JSONValue.string) : []),
+            // Names follow the same rules as connections, and never travel in clear text.
+            "dns_by_rules": true,
+            "dns_direct_suffixes": .array(appleDirect ? AppleDirect.domains.map(JSONValue.string) : []),
             "block_quic": .bool(data.routing.blockQUIC),
             "local_direct": .bool(data.routing.localNetworkDirect),
             "mixed_listen": "127.0.0.1",
@@ -280,7 +297,7 @@ public struct KitExporter {
         let builder = KitConfigBuilder(rulesDir: rulesDir, fileExists: fileExists)
         var config = try builder.build(routes: out.routes, proxies: out.proxies, mode: test ? .test : .tun)
         config = XrayBridge.addingReturnPath(config, servers: out.bridged, ports: ports)
-        return ServiceConfig(singBox: test ? config : Self.addingProbes(config),
+        return ServiceConfig(singBox: test ? config : Self.addingProbes(config, proxyPaused: data.pause != nil),
                              xray: out.bridged.isEmpty ? Optional<JSONValue>.none : XrayBridge.config(servers: out.bridged, ports: ports))
     }
 
@@ -291,10 +308,11 @@ public struct KitExporter {
     }
 
     /// Probe inbounds on 127.0.0.1 for the IP score, routed before any rule.
-    static func addingProbes(_ config: JSONValue) -> JSONValue {
+    static func addingProbes(_ config: JSONValue, proxyPaused: Bool = false) -> JSONValue {
         guard case .object(var c) = config, var inbounds = c["inbounds"]?.arrayValue,
               case .object(var route)? = c["route"], var rules = route["rules"]?.arrayValue else { return config }
-        let tags = Set((c["outbounds"]?.arrayValue ?? []).compactMap { $0["tag"]?.stringValue })
+        var tags = Set((c["outbounds"]?.arrayValue ?? []).compactMap { $0["tag"]?.stringValue })
+        if proxyPaused { tags.remove(proxyTag) }
         var probeRules: [JSONValue] = []
         for (tag, port, outbound) in [("probe-proxy", probeProxyPort, proxyTag), ("probe-vpn", probeVPNPort, vpnTag)] where tags.contains(outbound) {
             inbounds.append(["type": "mixed", "tag": .string(tag), "listen": "127.0.0.1", "listen_port": JSONValue(port)])

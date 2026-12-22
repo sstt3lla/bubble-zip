@@ -77,7 +77,7 @@ import Testing
         let out = try KitExporter(data: data, secrets: secrets).export(mode: .mixed)
         // The kit does not know the app's own keys: use kit keys only.
         var routes = out.routes
-        for key in ["local_direct", "server_domains_direct", "dns_protected"] { routes[key] = nil }
+        for key in ["local_direct", "server_domains_direct", "dns_protected", "dns_by_rules", "dns_direct_suffixes"] { routes[key] = nil }
         try routes.encoded().write(to: env.routes)
         var obj: [String: JSONValue] = [:]
         for (k, v) in out.proxies { obj[k] = v }

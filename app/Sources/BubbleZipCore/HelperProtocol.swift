@@ -48,6 +48,16 @@ public enum KitPaths {
     public static let xrayPlist = "/Library/LaunchDaemons/com.local.singbox.xray.plist"
     public static let xrayConfig = "/Library/Application Support/singbox/xray.json"
     public static let xrayLog = "/var/log/singbox-xray.log"
+    /// Puts the wall up at boot on its own, without waiting for sing-box.
+    public static let wallLabel = "com.local.singbox.wall"
+    public static let wallPlist = "/Library/LaunchDaemons/com.local.singbox.wall.plist"
+    /// Turns the protection off by hand when the app does not open.
+    public static let rescueScript = "/usr/local/libexec/singbox/off.sh"
+    /// sing-box's own default address for connection tests: an empty answer, code 204.
+    public static let liveCheckURL = "https://www.gstatic.com/generate_204"
+    public static let noInternetMessage = "There is no internet through the proxy or VPN. The wall is up and your real address is hidden."
+    /// The service log is emptied when it grows past this.
+    public static let logLimit: UInt64 = 20_000_000
     public static let kitUpdaterLabel = "com.local.singbox.vless-refresh"
 
     public static let helperLabel = "com.bubblezip.app.helper"
@@ -92,7 +102,8 @@ public enum KitPaths {
     pass out quick on utun99 all keep state
     pass quick on awdl0 all no state
     pass quick on llw0 all no state
-    block drop out quick inet proto { tcp, udp } from any to { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 } port { 53, 80, 443, 5351, 1900 }
+    block drop out quick inet proto { tcp, udp } from any to { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 } port { 53, 80, 443, 853, 5351, 1900 }
+    block drop out quick inet6 proto { tcp, udp } from any to { fe80::/10, fc00::/7 } port { 53, 80, 443, 853, 5351, 1900 }
     pass out quick inet  proto tcp from any to { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 } flags any keep state
     pass out quick inet6 proto tcp from any to { ::1, fe80::/10, fc00::/7 } flags any keep state
     pass out quick inet  from any to { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 224.0.0.0/4 } keep state
@@ -104,7 +115,77 @@ public enum KitPaths {
 
     """
 
-    /// The kit's run-daemon.sh, unchanged apart from the header.
+    /// The first thing at boot: pf on, the anchor lines in pf.conf, the rules loaded and
+    /// the connections opened before them dropped. A failed run is repeated by launchd.
+    public static let wallScript = """
+    #!/bin/bash
+    # Entry point of com.local.singbox.wall (installed by Bubble Zip).
+    set -u
+    LABEL="com.local.singbox"
+    RULES="/etc/pf.anchors/com.local.singbox"
+    CONF="/etc/pf.conf"
+    [ -f "${RULES}" ] || exit 0
+    if ! /usr/bin/grep -q "^anchor \"${LABEL}\"" "${CONF}" || ! /usr/bin/grep -q "^load anchor \"${LABEL}\"" "${CONF}"; then
+        TMP="${CONF}.bubblezip"
+        /usr/bin/grep -v "${LABEL}" "${CONF}" > "${TMP}" || true
+        printf '\\nanchor "%s"\\nload anchor "%s" from "%s"\\n' "${LABEL}" "${LABEL}" "${RULES}" >> "${TMP}"
+        if /sbin/pfctl -nf "${TMP}" >/dev/null 2>&1; then
+            /usr/sbin/chown root:wheel "${TMP}"
+            /bin/chmod 644 "${TMP}"
+            /bin/mv -f "${TMP}" "${CONF}"
+        else
+            /bin/rm -f "${TMP}"
+        fi
+    fi
+    /sbin/pfctl -E >/dev/null 2>&1
+    /sbin/pfctl -a "${LABEL}" -f "${RULES}" >/dev/null 2>&1 || exit 1
+    if ! /sbin/pfctl -sr 2>/dev/null | /usr/bin/grep -q "anchor \"${LABEL}\""; then
+        /sbin/pfctl -f "${CONF}" >/dev/null 2>&1
+    fi
+    /sbin/pfctl -F states >/dev/null 2>&1
+    /sbin/pfctl -sr 2>/dev/null | /usr/bin/grep -q "anchor \"${LABEL}\"" || exit 1
+    exit 0
+
+    """
+
+    public static let rescueScriptText = """
+    #!/bin/bash
+    # Turns Bubble Zip's protection off: sudo bash /usr/local/libexec/singbox/off.sh
+    # Every app sees your real IP address after this, until you turn protection on again.
+    for L in com.local.singbox.wall com.local.singbox com.local.singbox.xray; do
+        /bin/launchctl disable "system/${L}" 2>/dev/null
+        /bin/launchctl bootout "system/${L}" 2>/dev/null
+    done
+    /sbin/pfctl -a com.local.singbox -F all 2>/dev/null
+    echo "Bubble Zip protection is off."
+
+    """
+
+    public static func wallDaemonPlist() -> String {
+        """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Label</key><string>\(wallLabel)</string>
+            <key>UserName</key><string>root</string>
+            <key>GroupName</key><string>wheel</string>
+            <key>ProgramArguments</key>
+            <array>
+                <string>/bin/bash</string>
+                <string>\(libexec)/wall.sh</string>
+            </array>
+            <key>RunAtLoad</key><true/>
+            <key>KeepAlive</key>
+            <dict><key>SuccessfulExit</key><false/></dict>
+            <key>ThrottleInterval</key><integer>5</integer>
+        </dict>
+        </plist>
+
+        """
+    }
+
+    /// The kit's run-daemon.sh plus a limit on the log size.
     public static let runDaemonScript = """
     #!/bin/bash
     # Entry point of com.local.singbox (installed by Bubble Zip): wall up, then sing-box.
@@ -117,6 +198,8 @@ public enum KitPaths {
     if [ -f "${ANCHOR_FILE}" ]; then
         /sbin/pfctl -a com.local.singbox -f "${ANCHOR_FILE}"
     fi
+    LOG_FILE="/var/log/singbox.log"
+    if [ "$(/usr/bin/stat -f %z "${LOG_FILE}" 2>/dev/null || echo 0)" -gt \(logLimit) ]; then : > "${LOG_FILE}"; fi
     exec "${SINGBOX_BIN}" run -c "${CONFIG_FILE}" -D "${WORK_DIR}"
 
     """
