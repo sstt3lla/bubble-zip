@@ -758,3 +758,6 @@
 "macOS will ask for your password" = "macOS спросит твой пароль";
 "GitHub did not show the releases. The repository is private: install GitHub’s command line tool and run “gh auth login” with an account that can read it." = "GitHub не показал выпуски. Репозиторий закрытый: установи программу gh от GitHub и выполни «gh auth login» с аккаунтом, у которого есть доступ.";
 "GitHub answered with error %@. Try again later." = "GitHub ответил ошибкой %@. Попробуй позже.";
+"Bubble Zip could not read its saved passwords in the Keychain, so nothing was changed. Quit Bubble Zip and open it again from Applications. If macOS asks, choose Always Allow. Don’t press Reset To Defaults." = "Bubble Zip не смог прочитать сохранённые пароли в Связке ключей, поэтому ничего не менял. Полностью закрой Bubble Zip и открой снова из «Программ». Если macOS спросит, нажми «Разрешать всегда». Кнопку сброса связки (Reset To Defaults) не нажимай.";
+"The saved address or password of %@ is not in the Keychain, so nothing was changed. Open Connections and enter it again." = "Сохранённого адреса или пароля для «%@» нет в Связке ключей, поэтому ничего не изменено. Открой «Подключения» и введи их снова.";
+"Saved passwords are not available" = "Сохранённые пароли недоступны";

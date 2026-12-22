@@ -268,7 +268,7 @@ struct Root {
         /bin/launchctl print "system/\(KitPaths.helperLabel)" >/dev/null 2>&1 || /bin/launchctl bootstrap system "$PLIST"
         U="$(/usr/bin/stat -f %Su /dev/console)"
         if [ -n "$U" ] && [ "$U" != root ] && [ "$U" != loginwindow ]; then
-            /bin/launchctl asuser "$(/usr/bin/id -u "$U")" /usr/bin/sudo -u "$U" /usr/bin/open "$APP"
+            /bin/launchctl asuser "$(/usr/bin/id -u "$U")" /usr/bin/sudo -H -u "$U" /usr/bin/open "$APP"
         fi
     fi
     /bin/rm -rf "$DIR"

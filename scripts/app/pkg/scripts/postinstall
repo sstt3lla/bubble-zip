@@ -63,7 +63,8 @@ if [ -z "${TARGET}" ]; then
     CONSOLE_USER="$(stat -f %Su /dev/console)"
     if [ -n "${CONSOLE_USER}" ] && [ "${CONSOLE_USER}" != "root" ] && [ "${CONSOLE_USER}" != "loginwindow" ]; then
         CONSOLE_UID="$(id -u "${CONSOLE_USER}")"
-        /bin/launchctl asuser "${CONSOLE_UID}" /usr/bin/sudo -u "${CONSOLE_USER}" /usr/bin/open "${APP}" || true
+        # -H: the app inherits HOME and macOS finds the login keychain through it.
+        /bin/launchctl asuser "${CONSOLE_UID}" /usr/bin/sudo -H -u "${CONSOLE_USER}" /usr/bin/open "${APP}" || true
     fi
 fi
 exit 0

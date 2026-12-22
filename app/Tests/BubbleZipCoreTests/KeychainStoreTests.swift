@@ -139,4 +139,26 @@ private final class FakeItems: KeychainItems, @unchecked Sendable {
         #expect(Array(items.values.keys) == [vault])
         #expect(try KeychainSecretStore(items: items).get("clash-api-secret") == "d")
     }
+
+    @Test func homeOfAnotherUserIsReplaced() {
+        #expect(UserHome.corrected(current: "/var/root", account: "/Users/a") == "/Users/a")
+        #expect(UserHome.corrected(current: nil, account: "/Users/a") == "/Users/a")
+        #expect(UserHome.corrected(current: "/Users/a", account: "/Users/a") == nil)
+        #expect(UserHome.corrected(current: "/Users/a", account: "") == nil)
+    }
+
+    @Test func configIsRefusedWithoutSavedSecrets() throws {
+        let full = MemorySecretStore()
+        let data = try SampleData.make(secrets: full)
+        for mode in [RoutingMode.proxy, .vpn, .mixed] {
+            try SecretFields.check(data, mode: mode, secrets: full)
+            #expect(throws: SecretError.self) {
+                try SecretFields.check(data, mode: mode, secrets: MemorySecretStore())
+            }
+        }
+        var lost = data
+        for i in lost.proxies.indices { lost.proxies[i].host = "" }
+        #expect(throws: SecretError.self) { try SecretFields.check(lost, mode: .proxy, secrets: full) }
+        try SecretFields.check(lost, mode: .vpn, secrets: full)
+    }
 }
