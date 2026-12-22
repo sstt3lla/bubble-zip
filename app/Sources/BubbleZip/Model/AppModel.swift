@@ -118,6 +118,11 @@ final class AppModel {
         return SHA256.hash(data: d + Data(version.utf8)).map { String(format: "%02x", $0) }.joined()
     }
     private var applyTask: Task<Void, Never>?
+    /// The saved settings are newer than what sing-box runs. Server ids may mean other
+    /// servers there, so nothing is switched live until it catches up.
+    @ObservationIgnored private var configPending = false
+    /// Checks in a row that found no wall.
+    private var wallMisses = 0
     @ObservationIgnored private var scoreTask: Task<Void, Never>?
     private var loops: [Task<Void, Never>] = []
     private var notifiedIssues: Set<String> = []
@@ -125,7 +130,7 @@ final class AppModel {
     private var rereadSubscriptions: Set<UUID> = []
     private var lastStatus: ProtectionStatus?
 
-    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.7.0"
+    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.7.1"
     var rulesDirectory: URL { store.rulesDirectory }
 
     init(options: LaunchOptions = .current) {
@@ -255,10 +260,13 @@ final class AppModel {
 
     func refresh() async {
         snapshot = await engine.snapshot()
+        let expected = snapshot.serviceInstalled && data.mode != .off && !transitioning
+        let misses = expected && snapshot.wallMissing ? min(wallMisses + 1, 2) : 0
+        if misses != wallMisses { wallMisses = misses }
         if snapshot.serviceRunning {
             if let t = await engine.traffic() { traffic = t }
             currentVPNServer = await engine.currentServer(group: KitExporter.vpnFastestTag)
-            await followCleanest()
+            await followSelection()
             serviceDownSince = nil
         } else if data.mode != .off, snapshot.serviceInstalled, !transitioning {
             serviceDownSince = serviceDownSince ?? Date()
@@ -267,12 +275,25 @@ final class AppModel {
         evaluateNotifications()
     }
 
-    /// “Auto (cleanest)”: keeps the VPN on the server with the best score. Switched
-    /// live and never written to the config, so a new choice restarts nothing. After a
-    /// restart sing-box begins with the fastest server and this puts the choice back.
-    func followCleanest() async {
-        guard let vpn = data.activeVPN, vpn.choosesCleanest, snapshot.serviceRunning, !transitioning else {
+    /// The wall is expected and two checks in a row did not find it (one can fall between
+    /// the steps of a restart).
+    var wallIsDown: Bool { wallMisses >= 2 }
+
+    /// Keeps the running sing-box on the chosen server. Switched live, so a new choice
+    /// restarts nothing. The cleanest server is never written to the config: after a
+    /// restart sing-box begins with the fastest one and this puts the choice back.
+    /// `now`: a choice made this moment, with the server list sing-box already runs.
+    func followSelection(now: Bool = false) async {
+        guard let vpn = data.activeVPN, snapshot.serviceRunning, !transitioning else {
             cleanestServerID = nil
+            return
+        }
+        guard now || !configPending else { return }
+        if !vpn.choosesCleanest {
+            cleanestServerID = nil
+            var target = KitExporter.vpnFastestTag
+            if case .server(let id) = vpn.selection { target = id }
+            _ = await use(target, of: vpn)
             return
         }
         for s in vpn.automaticServers where isServerDown(s.id) { serverAvoidUntil[s.id] = Date().addingTimeInterval(600) }
@@ -283,13 +304,41 @@ final class AppModel {
                                             latency: ms, isDown: (serverAvoidUntil[s.id] ?? .distantPast) > Date())
         }
         let best = CleanestServer.pick(candidates, current: cleanestServerID)
-        let target = best ?? KitExporter.vpnFastestTag
-        if await engine.currentServer(group: KitExporter.vpnTag) != target {
-            // The user may have chosen something else in the meantime.
-            guard data.activeVPN?.id == vpn.id, data.activeVPN?.choosesCleanest == true else { return }
-            do { try await engine.selectServer(target, group: KitExporter.vpnTag) } catch { return }
+        if await use(best ?? KitExporter.vpnFastestTag, of: vpn) { cleanestServerID = best }
+    }
+
+    /// False when sing-box did not switch or the user has chosen something else in the meantime.
+    private func use(_ target: String, of vpn: VPNSubscription) async -> Bool {
+        guard let current = await engine.currentServer(group: KitExporter.vpnTag) else { return false }
+        guard let now = data.activeVPN, now.id == vpn.id, now.selection == vpn.selection,
+              now.choosesCleanest == vpn.choosesCleanest, now.servers == vpn.servers else { return false }
+        if current == target { return true }
+        do { try await engine.selectServer(target, group: KitExporter.vpnTag) } catch { return false }
+        return true
+    }
+
+    /// A live switch is possible: sing-box runs the server list the user sees.
+    var canSwitchLive: Bool { snapshot.serviceRunning && !configPending }
+
+    /// After an update of the server list everything known about a server follows it to its new id.
+    func serversMoved(_ moved: [String: String], from old: [VPNServer], in subscription: UUID) {
+        guard old.contains(where: { moved[$0.id] != $0.id }) else { return }
+        func key(_ id: String) -> String { ScoreTarget.vpn(subscription, server: id).key }
+        func move<T>(_ values: inout [String: T], _ name: (String) -> String) {
+            let known = old.map { ($0.id, values.removeValue(forKey: name($0.id))) }
+            for (id, value) in known { if let new = moved[id], let value { values[name(new)] = value } }
         }
-        cleanestServerID = best
+        move(&ipScores, key)
+        move(&scoreErrors, key)
+        move(&scoreRetry, key)
+        move(&scoreExitChecked, key)
+        guard subscription == data.activeVPNID else { saveIPScores(); return }
+        move(&latency) { $0 }
+        move(&failures) { $0 }
+        move(&serverAvoidUntil) { $0 }
+        cleanestServerID = cleanestServerID.flatMap { moved[$0] }
+        currentVPNServer = currentVPNServer.flatMap { moved[$0] }
+        saveIPScores()
     }
 
     /// Two unanswered checks in a row.
@@ -348,6 +397,7 @@ final class AppModel {
     }
 
     var headerSubtitle: String {
+        if wallIsDown { return L("The wall is not up: traffic can go around the proxy and VPN.") }
         switch status {
         case .connected(let mode):
             switch mode {
@@ -385,11 +435,19 @@ final class AppModel {
 
     var issues: [Issue] {
         var out: [Issue] = []
+        // The same repair as for a reset wall below, which explains itself better.
+        if wallIsDown, snapshot.anchorInPFConf {
+            out.append(Issue(id: "wall", severity: .danger, title: L("The wall is not up"),
+                             message: L("The Mac’s firewall does not hold Bubble Zip’s rules. Until you repair it, traffic can go around the proxy and VPN and show your real address."),
+                             actionTitle: snapshot.serviceRunning ? L("Repair") : L("Restart"),
+                             action: snapshot.serviceRunning ? .repairLeak : .restartService, offersTurnOff: true))
+        }
         if !snapshot.singBoxAvailable && !isSandbox {
             out.append(Issue(id: "singbox", severity: .danger, title: L("A part of Bubble Zip is missing"),
                              message: L("Without sing-box nothing can go through the proxy. Install Bubble Zip again."), actionTitle: nil))
         }
-        if case .noConnection = status {
+        // These say that the wall is up. Without it the notes above and below are what matters.
+        if case .noConnection = status, !wallIsDown {
             if !snapshot.serviceRunning {
                 out.append(Issue(id: "service", severity: .danger, title: L("No internet: protection stopped"),
                                  message: L("The wall is up, so your real address is hidden, but sites don’t open. Press Restart. If it doesn’t help, turn protection off yourself."),
@@ -637,18 +695,29 @@ final class AppModel {
     /// stopped and `startIfStopped`, it starts it (wall first).
     func applyNow(startIfStopped: Bool = false) async {
         applyTask?.cancel()
+        applyTask = nil
         guard snapshot.serviceInstalled, data.mode != .off else { return }
         let outerTransition = transitioning
         do {
-            let config = try await buildConfig()
+            // A rule database may take a while to download. If the settings changed meanwhile,
+            // the config is built again, so an old one never replaces a newer one.
+            var built: AppData, config: Data
+            repeat {
+                built = data
+                config = try await buildConfig()
+            } while built != data
+            guard data.mode != .off else { return }
             let hash = Self.hash(config)
             if snapshot.serviceRunning {
                 // A live config change restarts sing-box quietly; nothing to do if it is the same.
                 if hash != appliedConfigHash { try await engine.apply(config: config) }
+                if built == data { configPending = false }
+                await followSelection()   // a server chosen while this was pending
             } else if startIfStopped {
                 // Only a real start shows "Connecting…" on Home.
                 transitioning = true
                 try await engine.start(config: config)
+                if built == data { configPending = false }
             }
             appliedConfigHash = hash
             lastError = nil
@@ -684,10 +753,14 @@ final class AppModel {
             }
         }
         if configChanged, snapshot.serviceRunning, data.mode != .off {
+            configPending = true
             applyTask?.cancel()
             applyTask = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(600))
                 guard !Task.isCancelled else { return }
+                // Its own task from here on: `applyNow` cancels the waiting one, and a
+                // cancelled task cannot download anything.
+                self?.applyTask = nil
                 await self?.applyNow()
             }
         }
@@ -756,11 +829,13 @@ final class AppModel {
         let s = status
         defer { lastStatus = s }
         guard let notifier else { return }
-        if case .noConnection(let reason) = s, lastStatus != s, data.settings.notifyConnectionProblems {
+        if case .noConnection(let reason) = s, !wallIsDown, lastStatus != s, data.settings.notifyConnectionProblems {
             notifier.connectionLost(reason: reason, alternative: alternative?.title)
         }
-        if snapshot.serviceInstalled && !snapshot.anchorInPFConf {
-            if data.settings.notifyLeakProtection, notifiedIssues.insert("leak").inserted { notifier.leakReset() }
+        if wallIsDown || (snapshot.serviceInstalled && !snapshot.anchorInPFConf) {
+            if data.settings.notifyLeakProtection, notifiedIssues.insert("leak").inserted {
+                notifier.leakReset(byUpdate: !snapshot.anchorInPFConf)
+            }
         } else {
             notifiedIssues.remove("leak")
         }

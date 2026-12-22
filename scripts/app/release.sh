@@ -1,6 +1,6 @@
 #!/bin/bash
 # Releases Bubble Zip from this Mac:
-#   scripts/app/release.sh 2.7.0
+#   scripts/app/release.sh 2.7.1
 # Tests, builds the universal package, uploads it to a draft GitHub release and
 # starts publish.yml, which signs and publishes it. Nothing is installed here.
 # Before running: the version is raised, release-notes.md is written, all of it

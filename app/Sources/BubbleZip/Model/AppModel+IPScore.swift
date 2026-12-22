@@ -193,10 +193,12 @@ extension AppModel {
     }
 
     private func measureIPScore(_ target: ScoreTarget, way: Way, force: Bool) async {
-        let key = target.key, route = target.route, before = proxyNow(target)
+        let key = target.key, route = target.route, before = proxyNow(target), name = scoreName(target)
         // The connection was edited or switched under the check: drop the result.
         func outdated() -> Bool {
-            switch way {
+            // An update of the server list can give the id to another server.
+            if case .vpn = target, scoreName(target) != name { return true }
+            return switch way {
             case .live: proxyNow(target) != before || !isLive(target)
             case .server: transitioning || self.way(target) == nil
             case .offline: proxyNow(target) != before

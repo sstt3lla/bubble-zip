@@ -14,14 +14,16 @@ public enum CleanestServer {
         }
     }
 
+    /// A switch drops the VPN's connections, so the current server stays until another one is
+    /// better by this much: one lookup that did not answer already costs a few points.
+    public static let margin = 10
+
     /// nil while no server has a score: the fastest one is used until then.
-    /// Among equals the current server stays, because a switch drops the VPN's
-    /// connections; otherwise the quicker one wins.
+    /// Among equals the quicker one wins.
     public static func pick(_ candidates: [Candidate], current: String?) -> String? {
         let usable = candidates.filter { !$0.isDown && $0.score != nil }
         guard let top = usable.compactMap(\.score).max() else { return nil }
-        let best = usable.filter { $0.score == top }
-        if let current, best.contains(where: { $0.id == current }) { return current }
-        return best.min { ($0.latency ?? .max) < ($1.latency ?? .max) }?.id
+        if let now = usable.first(where: { $0.id == current }), let score = now.score, score > top - margin { return now.id }
+        return usable.filter { $0.score == top }.min { ($0.latency ?? .max) < ($1.latency ?? .max) }?.id
     }
 }

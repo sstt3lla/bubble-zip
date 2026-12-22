@@ -133,6 +133,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
         s.serviceRunning = w.installed && w.running
         s.tunUp = s.serviceRunning
         s.wallLoaded = w.installed && w.wallLoaded && w.anchorInPFConf
+        s.wallMissing = w.installed && !w.wallLoaded
         s.anchorInPFConf = !w.installed || w.anchorInPFConf
         s.systemDNS = w.systemDNS
         s.otherVPN = w.otherVPN
@@ -170,7 +171,14 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
 
     public func apply(config: Data) async throws {
         await pause()
-        self.config = try? JSONValue.parse(config)
+        let new = try? JSONValue.parse(config)
+        if let old = self.config, let new, KitExporter.differsOnlyInServer(old, new) {
+            self.config = new
+            record("config applied, server switched live")
+            return
+        }
+        self.config = new
+        lock.withLock { selected = [:] }   // a restarted sing-box begins with the config's choice
         record("config applied, sing-box restarted, wall kept up")
     }
 
@@ -400,6 +408,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
 
     public func fetch(_ url: URL) async throws -> Data {
         await pause()
+        try Task.checkCancellation()   // as URLSession does
         let s = url.absoluteString
         if s.hasSuffix(".srs") { return Data("SRS\u{1}sandbox \(url.lastPathComponent)".utf8) }
         if s.contains("lumen") { return Data(Self.lumenSubscription.utf8) }

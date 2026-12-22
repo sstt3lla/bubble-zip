@@ -115,6 +115,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         if s.helperReady, s.serviceInstalled {
             let count: Int? = try? await withHelper { h, done in h.wallRuleCount { done(.success($0)) } }
             s.wallLoaded = (count ?? 0) > 0 && s.anchorInPFConf
+            s.wallMissing = count == 0
         } else {
             s.wallLoaded = s.serviceRunning && s.anchorInPFConf
         }

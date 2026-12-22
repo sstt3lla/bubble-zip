@@ -38,5 +38,10 @@ let package = Package(
             resources: [.copy("Fixtures")],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        .testTarget(
+            name: "BubbleZipTests",
+            dependencies: ["BubbleZip", "BubbleZipCore"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )

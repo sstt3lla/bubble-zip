@@ -113,6 +113,9 @@
 "Most often the proxy is not paid for or its server is down. The wall is up and your real address is hidden. Switch to another connection or check with the provider." = "Чаще всего прокси не оплачен или его сервер упал. Стена стоит, настоящий адрес скрыт. Переключись на другое подключение или спроси у продавца.";
 "The VPN servers don’t answer. The wall is up and your real address is hidden. Update the subscription or switch to another connection." = "Серверы VPN не отвечают. Стена стоит, настоящий адрес скрыт. Обнови подписку или переключись на другое подключение.";
 "Open Connections" = "Открыть подключения";
+"The wall is not up" = "Стена не стоит";
+"The Mac’s firewall does not hold Bubble Zip’s rules. Until you repair it, traffic can go around the proxy and VPN and show your real address." = "В сетевом экране Мака нет правил Bubble Zip. Пока не починишь, трафик может уйти мимо прокси и VPN и показать настоящий адрес.";
+"The wall is not up: traffic can go around the proxy and VPN." = "Стена не стоит: трафик может уйти мимо прокси и VPN.";
 "The wall was reset" = "Стена сброшена";
 "A macOS update replaced the firewall settings. Until you repair it, traffic could leave around the proxy. Press Repair." = "Обновление macOS заменило настройки сетевого экрана. Пока не починишь, трафик может уйти мимо прокси. Нажми «Починить».";
 "Repair" = "Починить";
@@ -223,7 +226,7 @@
 "Auto (cleanest)" = "Авто (самый чистый)";
 "No scores yet, so the fastest server is used" = "Оценок пока нет, работает самый быстрый сервер";
 "The best IP score of %@ checked servers out of %@" = "Лучшая оценка IP: проверено серверов %@ из %@";
-"The best IP score among the servers with a check mark" = "Лучшая оценка IP среди серверов с галочкой";
+"The best IP score among the servers with a check mark. Changes only for one better by %@ points" = "Лучшая оценка IP среди серверов с галочкой. Меняется, только если другой лучше на %@ баллов";
 "Server" = "Сервер";
 "The automatic choice uses the servers with a check mark" = "Автовыбор берёт серверы с галочкой";
 "Manual only" = "Только вручную";

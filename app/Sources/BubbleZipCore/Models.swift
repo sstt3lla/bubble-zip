@@ -200,6 +200,32 @@ public struct VPNSubscription: Codable, Identifiable, Hashable, Sendable {
 
     public func isAutomatic(_ server: VPNServer) -> Bool { automaticServers.contains { $0.id == server.id } }
 
+    /// Takes a new server list. Ids hold the place in the list, so after an update the same
+    /// id can be another server: the pinned one is found again by its name, or by its
+    /// settings when it was renamed. If it is gone, the choice becomes automatic.
+    /// Returns old id → new id of the servers that stayed.
+    @discardableResult
+    public mutating func replaceServers(_ new: [VPNServer], outbounds: [String: JSONValue],
+                                        oldOutbounds: [String: JSONValue]) -> [String: String] {
+        var moved: [String: String] = [:]
+        var free = new
+        func take(_ old: VPNServer, where fits: (VPNServer) -> Bool) {
+            guard moved[old.id] == nil, let i = free.firstIndex(where: fits) else { return }
+            moved[old.id] = free.remove(at: i).id
+        }
+        func same(_ a: VPNServer, _ b: VPNServer) -> Bool { oldOutbounds[a.id] != nil && oldOutbounds[a.id] == outbounds[b.id] }
+        // The surest match first, so servers with equal names are not mixed up.
+        for old in servers { take(old) { $0.name == old.name && same(old, $0) } }
+        for old in servers { take(old) { $0.name == old.name } }
+        for old in servers { take(old) { same(old, $0) } }
+        if case .server(let id) = selection {
+            let kept = moved[id].flatMap { id in new.first { $0.id == id && $0.isSupported } }
+            selection = kept.map { .server($0.id) } ?? .automatic
+        }
+        servers = new
+        return moved
+    }
+
     /// False when nothing changed: the last automatic server cannot be excluded.
     @discardableResult
     public mutating func setAutomatic(_ allowed: Bool, server: VPNServer) -> Bool {

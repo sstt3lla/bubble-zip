@@ -18,6 +18,14 @@ import Testing
         #expect(CleanestServer.pick([], current: "a") == nil)
     }
 
+    /// One lookup that did not answer costs a few points: not a reason to drop connections.
+    @Test func smallDifferenceIsNotWorthASwitch() {
+        #expect(CleanestServer.pick([C(id: "a", score: 87), C(id: "b", score: 92)], current: "a") == "a")
+        #expect(CleanestServer.pick([C(id: "a", score: 82), C(id: "b", score: 92)], current: "a") == "b")
+        #expect(CleanestServer.pick([C(id: "a", score: 87), C(id: "b", score: 92)], current: nil) == "b")
+        #expect(CleanestServer.pick([C(id: "a", score: 87, isDown: true), C(id: "b", score: 92)], current: "a") == "b")
+    }
+
     @Test func amongEqualsStaysOrTakesTheQuicker() {
         let equal = [C(id: "a", score: 90, latency: 20), C(id: "b", score: 90, latency: 300), C(id: "c", score: 90)]
         #expect(CleanestServer.pick(equal, current: "b") == "b")

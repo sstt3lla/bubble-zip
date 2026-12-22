@@ -7,7 +7,7 @@ import CoreGraphics
 struct LaunchOptions {
     var sandbox = false
     var sandboxDirectory: URL?
-    /// demo, proxy, vpn, error, paused, off, fresh, leak-reset, dns-reset, other-vpn, update, not-installed
+    /// demo, proxy, vpn, error, paused, off, fresh, leak-reset, wall-down, dns-reset, other-vpn, update, not-installed
     var scenario: String?
     var tab: AppTab?
     var sheet: String?

@@ -211,7 +211,7 @@ struct ConnectionsView: View {
         let measured = pool.filter { model.ipScore(subscription: s, server: $0.id)?.score != nil }.count
         if measured == 0 { return L("No scores yet, so the fastest server is used") }
         return measured < pool.count ? L("The best IP score of \(measured) checked servers out of \(pool.count)")
-            : L("The best IP score among the servers with a check mark")
+            : L("The best IP score among the servers with a check mark. Changes only for one better by \(CleanestServer.margin) points")
     }
 
     private func serverRow(_ server: VPNServer, in s: VPNSubscription) -> some View {

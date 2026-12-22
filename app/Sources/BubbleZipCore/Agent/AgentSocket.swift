@@ -27,6 +27,27 @@ public enum AgentSocket {
         addr.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
         return addr
     }
+
+    /// The other side may leave at any moment. Without this, writing to it ends the whole process.
+    /// False when it has already left: macOS refuses the option then, so the socket must not be used.
+    static func ignoreClosedPeer(_ fd: Int32) -> Bool {
+        var on: Int32 = 1
+        return setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size)) == 0
+    }
+
+    /// Writes everything; false when the other side is gone.
+    static func writeAll(_ data: Data, to fd: Int32) -> Bool {
+        data.withUnsafeBytes { raw in
+            var sent = 0
+            while sent < raw.count {
+                let n = write(fd, raw.baseAddress! + sent, raw.count - sent)
+                if n < 0, errno == EINTR { continue }
+                guard n > 0 else { return false }
+                sent += n
+            }
+            return true
+        }
+    }
 }
 
 /// Server side, used by the app.
@@ -72,6 +93,7 @@ public final class AgentSocketServer: @unchecked Sendable {
             // Only processes of the same user.
             var uid: uid_t = 0, gid: gid_t = 0
             guard getpeereid(c, &uid, &gid) == 0, uid == getuid() else { close(c); continue }
+            guard AgentSocket.ignoreClosedPeer(c) else { close(c); continue }
             Thread.detachNewThread { [weak self] in self?.serve(c) }
         }
     }
@@ -99,7 +121,7 @@ public final class AgentSocketServer: @unchecked Sendable {
                 sem.wait()
                 var out = (try? (box.value ?? ["ok": false, "error": "no answer"]).encoded(pretty: false)) ?? Data("{}".utf8)
                 out.append(0x0A)
-                _ = out.withUnsafeBytes { write(c, $0.baseAddress, out.count) }
+                guard AgentSocket.writeAll(out, to: c) else { return }
             }
         }
     }
@@ -122,7 +144,7 @@ public final class AgentSocketClient {
         let ok = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(s, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        guard ok == 0 else { close(s); return false }
+        guard ok == 0, AgentSocket.ignoreClosedPeer(s) else { close(s); return false }
         fd = s
         return true
     }
@@ -141,8 +163,7 @@ public final class AgentSocketClient {
     private func roundTrip(_ request: JSONValue) throws -> JSONValue {
         var out = try request.encoded(pretty: false)
         out.append(0x0A)
-        let w = out.withUnsafeBytes { write(fd, $0.baseAddress, out.count) }
-        guard w == out.count else { throw EngineError.failed("write failed") }
+        guard AgentSocket.writeAll(out, to: fd) else { throw EngineError.failed("write failed") }
         var buffer = Data()
         var chunk = [UInt8](repeating: 0, count: 64 * 1024)
         while !buffer.contains(0x0A) {

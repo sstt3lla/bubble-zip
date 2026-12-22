@@ -7,8 +7,10 @@ public struct SystemSnapshot: Equatable, Sendable {
     public var serviceInstalled = false
     public var serviceRunning = false
     public var tunUp = false
-    /// The pf anchor has rules loaded (the wall is up).
+    /// pf is on and holds the wall's rules, as the helper read them from pf.
     public var wallLoaded = false
+    /// The helper looked and the wall is not there. No answer is not the same: then both are false.
+    public var wallMissing = false
     /// `/etc/pf.conf` still has the anchor line; a macOS update can remove it.
     public var anchorInPFConf = true
     public var systemDNS: [String] = []
@@ -134,7 +136,8 @@ public protocol ProtectionEngine: AnyObject, Sendable {
     func start(config: Data) async throws
     /// Service off, wall down (`sb off`). Never one without the other.
     func stop() async throws
-    /// New config, service restarted, wall stays up (`sb reload`).
+    /// New config, wall stays up (`sb reload`). The service restarts, unless only the chosen
+    /// VPN server differs: that one is switched live.
     func apply(config: Data) async throws
     /// Puts the anchor line back into /etc/pf.conf and reloads the wall.
     func repairLeakProtection() async throws

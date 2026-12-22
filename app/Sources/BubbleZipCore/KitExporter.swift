@@ -61,6 +61,21 @@ public struct KitExporter {
         }
     }
 
+    /// True when two sing-box configs differ in the chosen VPN server and nothing else.
+    /// The running sing-box is switched live then, so it needs no restart.
+    public static func differsOnlyInServer(_ a: JSONValue, _ b: JSONValue) -> Bool {
+        func neutral(_ config: JSONValue) -> JSONValue {
+            guard case .object(var c) = config, let outbounds = c["outbounds"]?.arrayValue else { return config }
+            c["outbounds"] = .array(outbounds.map { outbound in
+                guard outbound["tag"]?.stringValue == vpnTag, case .object(var o) = outbound else { return outbound }
+                o["default"] = nil
+                return .object(o)
+            })
+            return .object(c)
+        }
+        return a != b && neutral(a) == neutral(b)
+    }
+
     /// Download URL of a rule-set tag (`geosite-openai`, `geoip-ru`).
     public static func ruleSetURL(_ tag: String) -> String {
         if tag.hasPrefix("geoip-") {
