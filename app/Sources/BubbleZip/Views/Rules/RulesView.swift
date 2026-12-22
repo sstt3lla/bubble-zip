@@ -35,8 +35,11 @@ struct RulesView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: Theme.Gap.section) {
-            FormSection(title: "Default Route") {
-                FormRow(title: "Everything else goes through") {
+            AppRoutesView()
+
+            FormSection(title: "Everything Else") {
+                FormRow(title: "Everything else goes through",
+                        subtitle: "Apps and sites without a choice of their own") {
                     RowPicker(selection: $model.data.routing.defaultRoute, options: [
                         (.proxy, model.routeTitle(.proxy)), (.vpn, model.routeTitle(.vpn)), (.direct, "Direct"),
                     ])
@@ -56,12 +59,12 @@ struct RulesView: View {
                 }
             }
 
-            FormSection(title: "Rule Sets", footer: "Rule sets are checked from top to bottom — the first match wins. Drag to reorder.") {
-                ForEach(Array(model.data.routing.ruleSets.enumerated()), id: \.element.id) { i, set in
+            FormSection(title: "Rule Sets", footer: "For fine tuning. Your choices above come first, then rule sets from top to bottom: the first match wins. Drag to reorder.") {
+                ForEach(Array(model.data.routing.visibleRuleSets.enumerated()), id: \.element.id) { i, set in
                     if i > 0 { RowDivider() }
                     row(set)
                 }
-                if !model.data.routing.ruleSets.isEmpty { RowDivider() }
+                if !model.data.routing.visibleRuleSets.isEmpty { RowDivider() }
                 FormRow(title: "Update presets", subtitle: "Daily from GitHub") {
                     if model.busy.contains("presets") {
                         ProgressView().controlSize(.small)
@@ -176,7 +179,7 @@ struct RuleSetView: View {
         }
     }
 
-    private var sets: [RuleSet] { model.data.routing.ruleSets }
+    private var sets: [RuleSet] { model.data.routing.visibleRuleSets }
 
     private func position(_ set: RuleSet) -> String {
         guard let i = sets.firstIndex(where: { $0.id == set.id }) else { return "" }

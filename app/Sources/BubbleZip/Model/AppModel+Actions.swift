@@ -242,12 +242,14 @@ extension AppModel {
         data.routing.ruleSets = sets
     }
 
+    /// `index` counts the sets the user sees, without the per-app choices.
     func setPriority(_ id: UUID, index: Int) {
-        var sets = data.routing.ruleSets
+        let routing = data.routing
+        var sets = routing.visibleRuleSets
         guard let from = sets.firstIndex(where: { $0.id == id }) else { return }
         let item = sets.remove(at: from)
         sets.insert(item, at: min(max(index, 0), sets.count))
-        data.routing.ruleSets = sets
+        data.routing.ruleSets = routing.ruleSets.filter(\.isChoices) + sets
     }
 
     func duplicateRuleSet(_ id: UUID) {

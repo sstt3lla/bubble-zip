@@ -133,7 +133,7 @@ public struct KitExporter {
     /// The kit's rule list for the Mixed mode: rule sets from top to bottom.
     public static func kitRules(_ routing: RoutingSettings) -> [JSONValue] {
         var out: [JSONValue] = []
-        for set in routing.ruleSets where set.isEnabled {
+        for set in routing.orderedRuleSets where set.isEnabled {
             if let remote = set.remote {
                 guard !remote.tags.isEmpty else { continue }
                 out.append([

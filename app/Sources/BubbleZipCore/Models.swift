@@ -318,6 +318,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var kitTakenOver: Bool?
     /// 2.5.0 moved the old “go direct” rules to the proxy, once.
     public var directRulesMovedToProxy: Bool?
+    /// Apps added by hand from outside the usual folders.
+    public var addedApps: [String]?
     /// Notes the user closed (compatibility, proxy score), by id.
     public var dismissedNotes: [String]?
     /// A random id of this install, sent to subscription providers as `x-hwid`

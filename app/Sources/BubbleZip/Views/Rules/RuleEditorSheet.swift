@@ -69,7 +69,7 @@ struct RuleEditorSheet: View {
                         }
                         RowDivider()
                         FormRow(title: "Rule set") {
-                            RowPicker(selection: $targetSet, options: model.data.routing.ruleSets.filter(\.isOwn).map { ($0.id, $0.name) })
+                            RowPicker(selection: $targetSet, options: model.data.routing.visibleRuleSets.filter(\.isOwn).map { ($0.id, $0.name) })
                         }
                         RowDivider()
                         FormRow(title: "On") { Toggle("", isOn: $rule.isEnabled).labelsHidden().toggleStyle(.switch) }
@@ -130,9 +130,7 @@ struct RuleEditorSheet: View {
     }
 
     private func display(_ v: String) -> String {
-        if v.hasPrefix("^") { return "Safari (system network process)" }
-        if v.hasPrefix("/") { return (v as NSString).lastPathComponent }
-        return v
+        rule.kind == .app ? AppTarget.displayName(ofValue: v) : v
     }
 
     private func isValid(_ raw: String) -> Bool {
