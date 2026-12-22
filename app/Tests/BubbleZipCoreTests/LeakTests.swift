@@ -70,8 +70,55 @@ import Testing
         let (d, s) = try sample()
         let cfg = try build(d, s)
         try dump(cfg, "mixed")
-        for server in cfg["dns"]?["servers"]?.arrayValue ?? [] { #expect(server["type"] == "https") }
+        let plain = (cfg["dns"]?["servers"]?.arrayValue ?? []).filter { $0["type"] != "https" }.compactMap { $0["tag"]?.stringValue }
+        #expect(plain.allSatisfy { $0 == "dns-server" })
         #expect(cfg["dns"]?["final"] == "dns-proxy")
+        #expect(cfg["route"]?["default_domain_resolver"] == "dns-direct")
+        // The plain lookup serves the names of our own servers and nothing else.
+        let hosts = Set((cfg["outbounds"]?.arrayValue ?? []).compactMap { $0["server"]?.stringValue })
+        for rule in dns(cfg) where rule["server"] == "dns-server" {
+            #expect(rule.objectValue?.keys.sorted() == ["domain", "server"])
+            let asked = Set(rule["domain"]?.stringArray ?? [])
+            #expect(asked.isSubset(of: hosts))
+        }
+    }
+
+    func named(_ routes: [String: JSONValue], proxy: JSONValue = ["type": "socks", "server": "px.example.com", "server_port": 1080]) throws -> JSONValue {
+        var r = routes
+        r["dns_by_rules"] = true
+        return try KitConfigBuilder(rulesDir: "/tmp/r", fileExists: { _ in true })
+            .build(routes: .object(r), proxies: [("isp-main", proxy)], mode: .tun)
+    }
+
+    @Test func proxyNameIsLookedUpTheOldWay() throws {
+        let cfg = try named([:])
+        try dump(cfg, "named-proxy")
+        #expect(dns(cfg).first == ["domain": ["px.example.com"], "server": "dns-server"])
+        let servers = cfg["dns"]?["servers"]?.arrayValue ?? []
+        #expect(servers.first { $0["tag"] == "dns-server" }?["type"] == "udp")
+        #expect(cfg["outbounds"]?.arrayValue?.first?["domain_resolver"] == "dns-server")
+        let digits = try named([:], proxy: ["type": "socks", "server": "203.0.113.5", "server_port": 1080])
+        #expect(digits["dns"]?["servers"]?.arrayValue?.contains { $0["tag"] == "dns-server" } == false)
+        #expect(digits["outbounds"]?.arrayValue?.first?["domain_resolver"] == nil)
+    }
+
+    @Test func directSitesDoNotHangOnOneLookupServer() throws {
+        let cfg = try named(["rules": [["outbound": "direct", "domain_suffix": ["ya.ru"]]]])
+        #expect(Array(dns(cfg).dropFirst()) == [
+            ["domain_suffix": ["ya.ru"], "action": "evaluate", "server": "dns-direct", "tag": "direct-answer-1", "timeout": "500ms"],
+            ["match_response": "direct-answer-1", "response_rcode": "NOERROR", "action": "respond"],
+            ["match_response": "direct-answer-1", "response_rcode": "NXDOMAIN", "action": "respond"],
+            ["domain_suffix": ["ya.ru"], "server": "dns-proxy"],
+        ])
+        // sing-box does not start when two rules share a tag.
+        let several = try named(["rules": [["outbound": "direct", "domain_suffix": ["ya.ru"]],
+                                           ["outbound": "direct", "domain_suffix": ["vk.com"]]]])
+        let tags = dns(several).compactMap { $0["tag"]?.stringValue }
+        #expect(tags.count == 2 && Set(tags).count == 2)
+        try dump(several, "direct-several")
+        let open = try named(["default_outbound": "direct"])
+        try dump(open, "direct-default")
+        #expect(dns(open).last == ["domain_regex": ["."], "server": "dns-proxy"])
     }
 
     @Test func namesFollowTheirRule() throws {

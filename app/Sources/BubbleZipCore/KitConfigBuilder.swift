@@ -165,6 +165,27 @@ public struct KitConfigBuilder {
         return .object(names)
     }
 
+    /// How long a direct lookup may take before the proxy is asked instead.
+    static let directLookupTimeout = "500ms"
+
+    /// Some networks block the encrypted direct server. A direct rule asks it first and
+    /// asks through the proxy when no usable answer came, so sites keep opening. The
+    /// connection itself still goes direct. "No such name" is an answer too.
+    /// `tag` must be unique in the config: sing-box refuses to start on a repeated one.
+    static func withProxyFallback(_ rule: JSONValue, tag: String) -> [JSONValue] {
+        guard case .object(let fields) = rule, fields["server"] == "dns-direct" else { return [rule] }
+        var ask = fields
+        ask["action"] = "evaluate"
+        ask["tag"] = .string(tag)
+        ask["timeout"] = .string(directLookupTimeout)
+        var fallback = fields
+        fallback["server"] = "dns-proxy"
+        let answers: [JSONValue] = ["NOERROR", "NXDOMAIN"].map {
+            ["match_response": .string(tag), "response_rcode": .string($0), "action": "respond"]
+        }
+        return [.object(ask)] + answers + [.object(fallback)]
+    }
+
     public func build(routes: JSONValue, proxies: [(String, JSONValue)], mode: Mode) throws -> JSONValue {
         let ob = try buildOutbounds(proxies)
         let activeTags = ob.activeTags
@@ -193,6 +214,11 @@ public struct KitConfigBuilder {
         if dnsByRules {
             dnsServers = [["tag": "dns-direct", "type": "https", "server": .string(directDNS),
                            "tls": ["enabled": true, "server_name": "common.dot.dns.yandex.net"]]]
+            // The proxy's own name cannot be looked up through the proxy, so it gets the
+            // plain lookup that works on every network. Nothing else uses this server.
+            if !ob.serverDomains.isEmpty {
+                dnsServers.append(["tag": "dns-server", "type": "udp", "server": .string(directDNS)])
+            }
         }
         if proxyDetour == "direct" {
             dnsServers.append(["tag": "dns-proxy", "type": "https", "server": .string(proxyDNS)])
@@ -201,6 +227,9 @@ public struct KitConfigBuilder {
         }
 
         var dnsRules: [JSONValue] = []
+        if dnsByRules, !ob.serverDomains.isEmpty {
+            dnsRules.append(["domain": .array(Set(ob.serverDomains).sorted().map(JSONValue.string)), "server": "dns-server"])
+        }
         var directDomains: [String] = []
         var directSuffixes: [String] = []
         for item in rules where enabled(item) && item["outbound"]?.stringValue == "direct" {
@@ -221,9 +250,6 @@ public struct KitConfigBuilder {
             dnsRules.append(["domain_suffix": .array(protected.map(JSONValue.string)), "server": "dns-proxy"])
         }
         if dnsByRules {
-            if !ob.serverDomains.isEmpty {
-                dnsRules.append(["domain": .array(Set(ob.serverDomains).sorted().map(JSONValue.string)), "server": "dns-direct"])
-            }
             for item in rules where enabled(item) {
                 if let rule = Self.dnsRule(for: item, activeTags: activeTags) {
                     dnsRules.append(rule)
@@ -241,6 +267,11 @@ public struct KitConfigBuilder {
             dnsRules.append(.object(dr))
         }
         let dnsFinal = defaultOb == "direct" ? "dns-direct" : "dns-proxy"
+        // The fallback needs a way that is neither direct nor closed.
+        if dnsByRules, proxyDetour != "direct", proxyDetour != "blocked" {
+            if dnsFinal == "dns-direct" { dnsRules.append(["domain_regex": ["."], "server": "dns-direct"]) }
+            dnsRules = dnsRules.enumerated().flatMap { Self.withProxyFallback($1, tag: "direct-answer-\($0)") }
+        }
 
         // Inbounds
         let tun = routes["tun"] ?? [:]
@@ -312,6 +343,14 @@ public struct KitConfigBuilder {
         // app: the reject rule covers TCP and UDP; `final` points at a closed local
         // port, so nothing that slips past the rule can leave directly.
         var outbounds = ob.outbounds
+        if dnsByRules {
+            outbounds = outbounds.map { item in
+                guard case .object(var fields) = item, let host = fields["server"]?.stringValue,
+                      ob.serverDomains.contains(host), fields["detour"] == nil else { return item }
+                fields["domain_resolver"] = "dns-server"
+                return .object(fields)
+            }
+        }
         if blocksByDefault {
             routeRules.append(["network": ["tcp", "udp"], "action": "reject"])
             outbounds.append(["type": "socks", "tag": "blocked", "server": "127.0.0.1", "server_port": 9])

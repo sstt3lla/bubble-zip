@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to build (for example 2.6.1)"
+        description: "Version to build (for example 2.6.2)"
         required: true
-        default: "2.6.1"
+        default: "2.6.2"
       publish_release:
         description: "Publish GitHub Release for this version"
         type: boolean
@@ -197,11 +197,11 @@ jobs:
             gh release upload "${TAG}" "${PKG}" "${SHA}" "${SIG}" --clobber
           else
           cat > notes.md <<'NOTES'
-          ## What's new in 2.6.1
+          ## What's new in 2.6.2
 
-          - Fixed: after an update from the app, macOS could say that a keychain cannot be found and offer to reset it, and the connection stopped working
-          - If the saved passwords cannot be read, Bubble Zip keeps the settings that are already running and says what to do. It no longer builds a connection with an empty address or password
-          - If macOS shows that window, do not press Reset To Defaults: quit Bubble Zip and open it again from Applications
+          - Fixed: sites could stop opening or open slowly when the network blocked the encrypted name lookup added in 2.5.0
+          - A proxy or VPN server saved by name is found with a regular lookup again, as in 2.4.0. The names of the sites you open stay encrypted
+          - Sites that go direct ask for their address through the proxy when the direct lookup does not answer in half a second
 
           ### Package
           - Universal installer for macOS 26 and later (Apple Silicon and Intel)
