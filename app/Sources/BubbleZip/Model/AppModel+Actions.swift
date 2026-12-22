@@ -38,9 +38,14 @@ extension AppModel {
 
     func testProxy(_ id: UUID) async {
         guard let p = data.proxies.first(where: { $0.id == id }) else { return }
+        guard p.id == data.activeProxyID, mayUseNetwork else {
+            latency[id.uuidString] = nil
+            alert = AppAlert(title: L("“\(p.name)” was not checked"),
+                             message: L("A check goes out only through a working connection, so your real address is not shown. Make this proxy active and turn protection on, then check again."))
+            return
+        }
         latency[id.uuidString] = .testing
-        let tag = (p.id == data.activeProxyID && snapshot.serviceRunning) ? KitExporter.proxyTag : p.id.uuidString
-        let ms = await engine.latency(tag: tag, host: p.host, port: p.port)
+        let ms = await engine.latency(tag: KitExporter.proxyTag, host: nil, port: nil)
         latency[id.uuidString] = ms.map { .value($0) } ?? .timeout
     }
 
@@ -112,6 +117,10 @@ extension AppModel {
     }
 
     func refreshSubscription(_ id: UUID, quiet: Bool = false) async {
+        guard snapshot.serviceRunning, data.mode != .off else {
+            if !quiet { explainOffline() }
+            return
+        }
         guard let sub = data.subscriptions.first(where: { $0.id == id }),
               let link = (try? secrets.get(sub.urlSecretKey)) ?? nil else { return }
         busy.insert("sub-\(id)")
@@ -350,17 +359,6 @@ extension AppModel {
         }
     }
 
-    func openRouterSettings() async {
-        let gateway = await engine.gatewayAddress() ?? "192.168.1.1"
-        if data.mode != .off, data.pause == nil {
-            data.pause = .until(Date().addingTimeInterval(5 * 60))
-            await run("mode") { try await self.engine.stop() }
-        }
-        open(URL(string: "http://\(gateway)")!)
-    }
-
-    func runDNSLeakTest() { open(URL(string: "https://www.dnsleaktest.com/")!) }
-
     /// The sandbox never opens anything outside the app; it records the request instead.
     func open(_ url: URL) {
         if let sandbox = engine as? SandboxEngine {
@@ -411,9 +409,9 @@ extension AppModel {
     }
 
     func uninstall() {
-        alert = AppAlert(title: "Uninstall Bubble Zip?",
-                         message: "The service and Leak Protection are removed and the internet becomes direct. Your connections and rules stay in the Keychain and in Application Support.",
-                         confirmTitle: "Uninstall", destructive: true) { [weak self] in
+        alert = AppAlert(title: L("Remove Bubble Zip?"),
+                         message: L("The wall and the service are removed and the internet becomes direct. All apps and sites will see your real IP address. Your connections and rules stay on this Mac."),
+                         confirmTitle: L("Remove"), destructive: true) { [weak self] in
             Task {
                 guard let self else { return }
                 await self.run("uninstall") { try await self.engine.uninstall() }
@@ -425,9 +423,9 @@ extension AppModel {
                 self.data.pause = nil
                 await self.refresh()
                 guard self.lastError == nil, !self.isSandbox else { return }
-                self.alert = AppAlert(title: "Bubble Zip is uninstalled",
-                                      message: "The service, Leak Protection and the helper are removed; your DNS and proxy settings are back as they were; the internet is direct. Move the app to the Trash too? Your connections stay in the Keychain.",
-                                      confirmTitle: "Move to Trash", destructive: true) {
+                self.alert = AppAlert(title: L("Bubble Zip is removed"),
+                                      message: L("Your DNS and proxy settings are back as they were and the internet is direct. Move the app to the Trash too? Your connections stay in the Keychain."),
+                                      confirmTitle: L("Move to Trash"), destructive: true) {
                     NSWorkspace.shared.recycle([Bundle.main.bundleURL]) { _, _ in NSApp.terminate(nil) }
                 }
             }
@@ -436,9 +434,24 @@ extension AppModel {
 
     // MARK: Updates
 
+    /// Requests of the app itself wait for a working connection.
+    func runDNSLeakTest() {
+        guard mayUseNetwork else { explainOffline(); return }
+        open(URL(string: "https://www.dnsleaktest.com/")!)
+    }
+
+    func explainOffline() {
+        alert = AppAlert(title: L("Turn protection on first"),
+                         message: L("Bubble Zip goes online only through your proxy or VPN, so your real address is not shown. Choose a mode on Home or end the pause, then try again."))
+    }
+
     func checkForUpdates(userInitiated: Bool) async {
         guard linksActive else {
-            if userInitiated { showLinksPlaceholder("Checking for updates") }
+            if userInitiated { showLinksPlaceholder(L("Checking for updates")) }
+            return
+        }
+        guard mayUseNetwork else {
+            if userInitiated { explainOffline() }
             return
         }
         busy.insert("update")

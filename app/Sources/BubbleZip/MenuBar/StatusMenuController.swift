@@ -81,7 +81,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             }
             menu.addItem(.separator())
             menu.addItem(modeItem())
-            menu.addItem(pauseItem())
+            if model.canPause { menu.addItem(pauseItem()) }
         case .off:
             menu.addItem(.separator())
             menu.addItem(action("Turn On Protection") { Task { await self.model.turnOn() } })
@@ -91,7 +91,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         case .connected, .connecting:
             menu.addItem(.separator())
             menu.addItem(modeItem())
-            menu.addItem(pauseItem())
+            if model.canPause { menu.addItem(pauseItem()) }
         }
 
         menu.addItem(.separator())
@@ -135,11 +135,16 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private func modeItem() -> NSMenuItem {
         let m = NSMenuItem(title: "Mode: \(model.data.mode.title)", action: nil, keyEquivalent: "")
         let sub = NSMenu()
-        for mode in RoutingMode.allCases {
+        for mode in RoutingMode.allCases where mode != .off {
             let i = action(mode.title) { self.model.requestMode(mode) }
             i.state = model.data.mode == mode && model.data.pause == nil ? .on : .off
             sub.addItem(i)
         }
+        sub.addItem(.separator())
+        sub.addItem(action("Turn Protection Off…") {
+            self.model.openMainWindow?()
+            self.model.confirmTurnOff()
+        })
         m.submenu = sub
         return m
     }

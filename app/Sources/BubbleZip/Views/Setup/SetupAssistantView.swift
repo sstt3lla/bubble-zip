@@ -245,10 +245,12 @@ struct SetupAssistantView: View {
             }
             if let installError {
                 IssueBannerView(issue: Issue(id: "install", severity: .danger, title: "Installation didn’t finish",
-                                             message: installError, actionTitle: nil)) {}
+                                             message: installError + "\n" + L("If there is no internet now, that is the wall hiding your address. Try again, go back and choose another proxy, or turn protection off."),
+                                             actionTitle: nil, offersTurnOff: true),
+                                onTurnOff: { model.confirmTurnOff(evenIfOff: true) }) {}
             } else {
                 IssueBannerView(issue: Issue(id: "drop", severity: .info, title: "Your internet drops for a few seconds",
-                                             message: "During the final check. If anything fails, everything is rolled back.",
+                                             message: "The wall goes up first, then the proxy is checked. If the proxy does not answer, the internet stays closed and your address stays hidden.",
                                              actionTitle: nil)) {}
             }
         }

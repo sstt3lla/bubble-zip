@@ -121,7 +121,7 @@ public enum CompatibilityParsers {
     /// `scutil --nc list` → names of connected VPN configurations. Tailscale is compatible and reported apart.
     public static func connectedVPNs(_ out: String) -> [String] {
         out.split(whereSeparator: \.isNewline).compactMap { line in
-            guard line.contains("(Connected)"), !line.contains("io.tailscale."), let a = line.firstIndex(of: "\""),
+            guard line.contains("(Connected)"), !line.localizedCaseInsensitiveContains("tailscale"), let a = line.firstIndex(of: "\""),
                   let b = line[line.index(after: a)...].firstIndex(of: "\"") else { return nil }
             return String(line[line.index(after: a)..<b])
         }
@@ -267,8 +267,8 @@ public enum CompatibilityReport {
                                             fixTitle: "Use 1.1.1.1", revertedOnUninstall: true))
         }
         if tailscale {
-            out.append(CompatibilityFinding(kind: .tailscale, severity: .info, title: "Tailscale works alongside",
-                                            message: "Its addresses (100.64.0.0/10) go direct.", fixTitle: nil, revertedOnUninstall: false))
+            out.append(CompatibilityFinding(kind: .tailscale, severity: .info, title: "Tailscale is running, this is fine",
+                                            message: "It does not get in the way. Only your own Tailscale devices are reached directly. Nothing to do.", fixTitle: nil, revertedOnUninstall: false))
         }
         return out
     }

@@ -316,6 +316,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var agentPermissionStored: AgentPermission?
     /// The kit was taken over (its connections imported, updater and `sb` moved aside).
     public var kitTakenOver: Bool?
+    /// 2.5.0 moved the old “go direct” rules to the proxy, once.
+    public var directRulesMovedToProxy: Bool?
+    /// Notes the user closed (compatibility, proxy score), by id.
+    public var dismissedNotes: [String]?
     /// A random id of this install, sent to subscription providers as `x-hwid`
     /// (subscriptions that limit devices, as Happ and v2RayTun users know them,
     /// refuse a client without one). Not derived from the hardware.
@@ -331,6 +335,23 @@ public struct AppSettings: Codable, Hashable, Sendable {
     }
 
     public init() {}
+}
+
+extension AppData {
+    /// Everything goes through the proxy unless the user chooses otherwise. Rules an
+    /// older version sent around it change once; later choices stay as they are.
+    public mutating func moveDirectRulesToProxy() {
+        guard settings.directRulesMovedToProxy != true else { return }
+        settings.directRulesMovedToProxy = true
+        let target: RouteTarget = proxies.isEmpty && !subscriptions.isEmpty ? .vpn : .proxy
+        for i in routing.ruleSets.indices {
+            for j in routing.ruleSets[i].rules.indices where routing.ruleSets[i].rules[j].route == .direct {
+                routing.ruleSets[i].rules[j].route = target
+            }
+            if routing.ruleSets[i].remote?.route == .direct { routing.ruleSets[i].remote?.route = target }
+        }
+        if routing.defaultRoute == .direct { routing.defaultRoute = target }
+    }
 }
 
 // MARK: - Whole persisted document

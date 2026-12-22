@@ -36,14 +36,10 @@ struct SettingsView: View {
             }
 
             FormSection(title: "Network") {
-                FormRow(title: "Router settings", subtitle: "Opening them pauses protection for 5 minutes",
-                        icon: "outline/router", tint: Theme.gray) {
-                    Button("Open…") { Task { await model.openRouterSettings() } }.capsuleButton()
-                }
-                RowDivider(iconInset: true)
                 FormRow(title: "Check for DNS leaks", subtitle: "Opens a test page in your browser",
                         icon: "outline/world-www", tint: Theme.green) {
                     Button("Run Test") { model.runDNSLeakTest() }.capsuleButton()
+                        .disabled(!model.mayUseNetwork)
                 }
             }
 
@@ -88,11 +84,11 @@ struct SettingsView: View {
                     else { Button("Set Up…") { model.openSetupWindow?() }.capsuleButton() }
                 }
                 RowDivider()
-                FormRow(title: "Uninstall Bubble Zip", subtitle: "Removes the service and Leak Protection",
+                FormRow(title: "Remove Bubble Zip", subtitle: "Takes the wall down and removes the service. The internet becomes direct",
                         icon: "filled/trash", tint: Theme.red) {
                     if model.busy.contains("uninstall") { ProgressView().controlSize(.small) }
                     else {
-                        Button("Uninstall…") { model.uninstall() }.capsuleButton(destructive: true)
+                        Button("Remove…") { model.uninstall() }.capsuleButton(destructive: true)
                             .disabled(!model.snapshot.serviceInstalled)
                     }
                 }

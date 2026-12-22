@@ -36,7 +36,7 @@ enum Updater {
     /// Downloads one release file; a private repository goes through the user's own `gh`.
     private static func fetch(_ url: URL, of release: ReleaseInfo, to dir: URL) async throws -> URL {
         if release.throughGitHubCLI { return try await GitHubCLI.download(url, to: dir) }
-        let (tmp, resp) = try await URLSession.shared.download(from: url)
+        let (tmp, resp) = try await TunnelSession.download(from: url)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.noAsset }
         let dst = dir.appendingPathComponent(url.lastPathComponent)
         try FileManager.default.moveItem(at: tmp, to: dst)
@@ -83,7 +83,7 @@ enum Updater {
             try await installPackage(release, url: url, engine: engine, current: version, quiet: quiet, progress: progress)
             return
         }
-        let (tmpZip, _) = try await URLSession.shared.download(from: url)
+        let (tmpZip, _) = try await TunnelSession.download(from: url)
         progress("Checking…")
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("bz-update-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)

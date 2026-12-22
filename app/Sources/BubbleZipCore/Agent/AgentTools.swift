@@ -95,11 +95,11 @@ public enum AgentTools {
                       "position": int("Position, default last"),
                   ], required: ["rule_id"])),
 
-        AgentTool(name: "request_change", description: "Ask the user to turn protection on or off, pause or resume it, switch the mode, the active proxy or VPN, or the VPN server. You cannot do these yourself: the user sees the request on Bubble Zip's Home and approves or declines it. The outcome is in get_status → change_request.",
+        AgentTool(name: "request_change", description: "Ask the user to turn protection on, pause or resume it, switch the mode, the active proxy or VPN, or the VPN server. You cannot do these yourself: the user sees the request on Bubble Zip's Home and approves or declines it. The outcome is in get_status → change_request.",
                   level: .rules, schema: schema([
                       "action": str("What to ask for", AgentChangeRequest.Action.allCases.map(\.rawValue)),
                       "reason": str("One sentence for the user: why this is needed"),
-                      "mode": str("For set_mode", ["off", "mixed", "proxy", "vpn"]),
+                      "mode": str("For set_mode", ["mixed", "proxy", "vpn"]),
                       "duration": str("For pause", ["15m", "1h", "restart", "manual"]),
                       "proxy_id": str("For use_proxy"),
                       "subscription_id": str("For use_vpn and select_server"),
@@ -155,7 +155,7 @@ public enum AgentGuide {
     ## Safety rules
     - Secrets never reach you: proxy addresses, user names and passwords, subscription links, server addresses and keys are replaced by `‹secret:…›` or `‹hidden›`. Do **not** try to get them another way: no Keychain queries, no reading Bubble Zip's or sing-box's files, no screenshots of hidden fields, no asking the user to paste them into the chat.
     - You cannot add or edit connections; ask the user to do it in the Bubble Zip window.
-    - You cannot turn protection on or off, pause or resume it, or switch the mode, the active proxy or VPN, or the server. This is a safety limit, not a missing permission. When a task needs it, call `request_change` with a one-sentence reason; the user approves or declines on Bubble Zip's Home. Never ask for `off` or a pause unless the user asked for it: it exposes their real address. Do not try to reach the same result another way (menus, scripts, clicking in the window).
+    - You cannot turn protection on or off, pause or resume it, or switch the mode, the active proxy or VPN, or the server. This is a safety limit, not a missing permission. When a task needs it, call `request_change` with a one-sentence reason; the user approves or declines on Bubble Zip's Home. Turning protection off cannot be requested at all, because it shows the real address to every app: only the user does it, in the Bubble Zip window. Never ask for a pause unless the user asked for it: it cuts off everything that goes through the proxy. Do not try to reach the same result another way (menus, scripts, clicking in the window).
     - Your permission is set by the user: only look / edit rules. If a tool is refused, explain what you wanted to do and let the user decide.
     - Traffic sent to the local proxy 127.0.0.1:1088 has no process name; only domain and IP rules apply to it.
     """

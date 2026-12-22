@@ -164,37 +164,11 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
 
     // MARK: Live data
 
+    /// Measured by sing-box only. The app never connects to a proxy by itself:
+    /// such a request would leave from the real address.
     public func latency(tag: String, host: String?, port: Int?) async -> Int? {
-        if Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).status == 0, let d = await clash.delay(tag) { return d }
-        guard let host, let port else { return nil }
-        return await Self.tcpConnectTime(host: host, port: port)
-    }
-
-    public static func tcpConnectTime(host: String, port: Int, timeout: TimeInterval = 5) async -> Int? {
-        guard let p = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return nil }
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: p, using: .tcp)
-        let start = Date()
-        let once = OnceBox()
-        return await withCheckedContinuation { cont in
-            conn.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    once.run { cont.resume(returning: Int(Date().timeIntervalSince(start) * 1000)) }
-                    conn.cancel()
-                case .failed, .cancelled:
-                    once.run { cont.resume(returning: nil) }
-                case .waiting:
-                    once.run { cont.resume(returning: nil) }
-                    conn.cancel()
-                default: break
-                }
-            }
-            conn.start(queue: .global())
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                once.run { cont.resume(returning: nil) }
-                conn.cancel()
-            }
-        }
+        guard Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).status == 0 else { return nil }
+        return await clash.delay(tag)
     }
 
     public func traffic() async -> TrafficSnapshot? {
@@ -232,10 +206,6 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
             step(.proxyResponds, .failed(error.localizedDescription)); return false
         }
 
-        // Direct address before the test (the wall is not up yet).
-        let direct = URLSession(configuration: .ephemeral)
-        let before = try? await String(decoding: direct.data(from: URL(string: "https://api.ipify.org")!).0, as: UTF8.self)
-
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: bin)
         proc.arguments = ["run", "-c", cfgURL.path, "-D", workDirectory.path]
@@ -268,11 +238,8 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         }
         step(.proxyResponds, .passed(detail: "\(Int(Date().timeIntervalSince(t0) * 1000)) ms"))
         step(.addressChanges, .running)
-        if let before, before == after {
-            step(.addressChanges, .failed("The address did not change (\(after)). Is this the right proxy?"))
-            return false
-        }
-        step(.addressChanges, .passed(detail: "\(before ?? "?") → \(after)"))
+        // Only the exit address: the real one is never asked for or shown.
+        step(.addressChanges, .passed(detail: L("Sites see \(after)")))
 
         step(.encryptedDNS, .running)
         // A host name through SOCKS is resolved by sing-box over DNS-over-HTTPS.
@@ -289,7 +256,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     public func fetch(_ url: URL) async throws -> Data {
         var req = URLRequest(url: url, timeoutInterval: 30)
         req.setValue("BubbleZip/1.0 (sing-box)", forHTTPHeaderField: "User-Agent")
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await TunnelSession.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw LinkError.http(http.statusCode) }
         return data
     }
@@ -305,9 +272,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         let v = ProcessInfo.processInfo.operatingSystemVersion
         req.setValue("\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)", forHTTPHeaderField: "x-ver-os")
         req.setValue("Mac", forHTTPHeaderField: "x-device-model")
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.httpCookieStorage = nil
-        let (data, resp) = try await URLSession(configuration: cfg).data(for: req)
+        let (data, resp) = try await TunnelSession.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw LinkError.http(http.statusCode) }
         return data
     }

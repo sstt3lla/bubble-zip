@@ -15,7 +15,8 @@ struct HomeView: View {
             if !model.issues.isEmpty {
                 VStack(spacing: Theme.Gap.stackMd) {
                     ForEach(model.issues) { issue in
-                        IssueBannerView(issue: issue) { model.perform(issue.action) }
+                        IssueBannerView(issue: issue, onTurnOff: { model.perform(.turnOff) },
+                                        onDismiss: { model.dismissNote(issue.id) }) { model.perform(issue.action) }
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
@@ -203,7 +204,9 @@ struct ConnectionCards: View {
     }
 
     private var inUse: (proxy: Bool, vpn: Bool) {
-        guard model.snapshot.serviceRunning, model.data.pause == nil else { return (false, false) }
+        guard model.snapshot.serviceRunning else { return (false, false) }
+        // On a pause only what goes through the proxy is closed.
+        if model.data.pause != nil && model.data.mode == .proxy { return (false, false) }
         switch model.data.mode {
         case .off: return (false, false)
         case .proxy: return (true, false)

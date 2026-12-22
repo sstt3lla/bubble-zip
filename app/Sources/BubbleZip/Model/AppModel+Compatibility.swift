@@ -85,6 +85,8 @@ extension AppModel {
                 return Issue(id: "compat-\(f.id)", severity: f.severity == .blocker ? .danger : .warning,
                              title: f.title, message: f.message, actionTitle: f.fixTitle == nil ? nil : "Review…",
                              action: .reviewCompatibility)
+            case .tailscale:
+                return Issue(id: "note-tailscale", severity: .info, title: f.title, message: f.message, canDismiss: true)
             default:
                 return nil
             }

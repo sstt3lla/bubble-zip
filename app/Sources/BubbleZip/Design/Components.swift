@@ -263,10 +263,12 @@ struct RowPicker<T: Hashable>: View {
 
 struct IssueBannerView: View {
     let issue: Issue
+    var onTurnOff: (() -> Void)?
+    var onDismiss: (() -> Void)?
     var onAction: () -> Void
 
     var body: some View {
-        let color = issue.severity.color
+        let color = issue.canDismiss && issue.severity == .info ? Theme.gray : issue.severity.color
         HStack(alignment: .center, spacing: Theme.Gap.inlineLg) {
             Icon(issue.severity.icon, size: 16).foregroundStyle(color)
             VStack(alignment: .leading, spacing: Theme.Gap.stackXxs) {
@@ -277,8 +279,18 @@ struct IssueBannerView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if issue.offersTurnOff, let onTurnOff {
+                Button(L("Turn Off…"), action: onTurnOff).capsuleButton().controlSize(.regular)
+            }
             if let title = issue.actionTitle {
                 Button(title, action: onAction).capsuleButton().controlSize(.regular)
+            }
+            if issue.canDismiss, let onDismiss {
+                Button(action: onDismiss) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.labelSecondary)
+                    .help(L("Close this note"))
+                    .accessibilityLabel(L("Close this note"))
             }
         }
         .padding(Theme.Pad.banner)
