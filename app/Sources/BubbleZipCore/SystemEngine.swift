@@ -523,7 +523,8 @@ extension SystemEngine {
             (job != nil || !pids.isEmpty) ? (job?.label, job?.system ?? false, pids) : nil
 
         let vpns = CompatibilityParsers.connectedVPNs(Shell.run("/usr/sbin/scutil", ["--nc", "list"]).output)
-        let apps = CompatibilityParsers.vpnApps(procs)
+        let apps = CompatibilityParsers.vpnApps(
+            procs, ownPaths: [KitPaths.libexec + "/xray"] + (bundleResources.map { [$0.appendingPathComponent("xray").path] } ?? []))
         let tailscale = procs.contains { ["tailscaled", "Tailscale", "io.tailscale.ipn.macsys.network-extension"].contains(($0.path as NSString).lastPathComponent) }
         let tunnels = Interfaces.current().filter { name, addrs in
             (name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp")) && name != KitPaths.tunInterface

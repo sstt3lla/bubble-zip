@@ -22,11 +22,20 @@ import Testing
         #expect(foreign == [413])
     }
 
+    @Test func ownXrayIsNotAnotherVPN() {
+        let own = "/usr/local/libexec/singbox/xray"
+        #expect(CompatibilityParsers.vpnApps([(9252, own)], ownPaths: [own]).isEmpty)
+        // Someone else's Xray is still reported, with its own pid, next to ours.
+        let both = CompatibilityParsers.vpnApps([(9252, own), (77, "/opt/homebrew/bin/xray")], ownPaths: [own])
+        #expect(both.map(\.pid) == [77])
+    }
+
     @Test func scutilNC() {
         let out = """
         Available network connection services in the current set (*=enabled):
         * (Disconnected)   2C8C9A0E-0000 PPP --> L2TP       "Home VPN"                       [PPP:L2TP]
         * (Connected)      7F1D2B3C-0000 IPSec               "Work VPN"                       [IPSec]
+        * (Connected)      3FC9553B-0000 VPN (io.tailscale.ipn.macsys) "Tailscale"          [VPN:io.tailscale.ipn.macsys]
         """
         #expect(CompatibilityParsers.connectedVPNs(out) == ["Work VPN"])
     }
