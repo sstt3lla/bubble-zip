@@ -235,7 +235,7 @@ struct ConnectionCards: View {
 
     @ViewBuilder private var vpnCard: some View {
         if let v = model.data.activeVPN {
-            let mode: String = { if case .server = v.selection { return L("Manual") }; return L("Automatic") }()
+            let mode: String = { if case .server = v.selection { return L("Manual") }; return L("Auto") }()
             let state: LatencyState = !inUse.vpn ? .notInUse : (model.latency["vpn"] ?? .testing)
             ConnectionCard(icon: "filled/shield-lock", tint: Theme.purple, title: v.name, latency: state,
                            score: model.vpnScoreTarget.map { ScoreInfo(report: model.ipScores[$0.key], checking: model.scoring.contains($0.key)) },

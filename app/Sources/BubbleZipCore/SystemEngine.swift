@@ -351,9 +351,19 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     }
 
     public func probe(_ url: URL, via route: RouteTarget) async throws -> Data {
-        let cfg = URLSessionConfiguration.ephemeral
         let offline = lock.withLock { offlineProbe != nil }
         let port = offline ? KitExporter.testPort : (route == .vpn ? KitExporter.probeVPNPort : KitExporter.probeProxyPort)
+        return try await get(url, port: port)
+    }
+
+    public func beginServerProbe(_ server: String) async throws {
+        try await clash.select(server, group: KitExporter.vpnCheckTag)
+    }
+
+    public func probeServer(_ url: URL) async throws -> Data { try await get(url, port: KitExporter.checkPort) }
+
+    private func get(_ url: URL, port: Int) async throws -> Data {
+        let cfg = URLSessionConfiguration.ephemeral
         cfg.connectionProxyDictionary = ["SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": port]
         cfg.timeoutIntervalForRequest = 15
         cfg.httpCookieStorage = nil
@@ -441,7 +451,7 @@ enum Interfaces {
 // MARK: - Compatibility
 
 extension SystemEngine {
-    static let ports = [KitExporter.mixedPort, KitExporter.testPort, KitExporter.clashPort, KitExporter.probeProxyPort, KitExporter.probeVPNPort]
+    static let ports = [KitExporter.mixedPort, KitExporter.testPort, KitExporter.clashPort, KitExporter.probeProxyPort, KitExporter.probeVPNPort, KitExporter.checkPort]
 
     /// True when a program is really listening on 127.0.0.1:port.
     ///

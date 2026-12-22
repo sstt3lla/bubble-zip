@@ -78,7 +78,7 @@ extension AppModel: AgentHost {
         case .useVPN: if let id = r.subscriptionID { useVPN(id) }
         case .selectServer:
             if let id = r.subscriptionID, let s = r.serverID {
-                selectServer(s == "automatic" ? .automatic : .server(s), in: id)
+                selectServer(["automatic", "cleanest"].contains(s) ? .automatic : .server(s), cleanest: s == "cleanest", in: id)
             }
         }
         if let e = lastError { r.state = .failed; r.error = e; agentRequest = r }

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version in the draft release (for example 2.6.3)"
+        description: "Version in the draft release (for example 2.7.0)"
         required: true
       sha256:
         description: "SHA-256 of the package, as printed by release.sh"

@@ -168,6 +168,9 @@ public protocol ProtectionEngine: AnyObject, Sendable {
     func fetchSubscription(_ url: URL, deviceID: String) async throws -> Data
     /// GET through one connection only (the probe ports), for the IP score.
     func probe(_ url: URL, via route: RouteTarget) async throws -> Data
+    /// The same through one VPN server that need not be in use. One server at a time.
+    func beginServerProbe(_ server: String) async throws
+    func probeServer(_ url: URL) async throws -> Data
     /// While protection is off there is no connection to probe through. This
     /// starts a short-lived sing-box as the user (local port only, no system
     /// changes) from a test config, and `probe` then goes through it.

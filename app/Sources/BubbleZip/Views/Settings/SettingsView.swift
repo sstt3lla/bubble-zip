@@ -13,36 +13,44 @@ struct SettingsView: View {
         @Bindable var model = model
         VStack(spacing: Theme.Gap.section) {
             FormSection(title: L("General")) {
-                FormRow(title: L("Open at login")) {
+                FormRow(title: L("Open at login"), icon: "outline/login-2", tint: Theme.green) {
                     Toggle("", isOn: Binding(get: { model.data.settings.openAtLogin }, set: { model.setOpenAtLogin($0) }))
                         .labelsHidden().toggleStyle(.switch)
                 }
-                RowDivider()
-                FormRow(title: L("Show in menu bar")) {
+                RowDivider(iconInset: true)
+                FormRow(title: L("Show in menu bar"), icon: "filled/layout-navbar", tint: Theme.gray) {
                     Toggle("", isOn: $model.data.settings.showInMenuBar).labelsHidden().toggleStyle(.switch)
                 }
-                RowDivider()
-                FormRow(title: L("Language"), subtitle: L("Also at the top right of the window")) {
-                    RowPicker(selection: $model.language, options: AppLanguage.allCases.map { ($0, $0.title) })
-                }
-                RowDivider()
-                FormRow(title: L("Default pause length"), subtitle: L("Used by ⌘P in the window and the menu bar menu")) {
+                RowDivider(iconInset: true)
+                FormRow(title: L("Default pause length"), subtitle: L("Used by ⌘P in the window and the menu bar menu"),
+                        icon: "filled/player-pause", tint: Theme.orange) {
                     RowPicker(selection: $model.data.settings.defaultPause,
                               options: PauseDuration.allCases.map { ($0, $0.title) })
                 }
             }
 
+            FormSection(title: L("Preferences")) {
+                FormRow(title: L("Language"), icon: "outline/language", tint: Theme.blue) {
+                    RowPicker(selection: $model.languageChoice,
+                              options: [(nil, L("Automatic"))] + AppLanguage.allCases.map { ($0, $0.title) })
+                }
+                RowDivider(iconInset: true)
+                FormRow(title: L("Theme"), icon: "filled/contrast", tint: Theme.indigo) {
+                    RowPicker(selection: $model.theme, options: AppTheme.allCases.map { ($0, $0.title) })
+                }
+            }
+
             FormSection(title: L("Notifications")) {
-                toggleRow(L("Connection problems"), $model.data.settings.notifyConnectionProblems)
-                RowDivider()
-                toggleRow(L("New VPN servers"), $model.data.settings.notifyNewServers)
-                RowDivider()
-                toggleRow(L("Leak Protection issues"), $model.data.settings.notifyLeakProtection)
+                toggleRow(L("Connection problems"), "filled/alert-triangle", Theme.red, $model.data.settings.notifyConnectionProblems)
+                RowDivider(iconInset: true)
+                toggleRow(L("New VPN servers"), "filled/server", Theme.purple, $model.data.settings.notifyNewServers)
+                RowDivider(iconInset: true)
+                toggleRow(L("Leak Protection issues"), "filled/lock", Theme.green, $model.data.settings.notifyLeakProtection)
             }
 
             FormSection(title: L("Network")) {
                 FormRow(title: L("Check for DNS leaks"), subtitle: L("Opens a test page in your browser"),
-                        icon: "outline/world-www", tint: Theme.green) {
+                        icon: "outline/world-www", tint: Theme.teal) {
                     Button(L("Run Test")) { model.runDNSLeakTest() }.capsuleButton()
                         .disabled(!model.mayUseNetwork)
                 }
@@ -62,24 +70,28 @@ struct SettingsView: View {
                     }
                 }
                 RowDivider(iconInset: true)
-                FormRow(title: L("Install updates automatically"), subtitle: L("Connections, rules and settings are kept")) {
+                FormRow(title: L("Install updates automatically"), subtitle: L("Connections, rules and settings are kept"),
+                        icon: "outline/refresh-dot", tint: Theme.indigo) {
                     Toggle("", isOn: $model.data.settings.autoInstallUpdates).labelsHidden().toggleStyle(.switch)
                 }
             }
 
             FormSection(title: L("Help")) {
-                FormRow(title: L("How to use Bubble Zip"), subtitle: L("What to press, how to get the internet back, a text for an AI")) {
+                FormRow(title: L("How to use Bubble Zip"), subtitle: L("What to press, how to get the internet back, a text for an AI"),
+                        icon: "filled/help-circle", tint: Theme.blue) {
                     Button(L("Open…")) { showHelp = true }.capsuleButton()
                 }
-                RowDivider()
-                FormRow(title: L("Setup Assistant"), subtitle: L("Proxy, VPN and installation again")) {
+                RowDivider(iconInset: true)
+                FormRow(title: L("Setup Assistant"), subtitle: L("Proxy, VPN and installation again"),
+                        icon: "filled/wand", tint: Theme.purple) {
                     Button(L("Open…")) { model.openSetupWindow?() }.capsuleButton()
                 }
-                RowDivider()
-                FormRow(title: L("Time zone and region tips"), subtitle: L("For apps and sites that check them")) {
+                RowDivider(iconInset: true)
+                FormRow(title: L("Time zone and region tips"), subtitle: L("For apps and sites that check them"),
+                        icon: "filled/map-pin", tint: Theme.orange) {
                     Button(L("Learn More")) { showTips = true }.capsuleButton()
                 }
-                RowDivider()
+                RowDivider(iconInset: true)
                 FormRow(title: L("Log"), subtitle: logSubtitle, icon: "filled/file-text", tint: Theme.gray) {
                     Button(L("Show…")) { showLog = true }.capsuleButton()
                 }
@@ -87,12 +99,13 @@ struct SettingsView: View {
 
             FormSection(title: L("Service")) {
                 FormRow(title: model.snapshot.serviceInstalled ? L("Reinstall service") : L("Install service"),
-                        subtitle: L("After a macOS or sing-box update")) {
+                        subtitle: L("After a macOS or sing-box update"),
+                        icon: "filled/tool", tint: Theme.gray) {
                     if model.busy.contains("install") { ProgressView().controlSize(.small) }
                     else if model.snapshot.serviceInstalled { Button(L("Reinstall…")) { model.reinstall() }.capsuleButton() }
                     else { Button(L("Set Up…")) { model.openSetupWindow?() }.capsuleButton() }
                 }
-                RowDivider()
+                RowDivider(iconInset: true)
                 FormRow(title: L("Remove Bubble Zip"), subtitle: L("Takes the wall down and removes the service. The internet becomes direct"),
                         icon: "filled/trash", tint: Theme.red) {
                     if model.busy.contains("uninstall") { ProgressView().controlSize(.small) }
@@ -137,8 +150,8 @@ struct SettingsView: View {
         return L("Up to date · checked \(day) at \(f.string(from: d))")
     }
 
-    private func toggleRow(_ title: String, _ on: Binding<Bool>) -> some View {
-        FormRow(title: title) { Toggle("", isOn: on).labelsHidden().toggleStyle(.switch) }
+    private func toggleRow(_ title: String, _ icon: String, _ tint: Color, _ on: Binding<Bool>) -> some View {
+        FormRow(title: title, icon: icon, tint: tint) { Toggle("", isOn: on).labelsHidden().toggleStyle(.switch) }
     }
 }
 

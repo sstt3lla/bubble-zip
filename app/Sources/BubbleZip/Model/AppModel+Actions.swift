@@ -181,11 +181,20 @@ extension AppModel {
 
     /// Server choice: switched live through the Clash API when the selector is
     /// already in the config, so connections are not dropped by a restart.
-    func selectServer(_ selection: ServerSelection, in subscriptionID: UUID) {
+    /// `cleanest`: the automatic choice goes by the IP score instead of the speed.
+    func selectServer(_ selection: ServerSelection, cleanest: Bool = false, in subscriptionID: UUID) {
         guard let i = data.subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
         let live = snapshot.serviceRunning && data.activeVPNID == subscriptionID
-        data.subscriptions[i].selection = selection
-        if live {
+        var sub = data.subscriptions[i]
+        sub.selection = selection
+        sub.prefersCleanestStored = cleanest ? true : nil
+        data.subscriptions[i] = sub
+        if live, sub.choosesCleanest {
+            Task {
+                await followCleanest()
+                await refreshIPScores()
+            }
+        } else if live {
             let target: String = { if case .server(let s) = selection { return s }; return KitExporter.vpnFastestTag }()
             Task { try? await engine.selectServer(target, group: KitExporter.vpnTag) }
         }
@@ -552,6 +561,8 @@ extension AppModel {
         case "service-stopped": world.running = false; world.wallLoaded = false
         case "not-installed":
             world.installed = false; world.running = false; world.wallLoaded = false
+        case "cleanest":
+            if let i = data.subscriptions.firstIndex(where: { $0.id == data.activeVPNID }) { data.subscriptions[i].prefersCleanestStored = true }
         case "ip-flagged": world.proxyIPFlagged = true
         case "conflicts":
             data = AppModel.newUserData()

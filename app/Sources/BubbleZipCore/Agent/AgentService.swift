@@ -304,12 +304,12 @@ public final class AgentService {
         case .selectServer:
             guard let id = uuid(a["subscription_id"]), let s = d.subscriptions.first(where: { $0.id == id }) else { throw AgentError.notFound("Unknown subscription_id") }
             let server = a["server_id"]?.stringValue ?? "automatic"
-            if server != "automatic" {
+            if !["automatic", "cleanest"].contains(server) {
                 guard s.supportedServers.contains(where: { $0.id == server }) else { throw AgentError.notFound("Unknown or unsupported server_id") }
             }
             r.subscriptionID = id
             r.serverID = server
-            r.title = "\(s.name): use \(server == "automatic" ? "the fastest server" : "the server “\(s.servers.first { $0.id == server }?.name ?? server)”")"
+            r.title = "\(s.name): use \(server == "automatic" ? "the fastest server" : server == "cleanest" ? "the cleanest server" : "the server “\(s.servers.first { $0.id == server }?.name ?? server)”")"
         }
         return r
     }
@@ -467,7 +467,7 @@ public final class AgentService {
         }
         let current = host.agentCurrentServer()
         let subs: [JSONValue] = d.subscriptions.map { s in
-            var selection: JSONValue = "automatic"
+            var selection: JSONValue = s.choosesCleanest ? "cleanest" : "automatic"
             if case .server(let id) = s.selection { selection = .string(id) }
             return [
                 "id": .string(s.id.uuidString), "name": .string(s.name), "kind": .string(s.kind.rawValue),

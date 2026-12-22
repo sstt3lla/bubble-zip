@@ -170,6 +170,9 @@ public struct VPNSubscription: Codable, Identifiable, Hashable, Sendable {
     /// Names of servers left out of the automatic choice. Names, because the ids
     /// change when the subscription updates. Optional so older saved data still loads.
     public var autoExcludedStored: [String]?
+    /// The automatic choice goes by the IP score, not the speed. A field of its own and
+    /// not a `ServerSelection` case: an older version could not read the saved data then.
+    public var prefersCleanestStored: Bool?
 
     public init(id: UUID = UUID(), name: String, kind: Kind = .subscription, servers: [VPNServer] = [],
                 selection: ServerSelection = .automatic, updateInterval: UpdateInterval = .hour1,
@@ -192,6 +195,8 @@ public struct VPNSubscription: Codable, Identifiable, Hashable, Sendable {
         let allowed = supportedServers.filter { !(autoExcludedStored ?? []).contains($0.name) }
         return allowed.isEmpty ? supportedServers : allowed
     }
+
+    public var choosesCleanest: Bool { selection == .automatic && prefersCleanestStored == true }
 
     public func isAutomatic(_ server: VPNServer) -> Bool { automaticServers.contains { $0.id == server.id } }
 

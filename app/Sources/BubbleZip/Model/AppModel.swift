@@ -40,7 +40,12 @@ final class AppModel {
     let secrets: SecretStore
 
     /// Interface language. The windows are rebuilt when it changes (BubbleZipApp).
-    var language: AppLanguage = Localizer.language { didSet { Localizer.language = language } }
+    private(set) var language: AppLanguage = Localizer.language
+    /// nil: the language of the Mac.
+    var languageChoice: AppLanguage? = Localizer.choice {
+        didSet { Localizer.choice = languageChoice; language = Localizer.language }
+    }
+    var theme: AppTheme = .saved { didSet { AppTheme.saved = theme; theme.apply() } }
     let options: LaunchOptions
     var isSandbox: Bool { engine.isSandbox }
 
@@ -51,6 +56,11 @@ final class AppModel {
     var snapshot = SystemSnapshot()
     var latency: [String: LatencyState] = [:]
     var currentVPNServer: String?
+    /// The server with the best IP score, when the active VPN chooses by it.
+    private(set) var cleanestServerID: String?
+    /// Servers that stopped answering are left out for a while, so that a shaky one
+    /// does not make the VPN jump back and forth.
+    private var serverAvoidUntil: [String: Date] = [:]
     var traffic = TrafficSnapshot()
     var busy: Set<String> = []
     var lastError: String? { didSet { secretsFailed = false } }
@@ -115,7 +125,7 @@ final class AppModel {
     private var rereadSubscriptions: Set<UUID> = []
     private var lastStatus: ProtectionStatus?
 
-    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.6.3"
+    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.7.0"
     var rulesDirectory: URL { store.rulesDirectory }
 
     init(options: LaunchOptions = .current) {
@@ -248,6 +258,7 @@ final class AppModel {
         if snapshot.serviceRunning {
             if let t = await engine.traffic() { traffic = t }
             currentVPNServer = await engine.currentServer(group: KitExporter.vpnFastestTag)
+            await followCleanest()
             serviceDownSince = nil
         } else if data.mode != .off, snapshot.serviceInstalled, !transitioning {
             serviceDownSince = serviceDownSince ?? Date()
@@ -255,6 +266,34 @@ final class AppModel {
         if case .until(let date)? = data.pause, date <= Date() { await resume() }
         evaluateNotifications()
     }
+
+    /// “Auto (cleanest)”: keeps the VPN on the server with the best score. Switched
+    /// live and never written to the config, so a new choice restarts nothing. After a
+    /// restart sing-box begins with the fastest server and this puts the choice back.
+    func followCleanest() async {
+        guard let vpn = data.activeVPN, vpn.choosesCleanest, snapshot.serviceRunning, !transitioning else {
+            cleanestServerID = nil
+            return
+        }
+        for s in vpn.automaticServers where isServerDown(s.id) { serverAvoidUntil[s.id] = Date().addingTimeInterval(600) }
+        let candidates = vpn.automaticServers.map { s in
+            var ms: Int?
+            if case .value(let v)? = latency[s.id] { ms = v }
+            return CleanestServer.Candidate(id: s.id, score: ipScore(subscription: vpn, server: s.id)?.score,
+                                            latency: ms, isDown: (serverAvoidUntil[s.id] ?? .distantPast) > Date())
+        }
+        let best = CleanestServer.pick(candidates, current: cleanestServerID)
+        let target = best ?? KitExporter.vpnFastestTag
+        if await engine.currentServer(group: KitExporter.vpnTag) != target {
+            // The user may have chosen something else in the meantime.
+            guard data.activeVPN?.id == vpn.id, data.activeVPN?.choosesCleanest == true else { return }
+            do { try await engine.selectServer(target, group: KitExporter.vpnTag) } catch { return }
+        }
+        cleanestServerID = best
+    }
+
+    /// Two unanswered checks in a row.
+    func isServerDown(_ id: String) -> Bool { (failures[id] ?? 0) >= 2 }
 
     // MARK: Status
 
@@ -339,9 +378,7 @@ final class AppModel {
 
     var currentServerName: String? {
         guard let vpn = data.activeVPN else { return nil }
-        let id: String?
-        if case .server(let s) = vpn.selection { id = s } else { id = currentVPNServer }
-        return vpn.servers.first { $0.id == id }?.name ?? vpn.automaticServers.first?.name
+        return vpn.servers.first { $0.id == chosenVPNServerID }?.name ?? vpn.automaticServers.first?.name
     }
 
     // MARK: Issues (Home)
@@ -689,17 +726,13 @@ final class AppModel {
             }
         }
         // VPN card: the server in use.
-        if let vpn = data.activeVPN {
-            let id: String? = { if case .server(let s) = vpn.selection { return s }; return currentVPNServer }()
-            latency["vpn"] = id.flatMap { latency[$0] } ?? (snapshot.serviceRunning ? .timeout : nil)
+        if data.activeVPN != nil {
+            latency["vpn"] = chosenVPNServerID.flatMap { latency[$0] } ?? (snapshot.serviceRunning ? .timeout : nil)
         }
         let threshold = isSandbox ? 1 : 2
         let key: String? = switch mainRoute {
         case .proxy: data.activeProxyID?.uuidString
-        case .vpn: data.activeVPN.flatMap { vpn in
-                if case .server(let s) = vpn.selection { return s }
-                return currentVPNServer ?? vpn.automaticServers.first?.id
-            }
+        case .vpn: activeVPNServerID
         default: nil
         }
         let down = key.map { (failures[$0] ?? 0) >= threshold } ?? false

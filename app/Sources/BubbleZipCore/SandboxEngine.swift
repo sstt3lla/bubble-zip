@@ -39,6 +39,8 @@ public struct SandboxWorld: Codable, Equatable, Sendable {
     public var proxyBeforeBubbleZip: String?
     /// IP score: the proxy's exit address looks flagged (scenario "ip-flagged").
     public var proxyIPFlagged: Bool?
+    /// Fraud score of a VPN server's address by server name.
+    public var serverRisk: [String: Int]?
 
     public init() {}
 
@@ -57,6 +59,7 @@ public struct SandboxWorld: Codable, Equatable, Sendable {
             "Poland 2": 140,
             "Latvia 1": 230,
         ]
+        w.serverRisk = ["Netherlands 2": 22, "Netherlands 1": 0, "Germany 1": 12]
         w.latestVersion = "9.0"
         w.latestNotes = [
             "Manual server choice inside a subscription",
@@ -76,6 +79,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
     private var trafficBase: [String: Int64] = [:]
     private var selected: [String: String] = [:]
     private var offlineProbeOn = false
+    private var checkedServer: String?
     /// Simulated delays, shortened in tests.
     public var delay: Duration
 
@@ -231,8 +235,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
         for key in [host, server, tag, serverName(tag)].compactMap({ $0 }) {
             if let v = w.latency[key] { return v < 0 ? nil : v }
         }
-        if tag == KitExporter.vpnTag || tag == KitExporter.vpnFastestTag,
-           let cur = await currentServer(group: KitExporter.vpnFastestTag) {
+        if tag == KitExporter.vpnTag || tag == KitExporter.vpnFastestTag, let cur = await vpnServer() {
             return await latency(tag: cur, host: nil, port: nil)
         }
         // Unknown hosts get a stable made-up value.
@@ -309,6 +312,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
 
     public func currentServer(group: String) async -> String? {
         if let s = lock.withLock({ selected[group] }) { return s }
+        if group == KitExporter.vpnTag { return outbound(group)?["default"]?.stringValue }
         guard let members = outbound(group)?["outbounds"]?.stringArray, !members.isEmpty else { return nil }
         let w = load()
         var best: (String, Int)?
@@ -317,6 +321,12 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
             if best == nil || l < best!.1 { best = (m, l) }
         }
         return best?.0 ?? members.first
+    }
+
+    /// The server the VPN's traffic goes through.
+    private func vpnServer() async -> String? {
+        if let s = await currentServer(group: KitExporter.vpnTag), s != KitExporter.vpnFastestTag { return s }
+        return await currentServer(group: KitExporter.vpnFastestTag)
     }
 
     public func selectServer(_ id: String, group: String) async throws {
@@ -409,9 +419,23 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
         await pause()
         let w = load()
         guard w.running || lock.withLock({ offlineProbeOn }) else { throw LinkError.http(502) }
-        let vpn = route == .vpn
+        return try lookup(url, vpn: route == .vpn, server: route == .vpn ? await vpnServer() : nil, w)
+    }
+
+    public func beginServerProbe(_ server: String) async throws { lock.withLock { checkedServer = server } }
+
+    public func probeServer(_ url: URL) async throws -> Data {
+        await pause()
+        let w = load()
+        guard w.running, let server = lock.withLock({ checkedServer }) else { throw LinkError.http(502) }
+        return try lookup(url, vpn: true, server: server, w)
+    }
+
+    private func lookup(_ url: URL, vpn: Bool, server: String?, _ w: SandboxWorld) throws -> Data {
+        // Each VPN server has an address and a fraud score of its own.
+        let risk = server.flatMap(serverName).flatMap { w.serverRisk?[$0] } ?? 8
         let flagged = !vpn && w.proxyIPFlagged == true
-        let ip = vpn ? "45.140.12.7" : "185.143.0.12"
+        let ip = vpn ? "45.140.12.\(risk == 8 ? 7 : 100 + risk)" : "185.143.0.12"
         let (cc, city, asn, org) = vpn ? ("NL", "Amsterdam", 60068, "Datacamp Limited") : ("FR", "Paris", 12876, "Example Telecom SAS")
         let host = url.host ?? ""
         let path = url.absoluteString
@@ -448,7 +472,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
             return json(["ip": .string(ip), "city": .string(city), "country": .string(cc), "org": .string("AS\(asn) \(org)")])
         }
         if host == "scamalytics.com" {
-            let score = flagged ? 64 : (vpn ? 8 : 3)
+            let score = flagged ? 64 : (vpn ? risk : 3)
             return Data("<html><script>{\"ip\":\"\(ip)\",\"score\":\"\(score)\",\"risk\":\"\(score > 34 ? "High" : score > 10 ? "Medium" : "Low")\",\"is_blacklisted_external\":false}</script></html>".utf8)
         }
         throw LinkError.http(404)

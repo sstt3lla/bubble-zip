@@ -16,6 +16,10 @@ public struct KitExporter {
     /// and its IP score through them.
     public static let probeProxyPort = 1090
     public static let probeVPNPort = 1091
+    /// A third one with a server switch of its own (`vpn-check`): VPN servers that are not
+    /// in use are measured through it, and the user's traffic stays where it is.
+    public static let checkPort = 1092
+    public static let vpnCheckTag = "vpn-check"
     public static let directDNS = "77.88.8.8"
     public static let proxyDNS = "1.1.1.1"
 
@@ -317,6 +321,15 @@ public struct KitExporter {
         for (tag, port, outbound) in [("probe-proxy", probeProxyPort, proxyTag), ("probe-vpn", probeVPNPort, vpnTag)] where tags.contains(outbound) {
             inbounds.append(["type": "mixed", "tag": .string(tag), "listen": "127.0.0.1", "listen_port": JSONValue(port)])
             probeRules.append(["inbound": [.string(tag)], "outbound": .string(outbound)])
+        }
+        if var outbounds = c["outbounds"]?.arrayValue,
+           let servers = outbounds.first(where: { $0["tag"]?.stringValue == vpnTag })?["outbounds"]?.stringArray
+            .filter({ $0 != vpnFastestTag }), let first = servers.first {
+            outbounds.append(["type": "selector", "tag": .string(vpnCheckTag), "outbounds": .array(servers.map(JSONValue.string)),
+                              "default": .string(first), "interrupt_exist_connections": true])
+            c["outbounds"] = .array(outbounds)
+            inbounds.append(["type": "mixed", "tag": "probe-check", "listen": "127.0.0.1", "listen_port": JSONValue(checkPort)])
+            probeRules.append(["inbound": ["probe-check"], "outbound": .string(vpnCheckTag)])
         }
         rules.insert(contentsOf: probeRules, at: 0)
         route["rules"] = .array(rules)
