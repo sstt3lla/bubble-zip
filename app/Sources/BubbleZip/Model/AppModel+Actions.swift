@@ -174,6 +174,19 @@ extension AppModel {
         }
     }
 
+    /// Lets the automatic choice use a server, or keeps it out. The server can
+    /// still be chosen by hand. The last automatic server stays in.
+    func setAutomatic(_ allowed: Bool, server: VPNServer, in subscriptionID: UUID) {
+        guard let i = data.subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
+        var sub = data.subscriptions[i]
+        if sub.setAutomatic(allowed, server: server) {
+            data.subscriptions[i] = sub
+        } else if !allowed, sub.isAutomatic(server) {
+            alert = AppAlert(title: "At least one server must stay",
+                             message: "“\(server.name)” is the last server the automatic choice can use. Allow another one first.")
+        }
+    }
+
     private func failures(reset key: String) { latency[key] = nil }
 
     // MARK: Rules
@@ -436,6 +449,11 @@ extension AppModel {
             release = r
             if let r {
                 if userInitiated || data.settings.skippedVersion != r.version {
+                    // Installed on its own only while nobody is using the window: the app
+                    // restarts, the connection does not.
+                    if data.settings.autoInstallUpdates, !userInitiated, !isSandbox, !NSApp.isActive {
+                        if await installUpdate(quiet: true) { return }
+                    }
                     if data.settings.autoInstallUpdates && !userInitiated {
                         notifier?.updateAvailable(version: r.version)
                     }
@@ -454,8 +472,9 @@ extension AppModel {
         showUpdateSheet = false
     }
 
-    func installUpdate() async {
-        guard let release else { return }
+    @discardableResult
+    func installUpdate(quiet: Bool = false) async -> Bool {
+        guard let release, updateProgress == nil else { return false }
         if isSandbox {
             updateProgress = "Downloading…"
             try? await Task.sleep(for: .seconds(1))
@@ -464,14 +483,17 @@ extension AppModel {
             updateProgress = nil
             showUpdateSheet = false
             alert = AppAlert(title: "Sandbox", message: "Bubble Zip \(release.version) would be installed now and the app restarted. Your connections, rules and settings are kept.")
-            return
+            return true
         }
+        defer { updateProgress = nil }
         do {
             updateProgress = "Downloading…"
-            try await Updater.install(release, progress: { [weak self] s in Task { @MainActor in self?.updateProgress = s } })
+            try await Updater.install(release, engine: engine as? SystemEngine, current: appVersion, quiet: quiet,
+                                      progress: { [weak self] s in Task { @MainActor in self?.updateProgress = s } })
+            return true
         } catch {
-            updateProgress = nil
-            alert = AppAlert(title: "The update failed", message: error.localizedDescription)
+            if !quiet { alert = AppAlert(title: "The update failed", message: error.localizedDescription) }
+            return false
         }
     }
 }

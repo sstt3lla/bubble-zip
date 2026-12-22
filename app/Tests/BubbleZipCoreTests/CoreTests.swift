@@ -38,9 +38,9 @@ import Testing
         #expect(ok.name == "NL 2")
         #expect(ok.outbound?["tls"]?["reality"]?["public_key"] == "KEY")
         #expect(ok.outbound?["transport"]?["service_name"] == "svc")
-        let x = LinkParser.parseVLESS("vless://u@h.example:443?type=xhttp#X")
+        let x = LinkParser.parseVLESS("vless://u@h.example:443?type=kcp#X")
         #expect(x.outbound == nil)
-        #expect(x.unsupportedReason == "They use the xhttp transport")
+        #expect(x.unsupportedReason == "They use the kcp transport")
         let noKey = LinkParser.parseVLESS("vless://u@h.example:443?security=reality#R")
         #expect(noKey.outbound == nil)
     }

@@ -462,7 +462,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
         var lines = [vless("Netherlands 2", "203.0.113.2"), vless("Netherlands 1", "203.0.113.1"),
                      vless("Germany 1", "203.0.113.11"), vless("Finland 1", "203.0.113.21")]
         for (i, n) in ["Sweden 1", "Sweden 2", "France 1", "France 2", "Spain 1", "Italy 1", "Austria 1", "Estonia 1", "Latvia 2"].enumerated() {
-            lines.append(vless(n, "203.0.113.\(100 + i)", transport: "xhttp"))
+            lines.append(vless(n, "203.0.113.\(100 + i)", transport: "kcp"))
         }
         return Data(lines.joined(separator: "\n").utf8).base64EncodedString()
     }

@@ -93,8 +93,13 @@ public struct ReleaseInfo: Equatable, Sendable {
     public var version: String
     public var notes: [String]
     public var downloadURL: URL?
-    public init(version: String, notes: [String], downloadURL: URL?) {
+    /// The `.sig` file next to the package (see `UpdateSignature`).
+    public var signatureURL: URL?
+    /// The repository is private: files are fetched by the user's own `gh`.
+    public var throughGitHubCLI: Bool
+    public init(version: String, notes: [String], downloadURL: URL?, signatureURL: URL? = nil, throughGitHubCLI: Bool = false) {
         self.version = version; self.notes = notes; self.downloadURL = downloadURL
+        self.signatureURL = signatureURL; self.throughGitHubCLI = throughGitHubCLI
     }
 }
 

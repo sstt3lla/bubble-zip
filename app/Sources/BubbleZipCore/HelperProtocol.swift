@@ -22,6 +22,8 @@ import Foundation
     func stopForeignDaemon(label: String, reply: @escaping (String?) -> Void)
     /// Moves the kit's `sb` command aside (false) or back (true).
     func setKitCommand(enabled: Bool, reply: @escaping (String?) -> Void)
+    /// Installs a downloaded .pkg after checking its signature and version (see `UpdateSignature`).
+    func installUpdate(packagePath: String, version: String, signature: String, reply: @escaping (String?) -> Void)
 }
 
 /// Paths and names shared with the kit, so the app drives the same service and
@@ -40,6 +42,12 @@ public enum KitPaths {
     public static let ownershipMarker = "/Library/Application Support/singbox/.bubblezip"
     public static let sbCommand = "/usr/local/bin/sb"
     public static let sbDisabled = "/usr/local/bin/sb.disabled-by-bubblezip"
+    /// Xray carries the XHTTP servers. It runs as nobody, outside the group the wall
+    /// lets out, so it reaches the internet only through sing-box.
+    public static let xrayLabel = "com.local.singbox.xray"
+    public static let xrayPlist = "/Library/LaunchDaemons/com.local.singbox.xray.plist"
+    public static let xrayConfig = "/Library/Application Support/singbox/xray.json"
+    public static let xrayLog = "/var/log/singbox-xray.log"
     public static let kitUpdaterLabel = "com.local.singbox.vless-refresh"
 
     public static let helperLabel = "com.bubblezip.app.helper"
@@ -49,6 +57,10 @@ public enum KitPaths {
     // The helper as installed by the .pkg (builds without a Developer ID):
     // a root-owned copy outside the app, started by launchd on demand.
     public static let helperToolsDir = "/Library/PrivilegedHelperTools"
+    /// One-shot job that runs the installer: the helper itself is replaced meanwhile.
+    public static let updateLabel = "com.bubblezip.app.update"
+    public static let updateDir = "/Library/PrivilegedHelperTools/com.bubblezip.app.update"
+    public static let updateLog = "/var/log/bubblezip-update.log"
     public static let helperInstalledBinary = "/Library/PrivilegedHelperTools/com.bubblezip.app.helper"
     public static let helperDaemonPlist = "/Library/LaunchDaemons/com.bubblezip.app.helper.plist"
     /// Written by the installer: `app=<path>` and one `cdhash=<hex>` per architecture
@@ -70,13 +82,19 @@ public enum KitPaths {
         return (app, hashes)
     }
 
-    /// The kit's pf-killswitch.conf, unchanged.
+    /// The kit's pf-killswitch.conf plus AirDrop: awdl0 and llw0 are Apple's
+    /// device-to-device links and lead to no router. TCP to local addresses keeps state
+    /// from any packet, so this Mac can answer a device that connected to it first.
     public static let killSwitchRules = """
     # sing-box global kill-switch anchor (com.local.singbox), installed by Bubble Zip.
     # Allowed: loopback, local network, DHCP, utun99 and sockets of group _singbox.
     pass quick on lo0 all no state
     pass out quick on utun99 all keep state
+    pass quick on awdl0 all no state
+    pass quick on llw0 all no state
     block drop out quick inet proto { tcp, udp } from any to { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 } port { 53, 80, 443, 5351, 1900 }
+    pass out quick inet  proto tcp from any to { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 } flags any keep state
+    pass out quick inet6 proto tcp from any to { ::1, fe80::/10, fc00::/7 } flags any keep state
     pass out quick inet  from any to { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 224.0.0.0/4 } keep state
     pass out quick inet6 from any to { ::1, fe80::/10, fc00::/7, ff00::/8 } keep state
     pass out quick inet  proto udp from any port 68 to any port 67 keep state
@@ -102,6 +120,54 @@ public enum KitPaths {
     exec "${SINGBOX_BIN}" run -c "${CONFIG_FILE}" -D "${WORK_DIR}"
 
     """
+
+    /// Starts Xray as nobody. The config holds server keys and stays readable by root
+    /// only: it goes in through standard input. "test" only checks the config.
+    public static let runXrayScript = """
+    #!/bin/bash
+    # Entry point of com.local.singbox.xray (installed by Bubble Zip).
+    set -euo pipefail
+    CONFIG_FILE="${1:?xray.json path required}"
+    XRAY_BIN="/usr/local/libexec/singbox/xray"
+    CHECK=()
+    if [ "${2:-}" = "test" ]; then CHECK=(-test); fi
+    cd /
+    exec /usr/bin/sudo -n -u nobody -g nobody -- "${XRAY_BIN}" run ${CHECK[@]+"${CHECK[@]}"} -config stdin: < "${CONFIG_FILE}"
+
+    """
+
+    public static func xrayDaemonPlist() -> String {
+        """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Label</key><string>\(xrayLabel)</string>
+            <key>UserName</key><string>root</string>
+            <key>GroupName</key><string>wheel</string>
+            <key>ProgramArguments</key>
+            <array>
+                <string>/bin/bash</string>
+                <string>\(libexec)/run-xray.sh</string>
+                <string>\(xrayConfig)</string>
+            </array>
+            <key>RunAtLoad</key><true/>
+            <key>KeepAlive</key><true/>
+            <key>ThrottleInterval</key><integer>10</integer>
+            <key>StandardOutPath</key><string>\(xrayLog)</string>
+            <key>StandardErrorPath</key><string>\(xrayLog)</string>
+        </dict>
+        </plist>
+
+        """
+    }
+
+    /// Xray ships inside the app and is taken only from there.
+    public static func bundledXray(resources: URL?) -> String? {
+        guard let p = resources?.appendingPathComponent("xray").path,
+              FileManager.default.isExecutableFile(atPath: p) else { return nil }
+        return p
+    }
 
     public static func daemonPlist() -> String {
         """

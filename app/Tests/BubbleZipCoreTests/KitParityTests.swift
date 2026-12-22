@@ -72,11 +72,12 @@ import Testing
         let env = try prepare()
         defer { try? FileManager.default.removeItem(at: env.dir) }
         let secrets = MemorySecretStore()
-        let data = try SampleData.make(secrets: secrets)
+        var data = try SampleData.make(secrets: secrets)
+        data.routing.appleDirect = false
         let out = try KitExporter(data: data, secrets: secrets).export(mode: .mixed)
-        // Rule sets are not part of the kit's routes for this check: use kit keys only.
+        // The kit does not know the app's own keys: use kit keys only.
         var routes = out.routes
-        routes["local_direct"] = nil
+        for key in ["local_direct", "server_domains_direct", "dns_protected"] { routes[key] = nil }
         try routes.encoded().write(to: env.routes)
         var obj: [String: JSONValue] = [:]
         for (k, v) in out.proxies { obj[k] = v }

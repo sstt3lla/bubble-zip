@@ -85,14 +85,21 @@ final class AppModel {
         }
     }
 
-    static func hash(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
+    /// The app version is part of the hash: after an update the service gets the
+    /// new wall and programs once, even when the settings did not change.
+    static func hash(_ d: Data) -> String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        return SHA256.hash(data: d + Data(version.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
     private var applyTask: Task<Void, Never>?
     @ObservationIgnored private var scoreTask: Task<Void, Never>?
     private var loops: [Task<Void, Never>] = []
     private var notifiedIssues: Set<String> = []
+    /// Subscriptions with skipped servers that were already read again since this launch.
+    private var rereadSubscriptions: Set<UUID> = []
     private var lastStatus: ProtectionStatus?
 
-    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.3.2"
+    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.4.0"
     var rulesDirectory: URL { store.rulesDirectory }
 
     init(options: LaunchOptions = .current) {
@@ -308,7 +315,7 @@ final class AppModel {
         guard let vpn = data.activeVPN else { return nil }
         let id: String?
         if case .server(let s) = vpn.selection { id = s } else { id = currentVPNServer }
-        return vpn.servers.first { $0.id == id }?.name ?? vpn.supportedServers.first?.name
+        return vpn.servers.first { $0.id == id }?.name ?? vpn.automaticServers.first?.name
     }
 
     // MARK: Issues (Home)
@@ -487,9 +494,8 @@ final class AppModel {
         let effective = mode ?? (data.mode == .off ? data.lastActiveMode : data.mode)
         let out = try exporter.export(mode: effective == .off ? .mixed : effective, testMode: test)
         try await ensureRuleFiles(out.ruleSetURLs)
-        let cfg = try KitConfigBuilder(rulesDir: rulesDirectory.path)
-            .build(routes: out.routes, proxies: out.proxies, mode: test ? .test : .tun)
-        return try cfg.encoded()
+        return try exporter.buildService(mode: effective == .off ? .mixed : effective,
+                                         rulesDir: rulesDirectory.path, test: test).encoded()
     }
 
     /// GitHub links for app updates and rule databases. Placeholders in this
@@ -612,7 +618,7 @@ final class AppModel {
         case .proxy: data.activeProxyID?.uuidString
         case .vpn: data.activeVPN.flatMap { vpn in
                 if case .server(let s) = vpn.selection { return s }
-                return currentVPNServer ?? vpn.supportedServers.first?.id
+                return currentVPNServer ?? vpn.automaticServers.first?.id
             }
         default: nil
         }
@@ -620,8 +626,8 @@ final class AppModel {
         outboundDown = snapshot.serviceRunning && data.mode != .off && down
         if mainRoute == .vpn, let vpn = data.activeVPN, case .automatic = vpn.selection {
             // Automatic choice: down only when every server is down.
-            outboundDown = snapshot.serviceRunning && !vpn.supportedServers.isEmpty
-                && vpn.supportedServers.allSatisfy { (failures[$0.id] ?? 0) >= threshold }
+            outboundDown = snapshot.serviceRunning && !vpn.automaticServers.isEmpty
+                && vpn.automaticServers.allSatisfy { (failures[$0.id] ?? 0) >= threshold }
         }
         evaluateNotifications()
     }
@@ -653,6 +659,11 @@ final class AppModel {
         // Subscriptions on their interval; applied automatically only when the
         // server list is the same or the user turned it on — new servers are announced.
         for sub in data.subscriptions where sub.isEnabled && sub.kind == .subscription {
+            // A newer app may support servers an older one skipped: read the list again once per launch.
+            if sub.servers.contains(where: { !$0.isSupported }), rereadSubscriptions.insert(sub.id).inserted {
+                await refreshSubscription(sub.id, quiet: true)
+                continue
+            }
             guard let every = sub.updateInterval.seconds else { continue }
             if Date().timeIntervalSince(sub.lastUpdated ?? .distantPast) >= every {
                 await refreshSubscription(sub.id, quiet: true)

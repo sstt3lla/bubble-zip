@@ -2,15 +2,18 @@ import AppKit
 import Foundation
 import BubbleZipCore
 
-/// Installs a release from GitHub: downloads the zip, checks that the new app
+/// Installs a release from GitHub. A .pkg is checked against the project's update key
+/// and installed by the root helper. For a .zip it checks that the new app
 /// is signed by the same team as the running one, swaps the bundle and
 /// relaunches. User data lives outside the bundle, so it is kept.
 enum Updater {
     enum UpdateError: LocalizedError {
-        case noAsset, noApp, signature(String), replace(String)
+        case noAsset, noApp, noSignature, stalled, signature(String), replace(String)
         var errorDescription: String? {
             switch self {
             case .noAsset: "The release has no app archive."
+            case .noSignature: "The release has no signature, so it was not installed."
+            case .stalled: "The installer did not finish. Its log is \(KitPaths.updateLog)."
             case .noApp: "The archive has no Bubble Zip.app."
             case .signature(let s): "The new version is not signed by the same developer: \(s)"
             case .replace(let s): "The app could not be replaced: \(s)"
@@ -30,17 +33,54 @@ enum Updater {
             .flatMap { $0 == "not set" ? nil : $0 }
     }
 
-    static func install(_ release: ReleaseInfo, progress: @escaping @Sendable (String) -> Void) async throws {
+    /// Downloads one release file; a private repository goes through the user's own `gh`.
+    private static func fetch(_ url: URL, of release: ReleaseInfo, to dir: URL) async throws -> URL {
+        if release.throughGitHubCLI { return try await GitHubCLI.download(url, to: dir) }
+        let (tmp, resp) = try await URLSession.shared.download(from: url)
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.noAsset }
+        let dst = dir.appendingPathComponent(url.lastPathComponent)
+        try FileManager.default.moveItem(at: tmp, to: dst)
+        return dst
+    }
+
+    /// The package replaces the app and the helper. The root helper installs it without a
+    /// password; `quiet` updates never fall back to opening the installer window.
+    private static func installPackage(_ release: ReleaseInfo, url: URL, engine: SystemEngine?, current: String, quiet: Bool,
+                                       progress: @escaping @Sendable (String) -> Void) async throws {
+        guard let sigURL = release.signatureURL else { throw UpdateError.noSignature }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bz-update-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var keep = false
+        defer { if !keep { try? FileManager.default.removeItem(at: dir) } }
+        let signature = try String(contentsOf: try await fetch(sigURL, of: release, to: dir), encoding: .utf8)
+        let pkg = try await fetch(url, of: release, to: dir)
+        progress("Checking…")
+        try UpdateSignature.verify(package: pkg.path, version: release.version, signature: signature, installed: current)
+        if let engine, SystemEngine.helperInstalledByPackage {
+            progress("Installing…")
+            do {
+                try await engine.installUpdate(package: pkg, version: release.version, signature: signature)
+            } catch {
+                if quiet { throw error }
+                keep = true
+                progress("Opening the installer…")
+                await MainActor.run { _ = NSWorkspace.shared.open(pkg) }
+                return
+            }
+            // The installer quits this app and opens the new one.
+            try await Task.sleep(for: .seconds(180))
+            throw UpdateError.stalled
+        }
+        if quiet { throw EngineError.helperUnavailable }
+        keep = true
+        progress("Opening the installer…")
+        await MainActor.run { _ = NSWorkspace.shared.open(pkg) }
+    }
+
+    static func install(_ release: ReleaseInfo, engine: SystemEngine?, current version: String, quiet: Bool = false, progress: @escaping @Sendable (String) -> Void) async throws {
         guard let url = release.downloadURL else { throw UpdateError.noAsset }
         if url.pathExtension.lowercased() == "pkg" {
-            // Builds without a Developer ID update through the installer package:
-            // it replaces the app and the helper and asks for the password once.
-            let (tmp, _) = try await URLSession.shared.download(from: url)
-            let dst = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent)
-            try? FileManager.default.removeItem(at: dst)
-            try FileManager.default.moveItem(at: tmp, to: dst)
-            progress("Opening the installer…")
-            await MainActor.run { _ = NSWorkspace.shared.open(dst) }
+            try await installPackage(release, url: url, engine: engine, current: version, quiet: quiet, progress: progress)
             return
         }
         let (tmpZip, _) = try await URLSession.shared.download(from: url)

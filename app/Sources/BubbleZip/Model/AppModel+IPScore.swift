@@ -41,7 +41,7 @@ extension AppModel {
     var activeVPNServerID: String? {
         guard let vpn = data.activeVPN else { return nil }
         if case .server(let s) = vpn.selection { return s }
-        return currentVPNServer ?? vpn.supportedServers.first?.id
+        return currentVPNServer ?? vpn.automaticServers.first?.id
     }
 
     var proxyScoreTarget: ScoreTarget? { data.activeProxy.map { .proxy($0.id) } }

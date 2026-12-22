@@ -92,7 +92,7 @@ public struct KitConfigBuilder {
                     ob["password"] = .string(parsed.pass ?? "")
                 }
             } else {
-                ob = specObj.filter { $0.key != "enabled" && $0.value != .null }
+                ob = specObj.filter { $0.key != "enabled" && $0.key != "bridge_host" && $0.value != .null }
                 ob["tag"] = .string(tag)
                 host = ob["server"]?.stringValue ?? ""
             }
@@ -101,7 +101,8 @@ public struct KitConfigBuilder {
             } else {
                 ob.removeValue(forKey: "detour")
             }
-            if !host.isEmpty {
+            // app: `bridge_host` names the real servers behind a local Xray outbound.
+            for host in specObj["bridge_host"]?.stringArray ?? [host] where !host.isEmpty {
                 if let cidr = Self.hostCIDR(host) {
                     if !r.serverIPs.contains(cidr) { r.serverIPs.append(cidr) }
                 } else if !r.serverDomains.contains(host) {
@@ -134,14 +135,17 @@ public struct KitConfigBuilder {
     // MARK: config
 
     static let ruleKeys = ["domain", "domain_suffix", "domain_keyword", "domain_regex", "ip_cidr", "rule_set",
-                           "process_name", "process_path", "process_path_regex", "port", "network"]
+                           "process_name", "process_path", "process_path_regex", "port", "network",
+                           "protocol"] // app: protocol
 
     public func build(routes: JSONValue, proxies: [(String, JSONValue)], mode: Mode) throws -> JSONValue {
         let ob = try buildOutbounds(proxies)
         let activeTags = ob.activeTags
 
         let defaultOb = routes["default_outbound"]?.stringValue ?? "isp-main"
-        guard activeTags.contains(defaultOb) else {
+        // app: "block" refuses everything the rules do not mention.
+        let blocksByDefault = defaultOb == "block"
+        guard blocksByDefault || activeTags.contains(defaultOb) else {
             throw BuildError.unknownDefaultOutbound(defaultOb, activeTags.sorted())
         }
 
@@ -154,7 +158,8 @@ public struct KitConfigBuilder {
         let dnsCfg = routes["dns"] ?? [:]
         let directDNS = dnsCfg["direct_server"]?.stringValue ?? "77.88.8.8"
         let proxyDNS = dnsCfg["proxy_server"]?.stringValue ?? "1.1.1.1"
-        let proxyDetour = activeTags.contains("isp-main") ? "isp-main" : defaultOb
+        let blockedDetour = activeTags.contains("vpn-auto") ? "vpn-auto" : "direct"
+        let proxyDetour = activeTags.contains("isp-main") ? "isp-main" : (blocksByDefault ? blockedDetour : defaultOb)
         var dnsServers: [JSONValue] = [["tag": "dns-direct", "type": "udp", "server": .string(directDNS)]]
         if proxyDetour == "direct" {
             dnsServers.append(["tag": "dns-proxy", "type": "https", "server": .string(proxyDNS)])
@@ -176,6 +181,11 @@ public struct KitConfigBuilder {
         if autoRU, !dnsRuSets.isEmpty {
             dnsRules.append(["rule_set": .array(dnsRuSets.map(JSONValue.string)), "server": "dns-direct"])
             usedRuleSets.formUnion(dnsRuSets)
+        }
+        // app: names inside a direct domain that must still be looked up through the proxy.
+        let protected = routes["dns_protected"]?.stringArray ?? []
+        if !protected.isEmpty {
+            dnsRules.append(["domain_suffix": .array(protected.map(JSONValue.string)), "server": "dns-proxy"])
         }
         if !directDomains.isEmpty || !directSuffixes.isEmpty {
             var dr: [String: JSONValue] = ["server": "dns-direct"]
@@ -223,7 +233,8 @@ public struct KitConfigBuilder {
         }
         routeRules.append(["ip_cidr": ["100.64.0.0/10"], "outbound": "direct"])
         if !ob.serverIPs.isEmpty { routeRules.append(["ip_cidr": .array(ob.serverIPs.map(JSONValue.string)), "outbound": "direct"]) }
-        if !ob.serverDomains.isEmpty { routeRules.append(["domain": .array(ob.serverDomains.map(JSONValue.string)), "outbound": "direct"]) }
+        // app: `server_domains_direct` false. sing-box reaches its servers by itself.
+        if !ob.serverDomains.isEmpty, routes["server_domains_direct"]?.isTruthy ?? true { routeRules.append(["domain": .array(ob.serverDomains.map(JSONValue.string)), "outbound": "direct"]) }
 
         for item in rules where enabled(item) {
             let target = item["outbound"]?.stringValue ?? ""
@@ -251,6 +262,14 @@ public struct KitConfigBuilder {
             }
         }
 
+        // app: the reject rule covers TCP and UDP; `final` points at a closed local
+        // port, so nothing that slips past the rule can leave directly.
+        var outbounds = ob.outbounds
+        if blocksByDefault {
+            routeRules.append(["network": ["tcp", "udp"], "action": "reject"])
+            outbounds.append(["type": "socks", "tag": "blocked", "server": "127.0.0.1", "server_port": 9])
+        }
+
         var ruleSetDefs: [JSONValue] = []
         for tag in usedRuleSets.sorted() {
             let path = (rulesDir as NSString).appendingPathComponent("\(tag).srs")
@@ -263,7 +282,7 @@ public struct KitConfigBuilder {
             "auto_detect_interface": true,
             "rules": .array(routeRules),
             "rule_set": .array(ruleSetDefs),
-            "final": .string(defaultOb),
+            "final": .string(blocksByDefault ? "blocked" : defaultOb),
         ]
         if mode == .tun { routeBlock["find_process"] = true }
 
@@ -271,7 +290,7 @@ public struct KitConfigBuilder {
             "log": ["level": "info", "timestamp": true],
             "dns": ["servers": .array(dnsServers), "rules": .array(dnsRules), "final": .string(dnsFinal)],
             "inbounds": .array(inbounds),
-            "outbounds": .array(ob.outbounds),
+            "outbounds": .array(outbounds),
             "route": .object(routeBlock),
         ]
         // app: Clash API for live traffic, latency and server switching.

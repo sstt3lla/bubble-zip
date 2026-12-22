@@ -7,14 +7,14 @@
 #                      from scripts/app/fetch-vendor.sh)
 #   BZ_ARCHS           architectures (default "arm64 x86_64": one universal app)
 #   BZ_UPDATE_REPO     GitHub "owner/repo" for update checks
-#   BZ_VERSION         marketing version (default 2.3.2), BZ_BUILD build number
+#   BZ_VERSION         marketing version (default 2.4.0), BZ_BUILD build number
 set -euo pipefail
 CONFIG="${1:-release}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PKG="${ROOT}/app"
 OUT="${ROOT}/build"
 APP="${OUT}/Bubble Zip.app"
-VERSION="${BZ_VERSION:-2.3.2}"
+VERSION="${BZ_VERSION:-2.4.0}"
 BUILD="${BZ_BUILD:-1}"
 if [ -z "${SDKROOT:-}" ]; then
     if [ -d "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" ]; then
@@ -51,10 +51,19 @@ if [ -x "${SING_BOX_BIN}" ]; then
     cat > "${APP}/Contents/Resources/ThirdParty/NOTICE.txt" <<NOTICE
 Bubble Zip ships sing-box $(cat "${VENDOR}/sing-box.version" 2>/dev/null || echo "") (GPL-3.0-or-later),
 unmodified, from https://github.com/SagerNet/sing-box/releases — the source code is available there.
+Xray-core $(cat "${VENDOR}/xray.version" 2>/dev/null || echo "") (MPL-2.0), unmodified, from https://github.com/XTLS/Xray-core/releases
+— the source code is available there.
 Rule databases from https://github.com/SagerNet/sing-geosite and https://github.com/SagerNet/sing-geoip.
 NOTICE
 else
     echo "warning: no sing-box to ship (run scripts/app/fetch-vendor.sh)" >&2
+fi
+if [ -x "${VENDOR}/xray" ]; then
+    install -m 755 "${VENDOR}/xray" "${APP}/Contents/Resources/xray"
+    mkdir -p "${APP}/Contents/Resources/ThirdParty"
+    cp "${VENDOR}/xray.LICENSE" "${APP}/Contents/Resources/ThirdParty/xray-LICENSE.txt"
+else
+    echo "warning: no Xray to ship, XHTTP servers will not work (run scripts/app/fetch-vendor.sh)" >&2
 fi
 if [ -d "${VENDOR}/rules" ]; then
     mkdir -p "${APP}/Contents/Resources/rules"
@@ -109,6 +118,7 @@ IDENTITY="${CODESIGN_IDENTITY:--}"
 OPTS=(--force --timestamp=none)
 if [ "${IDENTITY}" != "-" ]; then OPTS=(--force --timestamp --options runtime); fi
 [ -f "${APP}/Contents/Resources/sing-box" ] && codesign "${OPTS[@]}" --sign "${IDENTITY}" "${APP}/Contents/Resources/sing-box"
+[ -f "${APP}/Contents/Resources/xray" ] && codesign "${OPTS[@]}" --sign "${IDENTITY}" "${APP}/Contents/Resources/xray"
 codesign "${OPTS[@]}" --sign "${IDENTITY}" --identifier com.bubblezip.app.helper "${APP}/Contents/MacOS/BubbleZipHelper"
 codesign "${OPTS[@]}" --sign "${IDENTITY}" --identifier com.bubblezip.app.mcp "${APP}/Contents/MacOS/bubblezip-mcp"
 codesign "${OPTS[@]}" --sign "${IDENTITY}" --identifier com.bubblezip.app "${APP}"

@@ -100,12 +100,12 @@ public enum CompatibilityParsers {
         }
     }
 
-    /// Running VPN/proxy apps among the processes (one entry per name).
-    public static func vpnApps(_ procs: [(pid: Int32, path: String)]) -> [(name: String, pid: Int32)] {
+    /// Running VPN/proxy apps among the processes (one entry per name). `ownPaths` are Bubble Zip's own copies (its Xray).
+    public static func vpnApps(_ procs: [(pid: Int32, path: String)], ownPaths: [String] = []) -> [(name: String, pid: Int32)] {
         let known = Dictionary(knownVPNApps.map { ($0.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
         var seen = Set<String>()
         var out: [(String, Int32)] = []
-        for p in procs {
+        for p in procs where !ownPaths.contains(p.path) {
             let base = (p.path as NSString).lastPathComponent
             guard let name = known[base.lowercased()], seen.insert(name).inserted else { continue }
             out.append((name, p.pid))
@@ -118,10 +118,10 @@ public enum CompatibilityParsers {
         procs.filter { ($0.path as NSString).lastPathComponent == "sing-box" && !ownPaths.contains($0.path) }.map(\.pid)
     }
 
-    /// `scutil --nc list` → names of connected VPN configurations.
+    /// `scutil --nc list` → names of connected VPN configurations. Tailscale is compatible and reported apart.
     public static func connectedVPNs(_ out: String) -> [String] {
         out.split(whereSeparator: \.isNewline).compactMap { line in
-            guard line.contains("(Connected)"), let a = line.firstIndex(of: "\""),
+            guard line.contains("(Connected)"), !line.contains("io.tailscale."), let a = line.firstIndex(of: "\""),
                   let b = line[line.index(after: a)...].firstIndex(of: "\"") else { return nil }
             return String(line[line.index(after: a)..<b])
         }

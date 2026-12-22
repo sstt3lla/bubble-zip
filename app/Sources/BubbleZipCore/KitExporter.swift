@@ -24,6 +24,8 @@ public struct KitExporter {
         public var proxies: [(String, JSONValue)]
         /// Rule-set tags the config needs, with their download URLs.
         public var ruleSetURLs: [String: String]
+        /// Servers Xray carries (see `XrayBridge`), with their real outbounds.
+        var bridged: [(String, JSONValue)] = []
     }
 
     public enum ExportError: LocalizedError, Equatable {
@@ -151,6 +153,8 @@ public struct KitExporter {
 
     public func export(mode: RoutingMode, testMode: Bool = false) throws -> Output {
         var proxies: [(String, JSONValue)] = []
+        var bridged: [(String, JSONValue)] = []
+        let ports: XrayBridge.Ports = testMode ? .test : .service
 
         if let p = data.activeProxy {
             var ob: [String: JSONValue] = [
@@ -169,18 +173,26 @@ public struct KitExporter {
         if let vpn = data.activeVPN {
             let stored = (try? secrets.get(vpn.outboundsSecretKey)).flatMap { try? JSONValue.parse(Data($0.utf8)) }
             var tags: [String] = []
+            var automatic: [String] = []
             for server in vpn.supportedServers {
-                guard case .object(var ob)? = stored?[server.id] else { continue }
-                ob["enabled"] = true
-                proxies.append((server.id, .object(ob)))
+                guard let outbound = stored?[server.id], case .object(var ob) = outbound else { continue }
+                if XrayBridge.carries(outbound) {
+                    bridged.append((server.id, outbound))
+                    proxies.append((server.id, XrayBridge.localOutbound(tag: server.id, outbound: outbound, ports: ports)))
+                } else {
+                    ob["enabled"] = true
+                    proxies.append((server.id, .object(ob)))
+                }
                 tags.append(server.id)
+                if vpn.isAutomatic(server) { automatic.append(server.id) }
             }
+            if automatic.isEmpty { automatic = tags }
             if !tags.isEmpty {
                 // Fastest server, tested against web.telegram.org as in the kit.
                 proxies.append((Self.vpnFastestTag, [
                     "enabled": true,
                     "type": "urltest",
-                    "outbounds": .array(tags.map(JSONValue.string)),
+                    "outbounds": .array(automatic.map(JSONValue.string)),
                     "url": "https://web.telegram.org/",
                     "interval": "2m",
                     "tolerance": 150,
@@ -214,18 +226,15 @@ public struct KitExporter {
             defaultOutbound = Self.vpnTag; rules = []
         case .mixed, .off:
             defaultOutbound = Self.outboundTag(data.routing.defaultRoute)
-            if defaultOutbound == "block" { defaultOutbound = hasProxy ? Self.proxyTag : "direct" }
             if defaultOutbound == Self.proxyTag, !hasProxy { throw ExportError.noProxy }
             if defaultOutbound == Self.vpnTag, !hasVPN { throw ExportError.noVPN }
             rules = Self.kitRules(data.routing)
         }
-        // The direct DNS server must stay reachable (the kit keeps this rule too).
-        rules.insert([
-            "enabled": true,
-            "comment": "Direct DNS server",
-            "outbound": "direct",
-            "ip_cidr": .string(Self.directDNS + "/32").asArray,
-        ], at: 0)
+        // After the user's rules: those decide first. With everything direct there
+        // is nothing to separate.
+        if data.routing.appleDirect, defaultOutbound != "direct" {
+            rules += AppleDirect.rules(defaultOutbound: defaultOutbound)
+        }
 
         var used = Set<String>()
         for r in rules { used.formUnion(r["rule_set"]?.stringArray ?? []) }
@@ -238,6 +247,9 @@ public struct KitExporter {
         var routes: [String: JSONValue] = [
             "default_outbound": .string(defaultOutbound),
             "auto_ru_direct": false,
+            // Any program could name the VPN server's domain and slip out directly.
+            "server_domains_direct": false,
+            "dns_protected": .array(data.routing.appleDirect ? AppleDirect.relayDomains.map(JSONValue.string) : []),
             "block_quic": .bool(data.routing.blockQUIC),
             "local_direct": .bool(data.routing.localNetworkDirect),
             "mixed_listen": "127.0.0.1",
@@ -257,16 +269,25 @@ public struct KitExporter {
         if let secret = clashSecret, !testMode {
             routes["clash_api"] = ["external_controller": .string("127.0.0.1:\(Self.clashPort)"), "secret": .string(secret)]
         }
-        return Output(routes: .object(routes), proxies: proxies, ruleSetURLs: ruleSetURLs)
+        return Output(routes: .object(routes), proxies: proxies, ruleSetURLs: ruleSetURLs, bridged: bridged)
     }
 
-    /// Ready sing-box config for the service (`tun`) or for the safe test (`test`).
+    /// Ready configs for the service (`tun`) or for the safe test (`test`).
+    public func buildService(mode: RoutingMode, rulesDir: String, test: Bool = false,
+                             fileExists: @escaping (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) throws -> ServiceConfig {
+        let out = try export(mode: mode, testMode: test)
+        let ports: XrayBridge.Ports = test ? .test : .service
+        let builder = KitConfigBuilder(rulesDir: rulesDir, fileExists: fileExists)
+        var config = try builder.build(routes: out.routes, proxies: out.proxies, mode: test ? .test : .tun)
+        config = XrayBridge.addingReturnPath(config, servers: out.bridged, ports: ports)
+        return ServiceConfig(singBox: test ? config : Self.addingProbes(config),
+                             xray: out.bridged.isEmpty ? Optional<JSONValue>.none : XrayBridge.config(servers: out.bridged, ports: ports))
+    }
+
+    /// The sing-box half of `buildService`.
     public func buildConfig(mode: RoutingMode, rulesDir: String, test: Bool = false,
                             fileExists: @escaping (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) throws -> JSONValue {
-        let out = try export(mode: mode, testMode: test)
-        let builder = KitConfigBuilder(rulesDir: rulesDir, fileExists: fileExists)
-        let config = try builder.build(routes: out.routes, proxies: out.proxies, mode: test ? .test : .tun)
-        return test ? config : Self.addingProbes(config)
+        try buildService(mode: mode, rulesDir: rulesDir, test: test, fileExists: fileExists).singBox
     }
 
     /// Probe inbounds on 127.0.0.1 for the IP score, routed before any rule.
@@ -285,8 +306,4 @@ public struct KitExporter {
         c["route"] = .object(route)
         return .object(c)
     }
-}
-
-extension JSONValue {
-    var asArray: JSONValue { .array([self]) }
 }

@@ -15,6 +15,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     private let lock = NSLock()
     private var trafficMemory: [String: (outbound: String, bytes: Int64, app: String?)] = [:]
     private var offlineProbe: Process?
+    private var offlineBridge: Process?
 
     public init(clashSecret: String, bundleResources: URL?, updateRepository: String?, workDirectory: URL) {
         self.clash = ClashAPI(secret: clashSecret)
@@ -222,8 +223,10 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         try? fm.createDirectory(at: workDirectory, withIntermediateDirectories: true)
         let cfgURL = workDirectory.appendingPathComponent("config-test.json")
         defer { try? fm.removeItem(at: cfgURL) }
+        let service: ServiceConfig
         do {
-            try config.write(to: cfgURL, options: .atomic)
+            service = try ServiceConfig(decoding: config)
+            try service.singBox.encoded().write(to: cfgURL, options: .atomic)
             try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: cfgURL.path)
         } catch {
             step(.proxyResponds, .failed(error.localizedDescription)); return false
@@ -243,6 +246,11 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
             step(.proxyResponds, .failed("sing-box did not start: \(error.localizedDescription)")); return false
         }
         defer { proc.terminate() }
+        let bridge: Process?
+        do { bridge = try Self.startXray(service.xray) } catch {
+            step(.proxyResponds, .failed(error.localizedDescription)); return false
+        }
+        defer { bridge?.terminate() }
         try? await Task.sleep(for: .seconds(1.5))
         guard proc.isRunning else {
             step(.proxyResponds, .failed("sing-box stopped right away. The config was rejected.")); return false
@@ -304,6 +312,25 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         return data
     }
 
+    /// Xray for a check without the service. The config goes in through standard input,
+    /// so the server keys are not written to disk.
+    static func startXray(_ config: JSONValue?) throws -> Process? {
+        guard let config else { return nil }
+        guard let bin = KitPaths.bundledXray(resources: Bundle.main.resourceURL) else {
+            throw EngineError.failed("Xray is missing from the app. Install Bubble Zip again.")
+        }
+        let proc = Process(), input = Pipe()
+        proc.executableURL = URL(fileURLWithPath: bin)
+        proc.arguments = ["run", "-config", "stdin:"]
+        proc.standardInput = input
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try proc.run()
+        try input.fileHandleForWriting.write(contentsOf: try config.encoded())
+        try input.fileHandleForWriting.close()
+        return proc
+    }
+
     public func beginOfflineProbe(config: Data) async throws {
         guard let bin = singBoxPath() else { throw EngineError.singBoxMissing }
         let busy = lock.withLock { offlineProbe != nil }
@@ -313,7 +340,8 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         let fm = FileManager.default
         try? fm.createDirectory(at: workDirectory, withIntermediateDirectories: true)
         let cfgURL = workDirectory.appendingPathComponent("config-score.json")
-        try config.write(to: cfgURL, options: .atomic)
+        let service = try ServiceConfig(decoding: config)
+        try service.singBox.encoded().write(to: cfgURL, options: .atomic)
         try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: cfgURL.path)
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: bin)
@@ -325,6 +353,13 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
             throw EngineError.failed("sing-box did not start: \(error.localizedDescription)")
         }
         lock.withLock { offlineProbe = proc }
+        do {
+            let bridge = try Self.startXray(service.xray)
+            lock.withLock { offlineBridge = bridge }
+        } catch {
+            await endOfflineProbe()
+            throw error
+        }
         // Ready when the local port answers (up to 4 s).
         for _ in 0..<40 {
             if !proc.isRunning { break }
@@ -337,7 +372,8 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
 
     public func endOfflineProbe() async {
         let proc = lock.withLock { () -> Process? in defer { offlineProbe = nil }; return offlineProbe }
-        if let proc, proc.isRunning { proc.terminate() }
+        let bridge = lock.withLock { () -> Process? in defer { offlineBridge = nil }; return offlineBridge }
+        for p in [proc, bridge].compactMap({ $0 }) where p.isRunning { p.terminate() }
         try? FileManager.default.removeItem(at: workDirectory.appendingPathComponent("config-score.json"))
     }
 
@@ -368,6 +404,11 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     public func checkForUpdate(currentVersion: String) async throws -> ReleaseInfo? {
         guard let repo = updateRepository, !repo.isEmpty else { return nil }
         return try await UpdateChecker.latest(repository: repo, currentVersion: currentVersion)
+    }
+
+    /// Hands a downloaded package to the root helper, which checks it and starts the installer.
+    public func installUpdate(package: URL, version: String, signature: String) async throws {
+        try await helperCall { $0.installUpdate(packagePath: package.path, version: version, signature: signature, reply: $1) }
     }
 }
 
@@ -482,7 +523,8 @@ extension SystemEngine {
             (job != nil || !pids.isEmpty) ? (job?.label, job?.system ?? false, pids) : nil
 
         let vpns = CompatibilityParsers.connectedVPNs(Shell.run("/usr/sbin/scutil", ["--nc", "list"]).output)
-        let apps = CompatibilityParsers.vpnApps(procs)
+        let apps = CompatibilityParsers.vpnApps(
+            procs, ownPaths: [KitPaths.libexec + "/xray"] + (bundleResources.map { [$0.appendingPathComponent("xray").path] } ?? []))
         let tailscale = procs.contains { ["tailscaled", "Tailscale", "io.tailscale.ipn.macsys.network-extension"].contains(($0.path as NSString).lastPathComponent) }
         let tunnels = Interfaces.current().filter { name, addrs in
             (name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp")) && name != KitPaths.tunInterface

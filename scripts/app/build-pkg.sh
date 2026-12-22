@@ -14,6 +14,7 @@ if [ "${1:-}" = "--build" ]; then
 fi
 [ -d "${APP}" ] || { echo "no ${APP}; run with --build" >&2; exit 1; }
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${APP}/Contents/Info.plist")"
+[ -x "${APP}/Contents/Resources/xray" ] || { echo "the app has no Xray inside" >&2; exit 1; }
 [ -x "${APP}/Contents/Resources/sing-box" ] || { echo "the app has no sing-box inside" >&2; exit 1; }
 
 WORK="${OUT}/pkg-work"
