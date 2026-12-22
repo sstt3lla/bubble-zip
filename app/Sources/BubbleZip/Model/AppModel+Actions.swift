@@ -566,6 +566,11 @@ extension AppModel {
         case "cleanest":
             if let i = data.subscriptions.firstIndex(where: { $0.id == data.activeVPNID }) { data.subscriptions[i].prefersCleanestStored = true }
         case "ip-flagged": world.proxyIPFlagged = true
+        case "choices":
+            data.settings.directRulesMovedToProxy = true
+            data.routing.setRoute(.vpn, for: AppTarget(path: "/Applications/Safari.app", name: "Safari"))
+            data.routing.setRoute(.direct, for: AppTarget(path: "/System/Applications/Music.app", name: "Music"))
+            data.routing.setRoute(.vpn, forSite: "example.com")
         case "conflicts":
             data = AppModel.newUserData()
             world.installed = false; world.running = false; world.wallLoaded = false

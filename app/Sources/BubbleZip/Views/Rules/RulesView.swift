@@ -35,11 +35,18 @@ struct RulesView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: Theme.Gap.section) {
-            AppRoutesView()
+            if model.data.mode == .proxy || model.data.mode == .vpn {
+                Text(model.data.mode == .proxy
+                     ? L("Proxy mode is on: everything goes through the proxy. The choices below work in Mixed mode.")
+                     : L("VPN mode is on: everything goes through the VPN. The choices below work in Mixed mode."))
+                    .font(Theme.Font.subheadline).foregroundStyle(Theme.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.Pad.sectionHeaderX)
+            }
 
-            FormSection(title: L("Everything Else")) {
-                FormRow(title: L("Everything else goes through"),
-                        subtitle: L("Apps and sites without a choice of their own")) {
+            FormSection(title: L("Default Route")) {
+                FormRow(title: L("Everything else goes through")) {
                     RowPicker(selection: $model.data.routing.defaultRoute, options: [
                         (.proxy, model.routeTitle(.proxy)), (.vpn, model.routeTitle(.vpn)), (.direct, L("Direct")),
                     ])
@@ -59,7 +66,7 @@ struct RulesView: View {
                 }
             }
 
-            FormSection(title: L("Rule Sets"), footer: L("For fine tuning. Your choices above come first, then rule sets from top to bottom: the first match wins. Drag to reorder.")) {
+            FormSection(title: L("Rule Sets"), footer: L("Checked from top to bottom, after the apps and websites below: the first match wins. Drag to reorder.")) {
                 ForEach(Array(model.data.routing.visibleRuleSets.enumerated()), id: \.element.id) { i, set in
                     if i > 0 { RowDivider() }
                     row(set)
@@ -91,6 +98,8 @@ struct RulesView: View {
                 .padding(.trailing, Theme.Pad.sectionHeaderX)
                 .frame(height: 28)
             }
+
+            AppRoutesView()
         }
         .sheet(isPresented: $newPreset) {
             NameSheet(title: L("New Preset"), placeholder: L("Work, Messengers…"), confirm: L("Create")) { name in

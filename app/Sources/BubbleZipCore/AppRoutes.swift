@@ -1,17 +1,15 @@
 import Foundation
 
-/// An installed app as the Apps screen sees it.
+/// An installed app the user can give a route of its own.
 public struct AppTarget: Hashable, Identifiable, Sendable {
     /// Path of the `.app` bundle.
     public var path: String
     public var name: String
-    /// Name of the main executable, the way older rules match it.
-    public var executable: String
 
     public var id: String { path }
 
-    public init(path: String, name: String, executable: String) {
-        self.path = path; self.name = name; self.executable = executable
+    public init(path: String, name: String) {
+        self.path = path; self.name = name
     }
 
     public var isSafari: Bool { path.hasSuffix("/Safari.app") }
@@ -27,22 +25,19 @@ public struct AppTarget: Hashable, Identifiable, Sendable {
 
     static let webKitPattern = #"^/System/.*/com\.apple\.WebKit\.Networking$"#
 
-    /// The programs whose connections stand for the app when we ask where it goes.
-    var programs: [(path: String, name: String)] {
-        if isSafari {
-            return [("/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking",
-                     "com.apple.WebKit.Networking")]
-        }
-        return [("\(path)/Contents/MacOS/\(executable)", executable),
-                ("\(path)/Contents/Frameworks/\(executable) Helper.app/Contents/MacOS/\(executable) Helper", "\(executable) Helper")]
-    }
-
     /// Escapes for a regular expression both Go (sing-box) and Foundation read alike.
     static func escape(_ s: String) -> String {
         s.reduce(into: "") { out, c in
             if #"\.+*?()|[]{}^$"#.contains(c) { out.append("\\") }
             out.append(c)
         }
+    }
+
+    /// The `.app` bundle a rule value made from `ruleValues` stands for, to show its icon.
+    public static func path(ofValue v: String) -> String? {
+        if v == webKitPattern { return "/Applications/Safari.app" }
+        guard v.hasPrefix("^/"), v.hasSuffix(".app/") else { return nil }
+        return String(v.dropFirst().dropLast()).replacingOccurrences(of: "\\", with: "")
     }
 
     /// Readable name of an app rule value: `^/Applications/Foo\.app/` is "Foo".
@@ -56,7 +51,7 @@ public struct AppTarget: Hashable, Identifiable, Sendable {
 }
 
 extension RuleSet {
-    /// The set behind the Apps and Websites lists. It is always checked first.
+    /// The set behind the “Apps and Websites” list. It is always checked first.
     public static let choicesID = UUID(uuidString: "B0BB1E00-0000-4000-8000-000000000001")!
     public var isChoices: Bool { id == Self.choicesID }
 }
@@ -77,35 +72,24 @@ extension RoutingSettings {
         choices.first { $0.kind == .app && $0.values == app.ruleValues }?.route
     }
 
-    /// Where the app's connections go now. Website rules can still send single sites elsewhere.
-    public func route(for app: AppTarget) -> RouteTarget { route(for: app, in: orderedRuleSets) }
-
-    private func route(for app: AppTarget, in sets: [RuleSet]) -> RouteTarget {
-        for set in sets where set.isEnabled && set.remote == nil {
-            for rule in set.rules where rule.isEnabled && rule.kind == .app && rule.sites.isEmpty {
-                if rule.values.contains(where: { value in app.programs.contains { Self.matches(value, $0) } }) { return rule.route }
-            }
-        }
-        return defaultRoute
-    }
-
-    private static func matches(_ value: String, _ program: (path: String, name: String)) -> Bool {
-        if value.hasPrefix("^") { return program.path.range(of: value, options: .regularExpression) != nil }
-        if value.hasPrefix("/") { return program.path == value }
-        return program.name == value
-    }
-
-    /// Sends an app somewhere. A choice equal to what the other rules say is not kept.
+    /// Sends an app somewhere, whatever the other rules say, until the choice is removed.
     public mutating func setRoute(_ route: RouteTarget, for app: AppTarget) {
-        var rules = choices.filter { !($0.kind == .app && $0.values == app.ruleValues) }
-        if self.route(for: app, in: ruleSets.filter { !$0.isChoices }) != route {
+        var rules = choices
+        if let i = rules.firstIndex(where: { $0.kind == .app && $0.values == app.ruleValues }) {
+            rules[i].route = route
+        } else {
             rules.append(Rule(name: app.name, kind: .app, values: app.ruleValues, route: route))
         }
         store(rules)
     }
 
-    /// Websites chosen by the user, in the order they were added.
-    public var chosenSites: [Rule] { choices.filter { $0.kind == .website } }
+    public mutating func setRoute(_ route: RouteTarget, forChoice id: UUID) {
+        store(choices.map { rule in
+            var rule = rule
+            if rule.id == id { rule.route = route }
+            return rule
+        })
+    }
 
     /// Adds a site or changes its route. False when the text is not a site address.
     @discardableResult

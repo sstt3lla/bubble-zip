@@ -3,212 +3,249 @@ import SwiftUI
 import UniformTypeIdentifiers
 import BubbleZipCore
 
-/// The main part of Rules: every app and any website, each with its own route.
-/// Picking a route is two clicks, and what goes directly stays on top.
+/// The apps and websites the user sent another way, and nothing else: whatever has no
+/// row here follows the rule sets and the default route.
 struct AppRoutesView: View {
     @Environment(AppModel.self) private var model
-    @State private var tab = Tab.apps
-    @State private var search = ""
-    @State private var apps: [AppTarget] = []
-    /// The order holds while the screen is open, so a row does not jump away
-    /// from under the pointer right after its route changes.
-    @State private var order: [String] = []
-    @State private var newSite = ""
-    @State private var newSiteRoute: RouteTarget?
-    @State private var siteError = false
+    @State private var addingApps = false
+    @State private var addingSite = false
 
-    enum Tab: Hashable { case apps, sites }
-
-    private var routing: RoutingSettings { model.data.routing }
+    private var choices: [Rule] { model.data.routing.choices }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Gap.stackMd) {
-            Picker("", selection: $tab) {
-                Text(L("Apps")).tag(Tab.apps)
-                Text(L("Websites")).tag(Tab.sites)
+        FormSection(title: L("Apps and Websites"),
+                    footer: L("Checked before the rule sets. A website works in every app and covers its subdomains. The Safari choice also covers web pages shown inside other apps, because macOS loads them with the same system process.")) {
+            ForEach(choices) { rule in
+                row(rule)
+                RowDivider(iconInset: true)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-
-            if model.data.mode == .proxy || model.data.mode == .vpn {
-                Text(model.data.mode == .proxy
-                     ? L("Proxy mode is on: everything goes through the proxy. The choices below work in Mixed mode.")
-                     : L("VPN mode is on: everything goes through the VPN. The choices below work in Mixed mode."))
-                    .font(Theme.Font.subheadline).foregroundStyle(Theme.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, Theme.Pad.sectionHeaderX)
-            }
-
-            switch tab {
-            case .apps: appList
-            case .sites: siteList
+            FormRow(title: choices.isEmpty ? L("Nothing chosen yet") : "") {
+                HStack(spacing: Theme.Gap.inlineMd) {
+                    Button(L("Add App…")) { addingApps = true }.capsuleButton()
+                    Button(L("Add Website…")) { addingSite = true }.capsuleButton()
+                }
             }
         }
-        .task { await load() }
-        .onChange(of: model.selectedTab) { _, tab in if tab == .rules { sort() } }
-        .onAppear { if model.options.sheet == "sites" { tab = .sites } }
+        .sheet(isPresented: $addingApps) { AddAppsSheet() }
+        .sheet(isPresented: $addingSite) { AddWebsiteSheet() }
+        .onAppear {
+            if model.options.sheet == "add-app" { addingApps = true }
+            if model.options.sheet == "add-site" { addingSite = true }
+        }
     }
 
-    // MARK: Apps
+    private func row(_ rule: Rule) -> some View {
+        HStack(spacing: Theme.Gap.inlineLg) {
+            if let path = rule.values.first.flatMap(AppTarget.path(ofValue:)), rule.kind == .app {
+                AppIconImage(path: path)
+            } else {
+                IconTile(icon: rule.kind == .app ? "filled/apps" : "filled/globe", tint: Theme.blue)
+            }
+            VStack(alignment: .leading, spacing: Theme.Gap.stackXxs) {
+                Text(verbatim: rule.name).font(Theme.Font.body).foregroundStyle(Theme.labelPrimary).lineLimit(1)
+                if rule.route == .direct {
+                    Text(directNote(rule)).font(Theme.Font.subheadline).foregroundStyle(Theme.orange)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            RowPicker(selection: Binding(get: { rule.route }, set: { model.data.routing.setRoute($0, forChoice: rule.id) }),
+                      options: model.routeOptions(including: rule.route))
+                .accessibilityLabel(L("Route for \(rule.name)"))
+            Button { model.data.routing.removeChoice(rule.id) } label: { Icon("outline/x", size: 14) }
+                .buttonStyle(.plain).foregroundStyle(Theme.labelSecondary)
+                .help(L("Remove")).accessibilityLabel(L("Remove"))
+        }
+        .padding(.horizontal, Theme.Pad.rowX)
+        .padding(.vertical, Theme.Pad.rowY)
+        .frame(minHeight: 40)
+    }
+
+    private func directNote(_ rule: Rule) -> String {
+        guard rule.kind == .app else { return L("This site sees your real IP address") }
+        return InstalledApps.browsers.contains(rule.name)
+            ? L("Every site you open in it sees your real IP address")
+            : L("This app sees your real IP address")
+    }
+}
+
+extension AppModel {
+    /// VPN is offered only when there is one, or when it is already chosen.
+    func routeOptions(including current: RouteTarget) -> [(RouteTarget, String)] {
+        RouteTarget.allCases
+            .filter { $0 != .vpn || current == .vpn || data.activeVPN != nil }
+            .map { ($0, routeTitle($0)) }
+    }
+
+    /// What a new choice most likely means: another route than the default one.
+    var suggestedRoute: RouteTarget {
+        if data.routing.defaultRoute == .proxy { return data.activeVPN != nil ? .vpn : .direct }
+        return .proxy
+    }
+}
+
+private struct AppIconImage: View {
+    let path: String
+    var body: some View {
+        // Safari in /Applications is a link: its own icon would carry an arrow.
+        Image(nsImage: NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: path).resolvingSymlinksInPath().path))
+            .resizable().frame(width: Theme.Size.iconTileSm, height: Theme.Size.iconTileSm)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Where the new choices go, the last row of both sheets.
+private struct RouteChoice: View {
+    @Binding var route: RouteTarget
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        FormSection {
+            FormRow(title: L("Route"), subtitle: route == .direct ? L("Direct shows your real IP address") : nil) {
+                RowPicker(selection: $route, options: model.routeOptions(including: route))
+            }
+        }
+    }
+}
+
+// MARK: - Add App
+
+struct AddAppsSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var apps: [AppTarget]?
+    @State private var picked: Set<String> = []
+    @State private var search = ""
+    @State private var route = RouteTarget.vpn
 
     private var shown: [AppTarget] {
-        let byPath = Dictionary(apps.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
-        let sorted = order.compactMap { byPath[$0] }
         let q = search.trimmingCharacters(in: .whitespaces)
-        return q.isEmpty ? sorted : sorted.filter { $0.name.localizedCaseInsensitiveContains(q) }
+        let all = (apps ?? []).filter { model.data.routing.chosenRoute(for: $0) == nil }
+        return q.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(q) }
     }
 
-    private var appList: some View {
-        VStack(alignment: .leading, spacing: Theme.Gap.stackSm) {
-            HStack(spacing: Theme.Gap.inlineMd) {
-                TextField("", text: $search, prompt: Text(L("Find an app")))
-                    .textFieldStyle(.roundedBorder)
-                Button(L("Add App…")) { addApp() }.capsuleButton()
-            }
-            VStack(spacing: 0) {
-                if shown.isEmpty {
-                    FormRow(title: apps.isEmpty ? L("Looking for apps…") : L("No app with this name"))
-                }
-                LazyVStack(spacing: 0) {
-                    ForEach(shown) { app in
-                        if app.id != shown.first?.id { RowDivider(iconInset: true) }
-                        row(app)
+    var body: some View {
+        SheetScaffold(title: L("Add App")) {
+            VStack(spacing: Theme.Gap.stackMd) {
+                TextField("", text: $search, prompt: Text(L("Find an app"))).textFieldStyle(.roundedBorder)
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        if shown.isEmpty {
+                            FormRow(title: apps == nil ? L("Looking for apps…") : L("No app with this name")) {}
+                        }
+                        ForEach(shown) { app in
+                            if app.id != shown.first?.id { RowDivider(iconInset: true) }
+                            row(app)
+                        }
                     }
                 }
+                .frame(height: 260)
+                .background(Theme.fillQuaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.section, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.section, style: .continuous))
+                RouteChoice(route: $route)
             }
-            .background(Theme.fillQuaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.section, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.section, style: .continuous))
-            Text(L("Direct means past the proxy and the VPN: that app sees your real IP address. The Safari choice also covers web pages shown inside other apps, because macOS loads them with the same system process."))
-                .font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
-                .padding(.horizontal, Theme.Pad.sectionHeaderX)
-                .fixedSize(horizontal: false, vertical: true)
+        } footer: {
+            Button(L("Other…"), action: chooseOther).capsuleButton()
+            Spacer()
+            Button(L("Cancel")) { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
+            Button(L("Add")) {
+                var routing = model.data.routing
+                for app in apps ?? [] where picked.contains(app.id) { routing.setRoute(route, for: app) }
+                model.data.routing = routing
+                dismiss()
+            }
+            .capsuleButton(prominent: true).keyboardShortcut(.defaultAction).disabled(picked.isEmpty)
+        }
+        .onAppear { route = model.suggestedRoute }
+        .task {
+            let sandbox = model.isSandbox
+            let found = await Task.detached(priority: .userInitiated) { InstalledApps.scan(sandbox: sandbox) }.value
+            apps = (apps ?? []) + found.filter { app in !(apps ?? []).contains { $0.path == app.path } }
         }
     }
 
     private func row(_ app: AppTarget) -> some View {
-        let route = routing.route(for: app)
-        return HStack(spacing: Theme.Gap.inlineLg) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
-                .resizable().frame(width: 28, height: 28)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Theme.Gap.stackXxs) {
+        Toggle(isOn: Binding(get: { picked.contains(app.id) },
+                             set: { if $0 { picked.insert(app.id) } else { picked.remove(app.id) } })) {
+            HStack(spacing: Theme.Gap.inlineLg) {
+                AppIconImage(path: app.path)
                 Text(verbatim: app.name).font(Theme.Font.body).foregroundStyle(Theme.labelPrimary)
-                if route == .direct {
-                    Text(Self.browsers.contains(app.name)
-                         ? L("Every site you open in it sees your real IP address")
-                         : L("This app sees your real IP address"))
-                        .font(Theme.Font.subheadline).foregroundStyle(Theme.orange)
-                } else if route == .block {
-                    Text(L("No internet for this app")).font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
-                }
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            RowPicker(selection: Binding(get: { route }, set: { model.data.routing.setRoute($0, for: app) }),
-                      options: options(including: route))
-                .accessibilityLabel(L("Route for \(app.name)"))
+            .contentShape(Rectangle())
         }
+        .toggleStyle(TrailingCheckbox())
         .padding(.horizontal, Theme.Pad.rowX)
         .padding(.vertical, Theme.Pad.rowY)
-        .frame(minHeight: 44)
     }
 
-    private static let browsers: Set<String> = [
-        "Safari", "Google Chrome", "Firefox", "Arc", "Brave Browser", "Microsoft Edge", "Opera", "Vivaldi", "Yandex", "Chromium", "Orion", "Tor Browser",
-    ]
-
-    private func options(including current: RouteTarget) -> [(RouteTarget, String)] {
-        RouteTarget.allCases
-            .filter { $0 != .vpn || current == .vpn || model.data.activeVPN != nil }
-            .map { ($0, model.routeTitle($0)) }
-    }
-
-    private func load() async {
-        let sandbox = model.isSandbox
-        let extra = model.data.settings.addedApps ?? []
-        apps = await Task.detached(priority: .userInitiated) { InstalledApps.scan(sandbox: sandbox, extra: extra) }.value
-        sort()
-    }
-
-    /// Direct first, then other personal choices, then the alphabet.
-    private func sort() {
-        let routing = routing
-        var ranks: [String: Int] = [:]
-        for app in apps {
-            if routing.route(for: app) == .direct { ranks[app.path] = 0 }
-            else { ranks[app.path] = routing.chosenRoute(for: app) != nil ? 1 : 2 }
-        }
-        let sorted = apps.sorted { (a: AppTarget, b: AppTarget) -> Bool in
-            let ra = ranks[a.path] ?? 2, rb = ranks[b.path] ?? 2
-            if ra != rb { return ra < rb }
-            return a.name.localizedStandardCompare(b.name) == .orderedAscending
-        }
-        order = sorted.map(\.path)
-    }
-
-    private func addApp() {
+    /// An app outside the usual folders.
+    private func chooseOther() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.applicationBundle]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.allowsMultipleSelection = true
         guard panel.runModal() == .OK else { return }
-        for url in panel.urls {
-            guard let app = InstalledApps.target(url) else { continue }
-            if !apps.contains(where: { $0.path == app.path }) {
-                apps.append(app)
-                model.data.settings.addedApps = (model.data.settings.addedApps ?? []) + [app.path]
-            }
-            order.removeAll { $0 == app.path }
-            order.insert(app.path, at: 0)
+        for app in panel.urls.compactMap(InstalledApps.target) {
+            if apps?.contains(where: { $0.path == app.path }) != true { apps = [app] + (apps ?? []) }
+            picked.insert(app.id)
         }
         search = ""
     }
+}
 
-    // MARK: Websites
-
-    private var siteRoute: RouteTarget { newSiteRoute ?? (model.data.activeVPN != nil ? .vpn : .direct) }
-
-    private var siteList: some View {
-        FormSection(footer: L("Works in every app and covers subdomains too. A site sent Direct sees your real IP address.")) {
-            ForEach(routing.chosenSites) { rule in
-                FormRow(title: rule.name, subtitle: rule.route == .direct ? L("This site sees your real IP address") : nil) {
-                    HStack(spacing: Theme.Gap.inlineMd) {
-                        RowPicker(selection: Binding(get: { rule.route }, set: { model.data.routing.setRoute($0, forSite: rule.name) }),
-                                  options: options(including: rule.route))
-                        Button { model.data.routing.removeChoice(rule.id) } label: { Image(systemName: "xmark") }
-                            .buttonStyle(.plain).foregroundStyle(Theme.labelSecondary)
-                            .help(L("Remove")).accessibilityLabel(L("Remove"))
-                    }
-                }
-                RowDivider()
-            }
-            HStack(spacing: Theme.Gap.inlineMd) {
-                TextField("", text: $newSite, prompt: Text(verbatim: "example.com"))
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit(addSite)
-                    .onChange(of: newSite) { siteError = false }
-                RowPicker(selection: Binding(get: { siteRoute }, set: { newSiteRoute = $0 }), options: options(including: siteRoute))
-                Button(L("Add"), action: addSite).capsuleButton()
-                    .disabled(newSite.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            .padding(.horizontal, Theme.Pad.rowX)
-            .padding(.vertical, Theme.Pad.rowYTwoLine)
-            if siteError {
-                Text(L("This does not look like a site address. Type it like example.com"))
-                    .font(Theme.Font.subheadline).foregroundStyle(Theme.red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding([.horizontal, .bottom], Theme.Pad.rowX)
-            }
+/// The whole row is clickable, with a native checkbox at the end.
+private struct TrailingCheckbox: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: Theme.Gap.inlineLg) {
+            configuration.label.onTapGesture { configuration.isOn.toggle() }
+            Toggle("", isOn: configuration.$isOn).labelsHidden().toggleStyle(.checkbox)
         }
     }
+}
 
-    private func addSite() {
-        if model.data.routing.setRoute(siteRoute, forSite: newSite) { newSite = "" } else { siteError = true }
+// MARK: - Add Website
+
+struct AddWebsiteSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var site = ""
+    @State private var route = RouteTarget.vpn
+    @State private var invalid = false
+
+    var body: some View {
+        SheetScaffold(title: L("Add Website")) {
+            VStack(alignment: .leading, spacing: Theme.Gap.stackMd) {
+                TextField("", text: $site, prompt: Text(verbatim: "example.com"))
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(add)
+                    .onChange(of: site) { invalid = false }
+                if invalid {
+                    Text(L("This does not look like a site address. Type it like example.com"))
+                        .font(Theme.Font.subheadline).foregroundStyle(Theme.red)
+                }
+                RouteChoice(route: $route)
+            }
+        } footer: {
+            Spacer()
+            Button(L("Cancel")) { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
+            Button(L("Add"), action: add).capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+                .disabled(site.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .onAppear { route = model.suggestedRoute }
+    }
+
+    private func add() {
+        if model.data.routing.setRoute(route, forSite: site) { dismiss() } else { invalid = true }
     }
 }
 
 /// Finds apps the user could want to route. Reads only names inside app bundles.
 enum InstalledApps {
-    static func scan(sandbox: Bool, extra: [String]) -> [AppTarget] {
+    static let browsers: Set<String> = [
+        "Safari", "Google Chrome", "Firefox", "Arc", "Brave Browser", "Microsoft Edge", "Opera", "Vivaldi", "Yandex", "Chromium", "Orion", "Tor Browser",
+    ]
+
+    static func scan(sandbox: Bool) -> [AppTarget] {
         let fm = FileManager.default
         let folders = sandbox ? ["/System/Applications"]
             : ["/Applications", "/Applications/Utilities", NSHomeDirectory() + "/Applications"]
@@ -223,16 +260,14 @@ enum InstalledApps {
                     .map { URL(fileURLWithPath: "/Applications/\(name)/\($0)") }
             }
             urls += ["/Applications/Safari.app", "/System/Applications/Mail.app"].map { URL(fileURLWithPath: $0) }
-            urls += extra.map { URL(fileURLWithPath: $0) }
         }
         var seen = Set<String>()
         return urls.compactMap(target).filter { seen.insert($0.path).inserted && $0.name != "Bubble Zip" }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     static func target(_ url: URL) -> AppTarget? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let file = url.deletingPathExtension().lastPathComponent
-        let exe = Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleExecutable") as? String
-        return AppTarget(path: url.path, name: file, executable: exe ?? file)
+        return AppTarget(path: url.path, name: url.deletingPathExtension().lastPathComponent)
     }
 }
