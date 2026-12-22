@@ -114,6 +114,14 @@ The app drives the same service as the kit (`com.local.singbox`, `/Library/Appli
 
 The package carries everything the app runs: the app, the helper, `bubblezip-mcp`, sing-box, Xray and the rule databases. Users download nothing else. A release build and the package script fail when a part is missing: do not remove those checks. A new dependency goes into `fetch-vendor.sh`, `vendor.lock`, the bundle and these checks.
 
+## How to release
+
+1. Raise the version (`build-app.sh`, `AppModel.swift`, `BubbleZipMCP/main.swift`, both READMEs), write `scripts/app/release-notes.md`, merge into `main`.
+2. On a Mac, on the latest `main`: `scripts/app/release.sh <version>`. It tests, builds the universal package, uploads it to a draft release and starts `publish.yml`.
+3. `publish.yml` runs on Linux: it checks the package against the checksum from step 2, signs it with the update key (a repository secret that never leaves GitHub) and publishes. A published version is never replaced.
+
+No Mac at hand: run `release.yml` by hand on `main`; it builds on a GitHub Mac runner.
+
 ## Before a public release
 
 1. Choose the GitHub repository; set `BZ_UPDATE_REPO` and `BZ_LINKS_ACTIVE=true`; publish releases with a `Bubble-Zip-<version>.pkg` asset (a `.zip` works only for Developer ID builds).
