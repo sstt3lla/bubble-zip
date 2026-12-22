@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to build (for example 2.5.0)"
+        description: "Version to build (for example 2.6.0)"
         required: true
-        default: "2.5.0"
+        default: "2.6.0"
       publish_release:
         description: "Publish GitHub Release for this version"
         type: boolean
@@ -37,6 +37,9 @@ jobs:
           xcodebuild -version
           swift --version
           xcrun --show-sdk-path
+
+      - name: Check the translations
+        run: python3 scripts/app/l10n-keys.py
 
       - name: Run unit tests
         run: |
@@ -194,8 +197,10 @@ jobs:
             gh release upload "${TAG}" "${PKG}" "${SHA}" "${SIG}" --clobber
           else
           cat > notes.md <<'NOTES'
-          ## What's new in 2.5.0
+          ## What's new in 2.6.0
 
+          - The wall comes up first after a restart and stays up if the proxy stops: other apps do not see your real address
+          - All traffic goes through the proxy by default; turning the protection off asks for confirmation
           - Ping is shown only for the connection in use and measured through it: no more fake 2–5 ms
           - IP score for every enabled proxy, checked right after you add or edit it, with live progress
           - Check Again works: each source shows a loader, then its answer; errors are visible
@@ -203,6 +208,9 @@ jobs:
           - The app checks for updates at every launch and every 6 hours and tells you once per version
 
           ### Added
+          - A check with a clear verdict: what is protected, what is not and which sites open
+          - Suggestions for your country, plain messages instead of technical ones
+          - English and Russian, with a built-in guide
           - Page titles on Connections, Rules and Settings
           - Side tab bar as a small glass pill: a dot per tab that opens into icons
           - Scores for proxies you are not using, measured through their own connection

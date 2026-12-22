@@ -3,8 +3,11 @@ import BubbleZipCore
 import SwiftUI
 
 extension SupportConfig {
-    static let fallback = SupportConfig(title: "Support Bubble Zip", message: "", amountsUSD: [5, 10, 20, 50],
-                                        defaultAmountUSD: 10, currencies: [])
+    static var fallback: SupportConfig {
+        SupportConfig(title: L("Support Bubble Zip"),
+                      message: L("Bubble Zip is free. If it helps you, you can support its development with crypto."),
+                      amountsUSD: [5, 10, 20, 50], defaultAmountUSD: 10, currencies: [])
+    }
 
     static func load() -> SupportConfig {
         guard let url = IconCache.bundle.url(forResource: "support", withExtension: "json", subdirectory: "Support"),
@@ -20,7 +23,7 @@ struct SupportButton: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Button("Support project") { open = true }
+        Button(L("Support project")) { open = true }
             .capsuleButton(prominent: true)
             .controlSize(.small)
             .sheet(isPresented: $open) { SupportSheet() }
@@ -49,9 +52,9 @@ struct SupportSheet: View {
     var body: some View {
         VStack(spacing: 20) {
             VStack(spacing: Theme.Gap.stackXs) {
-                Text(config.title).font(Theme.Font.title2).foregroundStyle(Theme.labelPrimary)
+                Text(verbatim: LKey(config.title)).font(Theme.Font.title2).foregroundStyle(Theme.labelPrimary)
                 if !config.message.isEmpty {
-                    Text(config.message).font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
+                    Text(verbatim: LKey(config.message)).font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -75,8 +78,8 @@ struct SupportSheet: View {
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
             .padding(12)
-            .help("Close")
-            .accessibilityLabel("Close")
+            .help(L("Close"))
+            .accessibilityLabel(L("Close"))
         }
         .onAppear {
             currencyID = config.currencies.first?.id ?? ""
@@ -95,7 +98,7 @@ struct SupportSheet: View {
             ForEach(config.amountsUSD.map { Int?.some($0) } + [nil], id: \.self) { value in
                 let on = amount == value
                 Button { amount = value } label: {
-                    Text(verbatim: value.map { "$\($0)" } ?? "Custom")
+                    Text(verbatim: value.map { "$\($0)" } ?? L("Custom"))
                         .font(Theme.Font.bodyMedium)
                         .foregroundStyle(on ? Color.white : Theme.labelPrimary)
                         .frame(minWidth: 46, maxWidth: value == nil ? .infinity : 46, minHeight: 28)
@@ -132,7 +135,7 @@ struct SupportSheet: View {
             .menuIndicator(.hidden)
             .fixedSize()
         } else {
-            Text("None yet").foregroundStyle(Theme.labelTertiary)
+            Text(L("None yet")).foregroundStyle(Theme.labelTertiary)
         }
     }
 
@@ -166,14 +169,14 @@ struct SupportSheet: View {
     private var choice: some View {
         VStack(spacing: 12) {
             HStack {
-                Text("Currency").font(Theme.Font.body).foregroundStyle(Theme.labelPrimary)
+                Text(L("Currency")).font(Theme.Font.body).foregroundStyle(Theme.labelPrimary)
                 Spacer()
                 currencyMenu
             }
             if currency?.amountURI != nil {
                 // The title above: five choices do not fit beside it.
                 VStack(alignment: .leading, spacing: Theme.Gap.stackSm) {
-                    Text("Amount").font(Theme.Font.body).foregroundStyle(Theme.labelPrimary)
+                    Text(L("Amount")).font(Theme.Font.body).foregroundStyle(Theme.labelPrimary)
                     amountChoice
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -184,7 +187,7 @@ struct SupportSheet: View {
     private var addressPill: some View {
         HStack(spacing: 8) {
             let known = currency?.address.isEmpty == false
-            Text(verbatim: known ? currency!.address : "Coming soon")
+            Text(verbatim: known ? currency!.address : L("Coming soon"))
                 .font(.system(size: 15, design: .monospaced))
                 .foregroundStyle(Self.quiet)
                 .lineLimit(1).truncationMode(.middle)
@@ -202,8 +205,8 @@ struct SupportSheet: View {
             .onHover { copyHovered = $0 }
             .animation(.easeOut(duration: 0.12), value: copyHovered)
             .disabled(!known)
-            .help(copied ? "Copied" : "Copy address")
-            .accessibilityLabel(copied ? "Copied" : "Copy address")
+            .help(copied ? L("Copied") : L("Copy Address"))
+            .accessibilityLabel(copied ? L("Copied") : L("Copy Address"))
         }
         .padding(.leading, 16)
         .padding(.trailing, 8)
@@ -236,7 +239,7 @@ struct SupportSheet: View {
         } else {
             VStack(spacing: Theme.Gap.stackSm) {
                 Icon("outline/qrcode", size: 40).foregroundStyle(Theme.labelTertiary)
-                Text("QR code coming soon").font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
+                Text(L("QR code coming soon")).font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
             }
         }
     }

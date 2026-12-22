@@ -77,7 +77,8 @@ extension AppModel {
     /// checked on the side; a VPN server only when it is the one in use.
     func canCheckIPScore(_ t: ScoreTarget) -> Bool {
         if isLive(t) { return true }
-        guard snapshot.singBoxAvailable else { return false }
+        // A pause closes what goes through the proxy, checks included.
+        guard data.pause == nil, snapshot.singBoxAvailable else { return false }
         switch t {
         case .proxy(let id): return data.proxies.contains { $0.id == id && $0.isEnabled }
         case .vpn: return t == vpnScoreTarget && !snapshot.serviceRunning
@@ -98,7 +99,9 @@ extension AppModel {
     }
 
     /// The background pass: whatever is due, one after another.
+    /// Only behind a running protection: on its own the app never goes out directly.
     func refreshIPScores() async {
+        guard mayUseNetwork else { return }
         for target in scoreTargets where isDue(target) { await checkIPScore(target, force: false) }
     }
 
@@ -110,7 +113,7 @@ extension AppModel {
         scoreRetry[key] = nil
         latency[id.uuidString] = nil
         saveIPScores()
-        Task { [weak self] in await self?.testProxy(id) }
+        Task { [weak self] in await self?.testProxy(id, quiet: true) }
         // The delay lets the service take the new settings first.
         Task { [weak self] in await self?.checkIPScore(.proxy(id), force: false, after: 1.5) }
     }
@@ -137,7 +140,8 @@ extension AppModel {
     private func runIPScore(_ target: ScoreTarget, force: Bool) async {
         // While the service is restarting it would answer for the old connection.
         for _ in 0..<60 where transitioning { try? await Task.sleep(for: .milliseconds(300)) }
-        guard canCheckIPScore(target) else { return }
+        // Not asked for by the user: only while the protection works.
+        guard force || mayUseNetwork, canCheckIPScore(target) else { return }
         let key = target.key, live = isLive(target)
         scoreErrors[key] = nil
         if !live {
@@ -176,12 +180,12 @@ extension AppModel {
         let selfAnswer: Data
         do { selfAnswer = try await engine.probe(IPPassport.selfLookup, via: route) }
         catch {
-            if !outdated() { scoreFailed(key, "No answer through this connection (\(error.localizedDescription)). Check that the proxy or VPN works.") }
+            if !outdated() { scoreFailed(key, L("No answer through this connection (\(error.localizedDescription)). Check that the proxy or VPN works.")) }
             return
         }
         guard !outdated() else { return }
         guard let ip = IPPassport.exitIP(from: selfAnswer) else {
-            scoreFailed(key, "The connection answered, but the exit address could not be read.")
+            scoreFailed(key, L("The connection answered, but the exit address could not be read."))
             return
         }
         scoreExitChecked[key] = Date()
@@ -215,6 +219,7 @@ extension AppModel {
         }
         guard !outdated() else { return }
         var report = IPPassport.evaluate(ip: ip, answers: answers, failures: failures, expectHosting: route == .vpn)
+        report.sites = await checkSites(via: route)
         // A warning the user hid stays hidden for the same address.
         if let old, old.ipHash == report.ipHash { report.warningDismissed = old.warningDismissed }
         scoreRetry[key] = nil
@@ -226,9 +231,31 @@ extension AppModel {
         }
     }
 
+    /// Opens a few well-known sites through the connection. Any HTTP answer
+    /// means the site is reachable; the score does not depend on it.
+    private func checkSites(via route: RouteTarget) async -> [IPPassport.SiteCheck] {
+        var out: [String: IPPassport.SiteCheck] = [:]
+        await withTaskGroup(of: IPPassport.SiteCheck.self) { group in
+            for site in IPPassport.sites {
+                group.addTask { [engine] in
+                    let clock = ContinuousClock(), start = clock.now
+                    func ms() -> Int { Int((clock.now - start) / .milliseconds(1)) }
+                    do {
+                        _ = try await engine.probe(site.url, via: route)
+                        return .init(name: site.name, ms: ms())
+                    } catch LinkError.http(let code) {
+                        return .init(name: site.name, ms: ms(), httpError: code)
+                    } catch { return .init(name: site.name, ms: nil) }
+                }
+            }
+            for await r in group { out[r.name] = r }
+        }
+        return IPPassport.sites.compactMap { out[$0.name] }
+    }
+
     func scoreName(_ t: ScoreTarget) -> String {
         switch t {
-        case .proxy(let id): return data.proxies.first { $0.id == id }?.name ?? "Proxy"
+        case .proxy(let id): return data.proxies.first { $0.id == id }?.name ?? L("The proxy")
         case .vpn(let id, let server):
             let s = data.subscriptions.first { $0.id == id }
             return [s?.name, s?.servers.first { $0.id == server }?.name].compactMap { $0 }.joined(separator: " · ")
@@ -246,9 +273,9 @@ extension AppModel {
         for t in [proxyScoreTarget, vpnScoreTarget].compactMap({ $0 }) {
             guard let r = ipScores[t.key], r.level == .flagged, !r.warningDismissed else { continue }
             out.append(Issue(id: "ipscore-\(t.key)", severity: .warning,
-                             title: "\(scoreName(t)): the address looks flagged\(r.score.map { " (score \($0))" } ?? "")",
-                             message: r.notes.first ?? r.summary,
-                             actionTitle: "Details", action: .showConnections))
+                             title: L("\(scoreName(t)): bad address"),
+                             message: r.findings.first.map { "\($0.title). \($0.meaning)" } ?? r.summary,
+                             actionTitle: L("Details"), action: .showConnections, canDismiss: true))
         }
         return out
     }

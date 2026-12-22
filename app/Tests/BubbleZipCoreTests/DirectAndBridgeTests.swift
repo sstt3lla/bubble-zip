@@ -34,7 +34,8 @@ import Testing
 
     // MARK: Apple
 
-    @Test(arguments: [RoutingMode.mixed, .proxy, .vpn]) func appleNeedsProgramAndAddress(mode: RoutingMode) throws {
+    // "Proxy only" and "VPN only" have no Apple exception at all: see LeakTests.
+    @Test(arguments: [RoutingMode.mixed]) func appleNeedsProgramAndAddress(mode: RoutingMode) throws {
         let (d, s) = try sample()
         let direct = rules(try service(d, s, mode).singBox).filter {
             $0["outbound"] == "direct" && $0["domain_suffix"]?.stringArray.contains("apple.com") == true

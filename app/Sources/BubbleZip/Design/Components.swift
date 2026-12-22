@@ -162,10 +162,10 @@ struct LatencyLabel: View {
 
     var text: String {
         switch state {
-        case .value(let ms): "\(ms) ms"
-        case .notInUse: "Not in use"
-        case .timeout: "Timeout"
-        case .testing: "Testing"
+        case .value(let ms): L("\(ms) ms")
+        case .notInUse: L("Not in use")
+        case .timeout: L("Timeout")
+        case .testing: L("Testing")
         case .custom(let s, _): s
         }
     }
@@ -263,10 +263,12 @@ struct RowPicker<T: Hashable>: View {
 
 struct IssueBannerView: View {
     let issue: Issue
+    var onTurnOff: (() -> Void)?
+    var onDismiss: (() -> Void)?
     var onAction: () -> Void
 
     var body: some View {
-        let color = issue.severity.color
+        let color = issue.canDismiss && issue.severity == .info ? Theme.gray : issue.severity.color
         HStack(alignment: .center, spacing: Theme.Gap.inlineLg) {
             Icon(issue.severity.icon, size: 16).foregroundStyle(color)
             VStack(alignment: .leading, spacing: Theme.Gap.stackXxs) {
@@ -277,8 +279,18 @@ struct IssueBannerView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if issue.offersTurnOff, let onTurnOff {
+                Button(L("Turn Off…"), action: onTurnOff).capsuleButton().controlSize(.regular)
+            }
             if let title = issue.actionTitle {
                 Button(title, action: onAction).capsuleButton().controlSize(.regular)
+            }
+            if issue.canDismiss, let onDismiss {
+                Button(action: onDismiss) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.labelSecondary)
+                    .help(L("Close this note"))
+                    .accessibilityLabel(L("Close this note"))
             }
         }
         .padding(Theme.Pad.banner)
@@ -332,7 +344,7 @@ struct LinkField: View {
                 }
             }
             if !text.isEmpty {
-                RevealButton(title: "Link") { text }
+                RevealButton(title: L("Link")) { text }
             }
         }
         .padding(.horizontal, Theme.Pad.fieldX)

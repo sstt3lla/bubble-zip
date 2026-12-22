@@ -32,7 +32,7 @@ struct SupportQRView: View {
             if !Task.isCancelled { start = nil }
         }
         .accessibilityElement()
-        .accessibilityLabel("QR code of the payment address")
+        .accessibilityLabel(L("QR code of the payment address"))
     }
 
     private func draw(_ context: inout GraphicsContext, side: CGFloat, t: Double) {

@@ -91,7 +91,7 @@ import Testing
         #expect(!(p["route"]?["rules"]?.arrayValue ?? []).contains { $0["outbound"] == "vpn-auto" && $0["inbound"] == nil })
         let v = try build(d, s, .vpn)
         #expect(v["route"]?["final"] == "vpn-auto")
-        #expect(v["dns"]?["servers"]?.arrayValue?.last?["detour"] == "isp-main")
+        #expect(v["dns"]?["servers"]?.arrayValue?.last?["detour"] == "vpn-auto")
     }
 
     @Test func manualServerBecomesSelectorDefault() throws {

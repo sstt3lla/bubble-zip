@@ -24,8 +24,8 @@ struct AddConnectionSheet: View {
     var detected: DetectedLink { LinkParser.detect(link, proxyScheme: scheme) }
 
     var body: some View {
-        SheetScaffold(title: "Add Connection",
-                      message: "Paste a proxy address as your provider gave it, a VLESS link or a subscription link (a Happ link works too).") {
+        SheetScaffold(title: L("Add Connection"),
+                      message: L("Paste a proxy address as your provider gave it, a VLESS link or a subscription link (a Happ link works too).")) {
             VStack(spacing: Theme.Gap.stackMd) {
                 LinkField(text: $link, prompt: kind == .vpn ? "https://…, happ://… or vless://…" : "user:password@host:port")
                 ConnectionPreview(link: link, scheme: $scheme, name: $name, nameEdited: $nameEdited, interval: $interval, state: $preview)
@@ -35,16 +35,16 @@ struct AddConnectionSheet: View {
                 }
             }
         } footer: {
-            Button("Scan QR Code…") { scanQR() }
+            Button(L("Scan QR Code…")) { scanQR() }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.link)
                 .font(Theme.Font.bodyMedium)
             Spacer()
-            Button("Cancel") { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
+            Button(L("Cancel")) { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
             Button {
                 Task { await add() }
             } label: {
-                if saving { ProgressView().controlSize(.small).frame(width: 30) } else { Text("Add") }
+                if saving { ProgressView().controlSize(.small).frame(width: 30) } else { Text(L("Add")) }
             }
             .capsuleButton(prominent: true)
             .keyboardShortcut(.defaultAction)
@@ -88,9 +88,9 @@ struct AddConnectionSheet: View {
     private func scanQR() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
-        panel.message = "Choose a picture of the QR code"
+        panel.message = L("Choose a picture of the QR code")
         guard panel.runModal() == .OK, let url = panel.url, let text = QRReader.read(url) else {
-            if panel.url != nil { error = "No QR code was found in this picture." }
+            if panel.url != nil { error = L("No QR code was found in this picture.") }
             return
         }
         link = text
@@ -128,17 +128,17 @@ struct ConnectionPreview: View {
                 FormSection {
                     if case .proxy = detected {
                         // Providers give a bare address; the user says what kind it is.
-                        FormRow(title: "Proxy type", icon: "filled/server", tint: Theme.blue) {
+                        FormRow(title: L("Proxy type"), icon: "filled/server", tint: Theme.blue) {
                             RowPicker(selection: $scheme, options: ProxyScheme.allCases.map { ($0, $0.title) })
                         }
                     } else {
-                        FormRow(title: "Detected", icon: isVPN(detected) ? "filled/shield-lock" : "filled/server",
+                        FormRow(title: L("Detected"), icon: isVPN(detected) ? "filled/shield-lock" : "filled/server",
                                 tint: isVPN(detected) ? Theme.purple : Theme.blue) {
                             Text(detected.kindTitle).font(Theme.Font.body).foregroundStyle(Theme.labelSecondary)
                         }
                     }
                     RowDivider()
-                    FormRow(title: "Name") {
+                    FormRow(title: L("Name")) {
                         TextField("", text: Binding(get: { name }, set: { name = $0; nameEdited = true }))
                             .textFieldStyle(.plain)
                             .multilineTextAlignment(.trailing)
@@ -147,17 +147,17 @@ struct ConnectionPreview: View {
                     }
                     if case .proxy(let p) = detected {
                         RowDivider()
-                        FormRow(title: "Address") {
+                        FormRow(title: L("Address")) {
                             Text(verbatim: "\(ProxyConnection(name: "", host: p.host, port: p.port).maskedHost):\(p.port)")
                                 .font(Theme.Font.mono).foregroundStyle(Theme.labelSecondary)
                         }
                     }
                     if isVPN(detected) {
                         RowDivider()
-                        FormRow(title: "Servers") { serversValue }
+                        FormRow(title: L("Servers")) { serversValue }
                         if case .subscription = detected, showInterval {
                             RowDivider()
-                            FormRow(title: "Update every") {
+                            FormRow(title: L("Update every")) {
                                 RowPicker(selection: $interval, options: UpdateInterval.allCases.map { ($0, $0.title) })
                             }
                         }
@@ -177,7 +177,7 @@ struct ConnectionPreview: View {
         case .loading: ProgressView().controlSize(.small)
         case .loaded(let l):
             let ok = l.servers.filter(\.isSupported).count
-            Text(ok == l.servers.count ? "\(ok) found" : "\(l.servers.count) found · \(ok) supported")
+            Text(ok == l.servers.count ? L("\(ok) found") : L("\(l.servers.count) found · \(ok) supported"))
                 .font(Theme.Font.body).foregroundStyle(ok == 0 ? Theme.red : Theme.labelSecondary)
         case .failed(let e): Text(e).font(Theme.Font.callout).foregroundStyle(Theme.red).lineLimit(2)
         case .idle: Text("—").foregroundStyle(Theme.labelTertiary)
@@ -211,12 +211,12 @@ struct ConnectionPreview: View {
         switch d {
         case .proxy(let p):
             if let n = p.name, !n.isEmpty { return n }
-            return model.data.proxies.isEmpty ? "Main Proxy" : "Proxy \(model.data.proxies.count + 1)"
+            return model.data.proxies.isEmpty ? L("Main Proxy") : L("Proxy \(model.data.proxies.count + 1)")
         case .vless(let s): return s.name
         case .subscription(let url):
             let host = url.host ?? "VPN"
             let label = host.split(separator: ".").first.map(String.init) ?? host
-            return label.prefix(1).uppercased() + label.dropFirst() + " VPN"
+            return label.prefix(1).uppercased() + label.dropFirst() + L(" VPN")
         case .invalid: return ""
         }
     }
@@ -241,43 +241,43 @@ struct EditProxySheet: View {
     @State private var portText = ""
 
     var body: some View {
-        SheetScaffold(title: "Edit Proxy") {
+        SheetScaffold(title: L("Edit Proxy")) {
             FormSection {
-                field("Name", text: $proxy.name)
+                field(L("Name"), text: $proxy.name)
                 RowDivider()
-                FormRow(title: "Type") {
+                FormRow(title: L("Type")) {
                     RowPicker(selection: $proxy.scheme, options: ProxyScheme.allCases.map { ($0, $0.title) })
                 }
                 RowDivider()
-                FormRow(title: "Host") { SecretField(title: "Host", text: $proxy.host, prompt: LinkMask.host(proxy.host)) }
+                FormRow(title: L("Host")) { SecretField(title: L("Host"), text: $proxy.host, prompt: LinkMask.host(proxy.host)) }
                 RowDivider()
-                field("Port", text: $portText, mono: true)
+                field(L("Port"), text: $portText, mono: true)
                 RowDivider()
-                FormRow(title: "User name") {
-                    SecretField(title: "User name", text: Binding(get: { proxy.username ?? "" }, set: { proxy.username = $0.isEmpty ? nil : $0 }),
-                                prompt: proxy.username == nil ? "None" : "")
+                FormRow(title: L("User name")) {
+                    SecretField(title: L("User name"), text: Binding(get: { proxy.username ?? "" }, set: { proxy.username = $0.isEmpty ? nil : $0 }),
+                                prompt: proxy.username == nil ? L("None") : "")
                 }
                 RowDivider()
-                FormRow(title: "Password") {
+                FormRow(title: L("Password")) {
                     HStack(spacing: Theme.Gap.inlineSm) {
-                        SecureField("", text: $password, prompt: Text(proxy.hasPassword ? "Unchanged" : "None"))
+                        SecureField("", text: $password, prompt: Text(proxy.hasPassword ? L("Unchanged") : L("None")))
                             .textFieldStyle(.plain).multilineTextAlignment(.trailing).frame(maxWidth: 200)
-                        RevealButton(title: "Password") {
+                        RevealButton(title: L("Password")) {
                             password.isEmpty ? ((try? model.secrets.get(proxy.secretKey)) ?? nil) : password
                         }
                         .disabled(!proxy.hasPassword && password.isEmpty)
                     }
                 }
                 RowDivider()
-                field("Country", text: Binding(get: { proxy.country ?? "" }, set: { proxy.country = $0.isEmpty ? nil : $0 }))
+                field(L("Country"), text: Binding(get: { proxy.country ?? "" }, set: { proxy.country = $0.isEmpty ? nil : $0 }))
             }
-            Text("Address, user and password are kept in the Keychain, never shown in screenshots or to AI agents.").font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
+            Text(L("Address, user and password are kept in the Keychain, never shown in screenshots or to AI agents.")).font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
         } footer: {
-            Button("Delete") { dismiss(); model.confirmDeleteProxy(proxy) }
+            Button(L("Delete")) { dismiss(); model.confirmDeleteProxy(proxy) }
                 .buttonStyle(.plain).foregroundStyle(Theme.red).font(Theme.Font.bodyMedium)
             Spacer()
-            Button("Cancel") { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
-            Button("Save") {
+            Button(L("Cancel")) { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
+            Button(L("Save")) {
                 proxy.port = Int(portText) ?? proxy.port
                 model.updateProxy(proxy, newPassword: password.isEmpty ? nil : password)
                 dismiss()
@@ -309,28 +309,28 @@ struct EditSubscriptionSheet: View {
     @State private var original = ""
 
     var body: some View {
-        SheetScaffold(title: "Edit \(subscription.kind == .single ? "VPN Server" : "Subscription")") {
+        SheetScaffold(title: subscription.kind == .single ? L("Edit VPN Server") : L("Edit Subscription")) {
             LinkField(text: $link, prompt: "https://… or vless://…")
             FormSection {
-                FormRow(title: "Name") {
+                FormRow(title: L("Name")) {
                     TextField("", text: $subscription.name).textFieldStyle(.plain).multilineTextAlignment(.trailing)
                         .foregroundStyle(Theme.labelSecondary).frame(maxWidth: 220)
                 }
                 if subscription.kind == .subscription {
                     RowDivider()
-                    FormRow(title: "Update every") {
+                    FormRow(title: L("Update every")) {
                         RowPicker(selection: $subscription.updateInterval, options: UpdateInterval.allCases.map { ($0, $0.title) })
                     }
                 }
             }
-            Text("The link is kept in the Keychain. New servers are announced, never applied silently.")
+            Text(L("The link is kept in the Keychain. New servers are announced, never applied silently."))
                 .font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
         } footer: {
-            Button("Delete") { dismiss(); model.confirmDeleteSubscription(subscription) }
+            Button(L("Delete")) { dismiss(); model.confirmDeleteSubscription(subscription) }
                 .buttonStyle(.plain).foregroundStyle(Theme.red).font(Theme.Font.bodyMedium)
             Spacer()
-            Button("Cancel") { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
-            Button("Save") {
+            Button(L("Cancel")) { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
+            Button(L("Save")) {
                 if let i = model.data.subscriptions.firstIndex(where: { $0.id == subscription.id }) {
                     model.data.subscriptions[i].name = subscription.name
                     model.data.subscriptions[i].updateInterval = subscription.updateInterval

@@ -19,10 +19,10 @@ public struct KitConfigBuilder {
         public var errorDescription: String? {
             switch self {
             case .unknownDefaultOutbound(let ob, let tags):
-                "The default route '\(ob)' is not among the active connections: \(tags.joined(separator: ", "))"
+                L("The default route '\(ob)' is not among the active connections: \(tags.joined(separator: ", "))")
             case .missingRuleSet(let path):
-                "Rule database \(path) is missing. Update presets first."
-            case .badProxyURL(let tag): "The address of \(tag) cannot be read"
+                L("Rule database \(path) is missing. Update presets first.")
+            case .badProxyURL(let tag): L("The address of \(tag) cannot be read")
             }
         }
     }
@@ -138,6 +138,33 @@ public struct KitConfigBuilder {
                            "process_name", "process_path", "process_path_regex", "port", "network",
                            "protocol"] // app: protocol
 
+    /// The lookup that belongs to one route rule: a direct rule asks the direct
+    /// server, any other asks through the proxy. Addresses are not known yet at this
+    /// point, so conditions on them are left out. A direct rule that also depends on
+    /// a port or protocol gets no lookup of its own: that would open more than the rule does.
+    static func dnsRule(for item: JSONValue, activeTags: Set<String>) -> JSONValue? {
+        let target = item["outbound"]?.stringValue ?? ""
+        guard target == "block" || activeTags.contains(target) else { return nil }
+        let direct = target == "direct"
+        if direct, ["port", "port_range", "protocol", "network"].contains(where: { item[$0]?.isTruthy ?? false }) { return nil }
+        var names: [String: JSONValue] = [:]
+        for key in ["domain", "domain_suffix", "domain_keyword", "domain_regex"] {
+            if let value = item[key], value.isTruthy { names[key] = value }
+        }
+        let sites = (item["rule_set"]?.stringArray ?? []).filter { !$0.hasPrefix("geoip-") }
+        if !sites.isEmpty { names["rule_set"] = .array(sites.map(JSONValue.string)) }
+        let hasAddresses = (item["ip_cidr"]?.isTruthy ?? false) || (item["ip_is_private"]?.isTruthy ?? false)
+            || (item["rule_set"]?.stringArray ?? []).contains { $0.hasPrefix("geoip-") }
+        // Only an address decides here, so the name says nothing about the route.
+        if names.isEmpty, hasAddresses { return nil }
+        for key in ["process_name", "process_path", "process_path_regex"] {
+            if let value = item[key], value.isTruthy { names[key] = value }
+        }
+        guard !names.isEmpty else { return nil }
+        names["server"] = direct ? "dns-direct" : "dns-proxy"
+        return .object(names)
+    }
+
     public func build(routes: JSONValue, proxies: [(String, JSONValue)], mode: Mode) throws -> JSONValue {
         let ob = try buildOutbounds(proxies)
         let activeTags = ob.activeTags
@@ -158,9 +185,15 @@ public struct KitConfigBuilder {
         let dnsCfg = routes["dns"] ?? [:]
         let directDNS = dnsCfg["direct_server"]?.stringValue ?? "77.88.8.8"
         let proxyDNS = dnsCfg["proxy_server"]?.stringValue ?? "1.1.1.1"
-        let blockedDetour = activeTags.contains("vpn-auto") ? "vpn-auto" : "direct"
+        // app: `dns_by_rules`. Names follow the rules and are encrypted on the way.
+        let dnsByRules = routes["dns_by_rules"]?.isTruthy ?? false
+        let blockedDetour = activeTags.contains("vpn-auto") ? "vpn-auto" : (dnsByRules ? "blocked" : "direct")
         let proxyDetour = activeTags.contains("isp-main") ? "isp-main" : (blocksByDefault ? blockedDetour : defaultOb)
         var dnsServers: [JSONValue] = [["tag": "dns-direct", "type": "udp", "server": .string(directDNS)]]
+        if dnsByRules {
+            dnsServers = [["tag": "dns-direct", "type": "https", "server": .string(directDNS),
+                           "tls": ["enabled": true, "server_name": "common.dot.dns.yandex.net"]]]
+        }
         if proxyDetour == "direct" {
             dnsServers.append(["tag": "dns-proxy", "type": "https", "server": .string(proxyDNS)])
         } else {
@@ -187,7 +220,21 @@ public struct KitConfigBuilder {
         if !protected.isEmpty {
             dnsRules.append(["domain_suffix": .array(protected.map(JSONValue.string)), "server": "dns-proxy"])
         }
-        if !directDomains.isEmpty || !directSuffixes.isEmpty {
+        if dnsByRules {
+            if !ob.serverDomains.isEmpty {
+                dnsRules.append(["domain": .array(Set(ob.serverDomains).sorted().map(JSONValue.string)), "server": "dns-direct"])
+            }
+            for item in rules where enabled(item) {
+                if let rule = Self.dnsRule(for: item, activeTags: activeTags) {
+                    dnsRules.append(rule)
+                    usedRuleSets.formUnion(rule["rule_set"]?.stringArray ?? [])
+                }
+            }
+            let suffixes = routes["dns_direct_suffixes"]?.stringArray ?? []
+            if !suffixes.isEmpty {
+                dnsRules.append(["domain_suffix": .array(suffixes.map(JSONValue.string)), "server": "dns-direct"])
+            }
+        } else if !directDomains.isEmpty || !directSuffixes.isEmpty {
             var dr: [String: JSONValue] = ["server": "dns-direct"]
             if !directDomains.isEmpty { dr["domain"] = .array(Set(directDomains).sorted().map(JSONValue.string)) }
             if !directSuffixes.isEmpty { dr["domain_suffix"] = .array(Set(directSuffixes).sorted().map(JSONValue.string)) }

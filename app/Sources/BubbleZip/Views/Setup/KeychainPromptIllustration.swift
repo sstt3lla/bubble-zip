@@ -1,3 +1,4 @@
+import BubbleZipCore
 import SwiftUI
 
 /// The Setup Assistant picture of the macOS Keychain alert, with the one
@@ -21,7 +22,7 @@ struct KeychainPromptIllustration: View {
             pointer
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Picture of the macOS password alert. The Always Allow button is highlighted: choose it.")
+        .accessibilityLabel(L("Picture of the macOS password alert. The Always Allow button is highlighted: choose it."))
     }
 
     // MARK: The alert
@@ -31,10 +32,10 @@ struct KeychainPromptIllustration: View {
             HStack(alignment: .top, spacing: Theme.Gap.inlineXl) {
                 keyTile
                 VStack(alignment: .leading, spacing: Theme.Gap.stackXs) {
-                    Text("Bubble Zip wants to use your confidential information stored in “Bubble Zip” in your keychain.")
+                    Text(L("Bubble Zip wants to use your confidential information stored in “Bubble Zip” in your keychain."))
                         .font(Theme.Font.headline)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("To allow this, enter the “login” keychain password.")
+                    Text(L("To allow this, enter the “login” keychain password."))
                         .font(Theme.Font.callout)
                         .foregroundStyle(Theme.labelSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -62,7 +63,7 @@ struct KeychainPromptIllustration: View {
 
     private var passwordField: some View {
         HStack(spacing: Theme.Gap.inlineMd) {
-            Text("Password:").font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
+            Text(L("Password:")).font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
             Text(verbatim: "••••••••••")
                 .font(Theme.Font.body)
                 .foregroundStyle(Theme.labelPrimary)
@@ -79,14 +80,14 @@ struct KeychainPromptIllustration: View {
     private var buttons: some View {
         HStack(spacing: Theme.Gap.inlineMd) {
             alwaysAllow
-            quietButton("Deny")
-            quietButton("Allow")
+            quietButton(L("Deny"))
+            quietButton(L("Allow"))
         }
         .frame(maxWidth: .infinity)
     }
 
     private var alwaysAllow: some View {
-        Text("Always Allow")
+        Text(L("Always Allow"))
             .font(Theme.Font.bodyMedium)
             .foregroundStyle(.white)
             .lineLimit(1)
@@ -115,7 +116,7 @@ struct KeychainPromptIllustration: View {
         HStack {
             VStack(spacing: Theme.Gap.stackXxs) {
                 Icon("filled/arrow-big-up", size: 18)
-                Text("Click this one")
+                Text(L("Click this one"))
                     .font(Theme.Font.calloutSemibold)
             }
             .foregroundStyle(Theme.accent)

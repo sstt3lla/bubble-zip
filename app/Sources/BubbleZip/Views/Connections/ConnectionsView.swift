@@ -29,9 +29,9 @@ struct ConnectionsView: View {
     // MARK: Proxies
 
     private var proxies: some View {
-        FormSection(title: "Proxies", actionTitle: "Add Proxy…", action: { addPrompt = .proxy }) {
+        FormSection(title: L("Proxies"), actionTitle: L("Add Proxy…"), action: { addPrompt = .proxy }) {
             if model.data.proxies.isEmpty {
-                FormRow(title: "No proxies yet", subtitle: "Paste a SOCKS5 or HTTP proxy address")
+                FormRow(title: L("No proxies yet"), subtitle: L("Paste a SOCKS5 or HTTP proxy address"))
             }
             ForEach(Array(model.data.proxies.enumerated()), id: \.element.id) { i, p in
                 if i > 0 { RowDivider(iconInset: true) }
@@ -44,31 +44,31 @@ struct ConnectionsView: View {
         let active = p.id == model.data.activeProxyID
         let lat = model.latencyState(forProxy: p)
         let unreachable = lat == .timeout
-        let subtitle: String = !p.isEnabled ? "Turned off" : (unreachable ? "Not responding"
+        let subtitle: String = !p.isEnabled ? L("Turned off") : (unreachable ? L("Not responding")
             : [p.country, p.scheme.title].compactMap { $0 }.joined(separator: " · "))
         return FormRow(title: p.name, subtitle: subtitle, icon: "filled/server",
                        tint: p.isEnabled && !unreachable ? Theme.blue : Theme.gray, dimmed: !p.isEnabled,
                        titleTag: proxyScoreTag(p)) {
             HStack(spacing: Theme.Gap.inlineMd) {
                 if p.isEnabled, let lat { LatencyLabel(state: lat) }
-                if !p.isEnabled { LatencyLabel(state: .custom("Off", Theme.gray)) }
+                if !p.isEnabled { LatencyLabel(state: .custom(L("Off"), Theme.gray)) }
                 if active { checkmark }
             }
         }
         .onTapGesture(count: 2) { if p.isEnabled { model.useProxy(p.id) } }
         .contextMenu {
-            if !active && p.isEnabled { Button("Use \(p.name)") { model.useProxy(p.id) } }
-            if active { Button("Test Connection") { Task { await model.testProxy(p.id) } }.disabled(!p.isEnabled) }
-            Button("Check IP Score") { Task { await model.checkIPScore(.proxy(p.id)) } }.disabled(!model.canCheckIPScore(.proxy(p.id)))
-            Button("Edit…") { editingProxy = p }
-            Button("Copy Address") { copy("\(p.scheme == .socks5 ? "socks5" : "http")://\(p.host):\(p.port)") }
+            if !active && p.isEnabled { Button(L("Use \(p.name)")) { model.useProxy(p.id) } }
+            if active { Button(L("Test Connection")) { Task { await model.testProxy(p.id) } }.disabled(!p.isEnabled) }
+            Button(L("Check IP Score")) { Task { await model.checkIPScore(.proxy(p.id)) } }.disabled(!model.canCheckIPScore(.proxy(p.id)))
+            Button(L("Edit…")) { editingProxy = p }
+            Button(L("Copy Address")) { copy("\(p.scheme == .socks5 ? "socks5" : "http")://\(p.host):\(p.port)") }
             Divider()
-            Button(p.isEnabled ? "Turn Off" : "Turn On") { model.toggleProxy(p.id) }
-            Button("Delete…", role: .destructive) { model.confirmDeleteProxy(p) }
+            Button(p.isEnabled ? L("Turn Off") : L("Turn On")) { model.toggleProxy(p.id) }
+            Button(L("Delete…"), role: .destructive) { model.confirmDeleteProxy(p) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(active ? .isSelected : [])
-        .accessibilityAction(named: "Use") { model.useProxy(p.id) }
+        .accessibilityAction(named: L("Use")) { model.useProxy(p.id) }
     }
 
     /// Score of a proxy: every enabled one (gray until measured).
@@ -96,15 +96,15 @@ struct ConnectionsView: View {
             .foregroundStyle(.white)
             .frame(width: 18, height: 18)
             .background(Theme.accent, in: Circle())
-            .accessibilityLabel("Active")
+            .accessibilityLabel(L("Active"))
     }
 
     // MARK: Subscriptions
 
     private var subscriptions: some View {
-        FormSection(title: "VPN Subscriptions", actionTitle: "Add Subscription…", action: { addPrompt = .vpn }) {
+        FormSection(title: L("VPN Subscriptions"), actionTitle: L("Add Subscription…"), action: { addPrompt = .vpn }) {
             if model.data.subscriptions.isEmpty {
-                FormRow(title: "No VPN yet", subtitle: "Paste a VLESS link or a subscription URL")
+                FormRow(title: L("No VPN yet"), subtitle: L("Paste a VLESS link or a subscription URL"))
             }
             ForEach(Array(model.data.subscriptions.enumerated()), id: \.element.id) { i, s in
                 if i > 0 { RowDivider(iconInset: true) }
@@ -133,16 +133,16 @@ struct ConnectionsView: View {
             }
         }
         .contextMenu {
-            if !active && s.isEnabled { Button("Use \(s.name)") { model.useVPN(s.id) } }
-            if s.kind == .subscription { Button("Update Now") { Task { await model.refreshSubscription(s.id) } } }
-            if active, let t = model.vpnScoreTarget { Button("Check IP Score") { Task { await model.checkIPScore(t) } }.disabled(!model.canCheckIPScore(t)) }
-            Button("Edit…") { editingSubscription = s }
+            if !active && s.isEnabled { Button(L("Use \(s.name)")) { model.useVPN(s.id) } }
+            if s.kind == .subscription { Button(L("Update Now")) { Task { await model.refreshSubscription(s.id) } } }
+            if active, let t = model.vpnScoreTarget { Button(L("Check IP Score")) { Task { await model.checkIPScore(t) } }.disabled(!model.canCheckIPScore(t)) }
+            Button(L("Edit…")) { editingSubscription = s }
             Divider()
-            Button(s.isEnabled ? "Turn Off" : "Turn On") { model.toggleSubscription(s.id) }
-            Button("Delete…", role: .destructive) { model.confirmDeleteSubscription(s) }
+            Button(s.isEnabled ? L("Turn Off") : L("Turn On")) { model.toggleSubscription(s.id) }
+            Button(L("Delete…"), role: .destructive) { model.confirmDeleteSubscription(s) }
         }
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint(expanded ? "Collapse servers" : "Show servers")
+        .accessibilityHint(expanded ? L("Collapse servers") : L("Show servers"))
 
         if expanded && s.isEnabled {
             RowDivider()
@@ -159,7 +159,7 @@ struct ConnectionsView: View {
             if !s.unsupportedServers.isEmpty {
                 RowDivider()
                 Button { unsupportedOf = s } label: {
-                    FormRow(title: "\(s.unsupportedServers.count) servers not supported",
+                    FormRow(title: L("\(s.unsupportedServers.count) servers not supported"),
                             subtitle: unsupportedReason(s)) { Chevron() }
                 }
                 .buttonStyle(.plain)
@@ -168,28 +168,28 @@ struct ConnectionsView: View {
     }
 
     private func subscriptionSubtitle(_ s: VPNSubscription) -> String {
-        if !s.isEnabled { return "Turned off" }
+        if !s.isEnabled { return L("Turned off") }
         if case .server(let id) = s.selection, let name = s.servers.first(where: { $0.id == id })?.name {
-            return "\(s.supportedServers.count) servers · pinned to \(name)"
+            return L("\(s.supportedServers.count) servers · pinned to \(name)")
         }
         let works = s.supportedServers.filter { model.latency[$0.id] != .timeout }.count
-        var parts = ["\(works) of \(s.servers.count) servers work"]
-        if let d = s.lastUpdated { parts.append("updated \(Self.relative(d))") }
+        var parts = [L("\(works) of \(s.servers.count) servers work")]
+        if let d = s.lastUpdated { parts.append(L("updated \(Self.relative(d))")) }
         return parts.joined(separator: " · ")
     }
 
     private func unsupportedReason(_ s: VPNSubscription) -> String {
         let reasons = Set(s.unsupportedServers.compactMap(\.unsupportedReason))
-        return reasons.count == 1 ? reasons.first! : "sing-box cannot use them"
+        return reasons.count == 1 ? reasons.first! : L("sing-box cannot use them")
     }
 
     /// A visible way to fetch the server list now; the context menu has the same action.
     private func serverListRow(_ s: VPNSubscription) -> some View {
-        FormRow(title: "Server list", subtitle: s.lastUpdated.map { "Updated \(Self.relative($0))" } ?? "Not updated yet") {
+        FormRow(title: L("Server list"), subtitle: s.lastUpdated.map { L("Updated \(Self.relative($0))") } ?? L("Not updated yet")) {
             if model.busy.contains("sub-\(s.id)") {
                 ProgressView().controlSize(.small)
             } else {
-                Button("Update Now") { Task { await model.refreshSubscription(s.id) } }.capsuleButton()
+                Button(L("Update Now")) { Task { await model.refreshSubscription(s.id) } }.capsuleButton()
             }
         }
     }
@@ -199,9 +199,9 @@ struct ConnectionsView: View {
             get: { if case .server(let id) = s.selection { return id }; return "auto" },
             set: { model.selectServer($0 == "auto" ? .automatic : .server($0), in: s.id) }
         )
-        let options = [("auto", "Automatic (fastest)")] + s.supportedServers.map { ($0.id, $0.name) }
-        let note = s.selection == .automatic ? "The automatic choice uses the servers with a check mark" : "Traffic goes through the chosen server"
-        return FormRow(title: "Server", subtitle: note) { RowPicker(selection: binding, options: options) }
+        let options = [("auto", L("Automatic (fastest)"))] + s.supportedServers.map { ($0.id, $0.name) }
+        let note = s.selection == .automatic ? L("The automatic choice uses the servers with a check mark") : L("Traffic goes through the chosen server")
+        return FormRow(title: L("Server"), subtitle: note) { RowPicker(selection: binding, options: options) }
     }
 
     private func serverRow(_ server: VPNServer, in s: VPNSubscription) -> some View {
@@ -220,7 +220,7 @@ struct ConnectionsView: View {
             }
             Text(server.name).font(Theme.Font.body).foregroundStyle(Theme.labelPrimary)
             if auto && !s.isAutomatic(server) {
-                Text("Manual only").font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
+                Text(L("Manual only")).font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
             }
             // Servers measured before keep their score (each server has its own exit address).
             if let r = model.ipScore(subscription: s, server: server.id) {
@@ -233,7 +233,7 @@ struct ConnectionsView: View {
             if auto && current {
                 HStack(spacing: 3) {
                     Icon("filled/bolt", size: 10)
-                    Text("Fastest").font(Theme.Font.subheadlineSemibold)
+                    Text(L("Fastest")).font(Theme.Font.subheadlineSemibold)
                 }
                 .foregroundStyle(Theme.labelPrimary)
                 .padding(.horizontal, Theme.Pad.tagX)
@@ -245,8 +245,8 @@ struct ConnectionsView: View {
                 Toggle("", isOn: automaticBinding(server, in: s))
                     .labelsHidden()
                     .toggleStyle(.checkbox)
-                    .help("Use this server in the automatic choice")
-                    .accessibilityLabel("Use \(server.name) in the automatic choice")
+                    .help(L("Use this server in the automatic choice"))
+                    .accessibilityLabel(L("Use \(server.name) in the automatic choice"))
             }
         }
         .padding(.horizontal, Theme.Pad.rowX)
@@ -254,10 +254,10 @@ struct ConnectionsView: View {
         .contentShape(Rectangle())
         .onTapGesture { model.selectServer(.server(server.id), in: s.id) }
         .contextMenu {
-            Button("Use \(server.name)") { model.selectServer(.server(server.id), in: s.id) }
-            Button("Choose Automatically") { model.selectServer(.automatic, in: s.id) }
+            Button(L("Use \(server.name)")) { model.selectServer(.server(server.id), in: s.id) }
+            Button(L("Choose Automatically")) { model.selectServer(.automatic, in: s.id) }
             Divider()
-            Toggle("Include in Automatic Choice", isOn: automaticBinding(server, in: s))
+            Toggle(L("Include in Automatic Choice"), isOn: automaticBinding(server, in: s))
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(current ? .isSelected : [])
@@ -270,14 +270,14 @@ struct ConnectionsView: View {
     // MARK: Local proxy
 
     private var localProxy: some View {
-        FormSection(title: "Local Proxy") {
-            FormRow(title: "For apps with manual proxy settings", subtitle: "HTTP and SOCKS5 · this Mac only") {
+        FormSection(title: L("Local Proxy")) {
+            FormRow(title: L("For apps with manual proxy settings"), subtitle: L("HTTP and SOCKS5 · this Mac only")) {
                 HStack(spacing: Theme.Gap.inlineMd) {
                     Text(verbatim: "127.0.0.1:\(KitExporter.mixedPort)")
                         .font(Theme.Font.mono)
                         .foregroundStyle(Theme.labelSecondary)
                         .textSelection(.enabled)
-                    Button("Copy") { copy("127.0.0.1:\(KitExporter.mixedPort)") }.capsuleButton()
+                    Button(L("Copy")) { copy("127.0.0.1:\(KitExporter.mixedPort)") }.capsuleButton()
                 }
             }
         }
@@ -290,9 +290,10 @@ struct ConnectionsView: View {
 
     static func relative(_ d: Date) -> String {
         let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .abbreviated
+        f.unitsStyle = .full
+        f.locale = Localizer.language.locale
         let s = Date().timeIntervalSince(d)
-        if s < 60 { return "just now" }
+        if s < 60 { return L("just now") }
         return f.localizedString(for: d, relativeTo: Date())
     }
 }
@@ -302,8 +303,8 @@ struct UnsupportedServersSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        SheetScaffold(title: "Servers not supported",
-                      message: "sing-box cannot connect to these servers of \(subscription.name). Ask your provider for VLESS over TCP, WebSocket or gRPC.") {
+        SheetScaffold(title: L("Servers not supported"),
+                      message: L("sing-box cannot connect to these servers of \(subscription.name). Ask your provider for VLESS over TCP, WebSocket or gRPC.")) {
             FormSection {
                 ForEach(Array(subscription.unsupportedServers.enumerated()), id: \.element.id) { i, s in
                     if i > 0 { RowDivider() }
@@ -312,7 +313,7 @@ struct UnsupportedServersSheet: View {
             }
         } footer: {
             Spacer()
-            Button("Done") { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+            Button(L("Done")) { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
         }
     }
 }

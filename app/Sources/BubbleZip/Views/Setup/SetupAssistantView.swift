@@ -118,16 +118,17 @@ struct SetupAssistantView: View {
                     let f = proxy.frame(in: .named("setup"))
                     return CGPoint(x: f.midX, y: f.midY)
                 } action: { mascotCenter = $0 }
-            title("Welcome to Bubble Zip",
-                  "Send your Mac’s traffic through your own proxy — and make sure nothing leaks if it drops.")
+            title(L("Welcome to Bubble Zip"),
+                  L("Send your Mac’s traffic through your own proxy — and make sure nothing leaks if it drops."))
+            LanguageSwitch()
             FormSection {
-                FormRow(title: "Everything through your proxy", subtitle: "No per-app setup: browsers, apps and Terminal all follow",
+                FormRow(title: L("Everything through your proxy"), subtitle: L("No per-app setup: browsers, apps and Terminal all follow"),
                         icon: "filled/server", tint: Theme.blue)
                 RowDivider(iconInset: true)
-                FormRow(title: "VPN where it helps", subtitle: "Send the apps and sites you choose through your VPN subscription",
+                FormRow(title: L("VPN where it helps"), subtitle: L("Send the apps and sites you choose through your VPN subscription"),
                         icon: "filled/shield-lock", tint: Theme.purple)
                 RowDivider(iconInset: true)
-                FormRow(title: "Leak Protection", subtitle: "If the connection drops, traffic stops too — your home IP stays hidden",
+                FormRow(title: L("Leak Protection"), subtitle: L("If the connection drops, traffic stops too — your home IP stays hidden"),
                         icon: "filled/lock", tint: Theme.green)
             }
         }
@@ -137,10 +138,10 @@ struct SetupAssistantView: View {
     /// Before the first Keychain prompt: shows the alert and the button to press.
     private var keychain: some View {
         VStack(spacing: Theme.Gap.stackLg) {
-            title("macOS Will Ask for Your Password",
-                  "Bubble Zip keeps your proxy passwords in the Keychain. When this alert appears, choose Always Allow, or macOS asks again every time.")
+            title(L("macOS Will Ask for Your Password"),
+                  L("Bubble Zip keeps your proxy passwords in the Keychain. When this alert appears, choose Always Allow, or macOS asks again every time."))
             KeychainPromptIllustration()
-            Text("After an update macOS asks once more. Choose Always Allow again.")
+            Text(L("After an update macOS asks once more. Choose Always Allow again."))
                 .font(Theme.Font.subheadline)
                 .foregroundStyle(Theme.labelSecondary)
                 .multilineTextAlignment(.center)
@@ -151,11 +152,11 @@ struct SetupAssistantView: View {
     private var connect: some View {
         VStack(spacing: Theme.Gap.stackLg) {
             IconTile(icon: "filled/server", tint: Theme.blue, size: .md)
-            title("Add Your First Connection", "Paste your proxy as the provider gave it, a VLESS link or a subscription link (a Happ link works too).")
+            title(L("Add Your First Connection"), L("Paste your proxy as the provider gave it, a VLESS link or a subscription link (a Happ link works too)."))
             if let kit = kitWithConnections, !kitImported {
-                IssueBannerView(issue: Issue(id: "kit", severity: .info, title: "Your Bubble Zip kit is on this Mac",
-                                             message: "Import its proxy and VPN subscription instead of pasting them again.",
-                                             actionTitle: "Import")) {
+                IssueBannerView(issue: Issue(id: "kit", severity: .info, title: L("Your Bubble Zip kit is on this Mac"),
+                                             message: L("Import its proxy and VPN subscription instead of pasting them again."),
+                                             actionTitle: L("Import"))) {
                     Task {
                         await model.importKit(kit)
                         kitImported = true
@@ -165,7 +166,7 @@ struct SetupAssistantView: View {
             }
             LinkField(text: $link, prompt: "user:password@host:port")
             ConnectionPreview(link: link, scheme: $scheme, name: $name, nameEdited: $nameEdited, interval: $interval, state: $preview, showInterval: false)
-            Text(connectError ?? "Stored in the Keychain. You can add more proxies and VPN subscriptions later.")
+            Text(connectError ?? L("Stored in the Keychain. You can add more proxies and VPN subscriptions later."))
                 .font(Theme.Font.subheadline)
                 .foregroundStyle(connectError == nil ? Theme.labelSecondary : Theme.red)
         }
@@ -183,7 +184,7 @@ struct SetupAssistantView: View {
     private var check: some View {
         VStack(spacing: Theme.Gap.stackLg) {
             IconTile(icon: "filled/shield-check", tint: Theme.blue, size: .md)
-            title("Check This Mac", "Other VPNs, proxies and sing-box get in the way. Tick what Bubble Zip should fix; nothing changes until you continue.")
+            title(L("Check This Mac"), L("Other VPNs, proxies and sing-box get in the way. Tick what Bubble Zip should fix; nothing changes until you continue."))
             ScrollView {
                 VStack(spacing: Theme.Gap.stackMd) {
                     if model.busy.contains("compat") && !checked {
@@ -193,7 +194,7 @@ struct SetupAssistantView: View {
                     }
                     ForEach(checkErrors, id: \.self) { Text($0).font(Theme.Font.callout).foregroundStyle(Theme.red) }
                     if checked, !model.compatibilityBlockers.isEmpty {
-                        Text("Bubble Zip cannot turn on while these remain: \(model.compatibilityBlockers.map(\.title).joined(separator: "; ")).")
+                        Text(L("Bubble Zip cannot turn on while these remain: \(model.compatibilityBlockers.map(\.title).joined(separator: "; "))."))
                             .font(Theme.Font.callout).foregroundStyle(Theme.red)
                     }
                 }
@@ -217,7 +218,7 @@ struct SetupAssistantView: View {
     private var test: some View {
         VStack(spacing: Theme.Gap.stackLg) {
             IconTile(icon: "outline/refresh", tint: Theme.blue, size: .md)
-            title("Testing Without Changing Your Mac", "Only a local test port is opened. If something is wrong, we stop here.")
+            title(L("Testing Without Changing Your Mac"), L("Only a local test port is opened. If something is wrong, we stop here."))
             FormSection {
                 ForEach(Array(steps.enumerated()), id: \.element.id) { i, s in
                     if i > 0 { RowDivider(iconInset: true) }
@@ -233,10 +234,10 @@ struct SetupAssistantView: View {
     private var install: some View {
         VStack(spacing: Theme.Gap.stackLg) {
             BubbleMascot(mood: installError == nil ? .mixed : .error, size: 88)
-            title("Turn On Protection", "macOS asks for your password once to install the background service.")
+            title(L("Turn On Protection"), L("macOS asks for your password once to install the background service."))
             FormSection {
-                ForEach(Array(["Installs a protected background service", "Turns on Leak Protection",
-                               "Sets encrypted DNS (1.1.1.1)", "Checks that nothing leaves without the proxy"].enumerated()), id: \.offset) { i, t in
+                ForEach(Array([L("Installs a protected background service"), L("Turns on Leak Protection"),
+                               L("Sets encrypted DNS (1.1.1.1)"), L("Checks that nothing leaves without the proxy")].enumerated()), id: \.offset) { i, t in
                     if i > 0 { RowDivider(iconInset: true) }
                     FormRow(title: t) { EmptyView() }
                         .overlay(alignment: .leading) { EmptyView() }
@@ -244,11 +245,13 @@ struct SetupAssistantView: View {
                 }
             }
             if let installError {
-                IssueBannerView(issue: Issue(id: "install", severity: .danger, title: "Installation didn’t finish",
-                                             message: installError, actionTitle: nil)) {}
+                IssueBannerView(issue: Issue(id: "install", severity: .danger, title: L("Installation didn’t finish"),
+                                             message: installError + "\n" + L("If there is no internet now, that is the wall hiding your address. Try again, go back and choose another proxy, or turn protection off."),
+                                             actionTitle: nil, offersTurnOff: true),
+                                onTurnOff: { model.confirmTurnOff(evenIfOff: true) }) {}
             } else {
-                IssueBannerView(issue: Issue(id: "drop", severity: .info, title: "Your internet drops for a few seconds",
-                                             message: "During the final check. If anything fails, everything is rolled back.",
+                IssueBannerView(issue: Issue(id: "drop", severity: .info, title: L("Your internet drops for a few seconds"),
+                                             message: L("The wall goes up first, then the proxy is checked. If the proxy does not answer, the internet stays closed and your address stays hidden."),
                                              actionTitle: nil)) {}
             }
         }
@@ -267,7 +270,7 @@ struct SetupAssistantView: View {
         let (icon, tint, detail): (String?, Color, String?) = switch s.state {
         case .passed(let d): ("filled/circle-check", Theme.green, d)
         case .failed(let m): ("filled/circle-x", Theme.red, m)
-        case .skipped: ("filled/circle-check", Theme.gray, "Skipped")
+        case .skipped: ("filled/circle-check", Theme.gray, L("Skipped"))
         case .running, .pending: (nil, Theme.gray, nil)
         }
         return HStack(spacing: Theme.Gap.inlineLg) {
@@ -309,10 +312,10 @@ struct SetupAssistantView: View {
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel("Step \(step.rawValue + 1) of \(Step.allCases.count)")
+            .accessibilityLabel(L("Step \(step.rawValue + 1) of \(Step.allCases.count)"))
             Spacer()
             if step != .welcome {
-                Button("Back") { go(Step(rawValue: step.rawValue - 1)!) }
+                Button(L("Back")) { go(Step(rawValue: step.rawValue - 1)!) }
                     .capsuleButton().controlSize(.large)
                     .disabled(installing || testing)
             }
@@ -324,11 +327,11 @@ struct SetupAssistantView: View {
     @ViewBuilder private var primaryButton: some View {
         switch step {
         case .welcome:
-            Button("Continue") { go(.keychain) }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+            Button(L("Continue")) { go(.keychain) }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
         case .keychain:
-            Button("Continue") { go(.connect) }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+            Button(L("Continue")) { go(.connect) }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
         case .connect:
-            Button("Continue") { Task { await saveConnection() } }
+            Button(L("Continue")) { Task { await saveConnection() } }
                 .capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
                 .disabled(!connectReady)
         case .check:
@@ -336,25 +339,25 @@ struct SetupAssistantView: View {
             Button {
                 Task { await runChecks() }
             } label: {
-                if model.busy.contains("compat") { HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Checking…") } }
-                else { Text(anyTicked ? "Fix and Continue" : "Continue") }
+                if model.busy.contains("compat") { HStack(spacing: 6) { ProgressView().controlSize(.small); Text(L("Checking…")) } }
+                else { Text(anyTicked ? L("Fix and Continue") : L("Continue")) }
             }
             .capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
             .disabled(model.busy.contains("compat") || !checked)
         case .test:
             if testing {
-                Button("Continue") {}.capsuleButton(prominent: true).disabled(true)
+                Button(L("Continue")) {}.capsuleButton(prominent: true).disabled(true)
             } else if testPassed {
-                Button("Continue") { go(.install) }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+                Button(L("Continue")) { go(.install) }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
             } else {
-                Button("Try Again") { Task { await runTest() } }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+                Button(L("Try Again")) { Task { await runTest() } }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
             }
         case .install:
             Button {
                 Task { await runInstall() }
             } label: {
-                if installing { HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Installing…") } }
-                else { Text(installError == nil ? "Install & Turn On" : "Try Again") }
+                if installing { HStack(spacing: 6) { ProgressView().controlSize(.small); Text(L("Installing…")) } }
+                else { Text(installError == nil ? L("Install & Turn On") : L("Try Again")) }
             }
             .capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
             .disabled(installing)

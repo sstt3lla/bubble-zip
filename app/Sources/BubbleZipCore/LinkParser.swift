@@ -10,9 +10,9 @@ public enum DetectedLink: Equatable, Sendable {
     public var kindTitle: String {
         switch self {
         case .proxy(let p): "\(p.scheme.title) proxy"
-        case .vless: "VLESS server"
-        case .subscription: "VPN subscription"
-        case .invalid: "Not recognized"
+        case .vless: L("VLESS server")
+        case .subscription: L("VPN subscription")
+        case .invalid: L("Not recognized")
         }
     }
 }
@@ -56,15 +56,15 @@ public enum LinkParser {
 
     static func detectLink(_ raw: String) -> DetectedLink {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty else { return .invalid("Paste a link") }
-        if s.contains(where: { $0.isWhitespace }) { return .invalid("The link contains spaces or line breaks") }
+        guard !s.isEmpty else { return .invalid(L("Paste a link")) }
+        if s.contains(where: { $0.isWhitespace }) { return .invalid(L("The link contains spaces or line breaks")) }
         let lower = s.lowercased()
 
         // Links of subscription apps (Happ, v2RayTun, Hiddify, Clash, sing-box…)
         // wrap the real address: happ://add/https://…, clash://install-config?url=…
         switch unwrapClientLink(s) {
         case .some(.encrypted(let app)):
-            return .invalid("This is an encrypted \(app) link. Only \(app) can read it. Ask your provider for the regular subscription link that starts with https://")
+            return .invalid(L("This is an encrypted \(app) link. Only \(app) can read it. Ask your provider for the regular subscription link that starts with https://"))
         case .some(.link(let inner)):
             return detectLink(inner)
         case .none:
@@ -85,17 +85,17 @@ public enum LinkParser {
             // An http URL with a path or query is a subscription; a bare
             // http://user:pass@host:port is an HTTP proxy.
             guard let comps = URLComponents(string: s), let host = comps.host, !host.isEmpty else {
-                return .invalid("This is not a valid URL")
+                return .invalid(L("This is not a valid URL"))
             }
             let path = comps.path
             let bare = (path.isEmpty || path == "/") && comps.query == nil
             if lower.hasPrefix("http://"), bare, comps.port != nil {
                 return parseProxy(s, scheme: .http)
             }
-            guard let url = comps.url else { return .invalid("This is not a valid URL") }
+            guard let url = comps.url else { return .invalid(L("This is not a valid URL")) }
             return .subscription(url)
         }
-        if lower.contains("://") { return .invalid("Unsupported link type") }
+        if lower.contains("://") { return .invalid(L("Unsupported link type")) }
         // Providers hand out bare addresses; the type comes from the picker.
         return parseBareProxy(s)
     }
@@ -169,7 +169,7 @@ public enum LinkParser {
                 let pass = parts[1..<(n - 2)].joined(separator: ":")
                 return proxy(host: parts[n - 2], port: parts[n - 1], user: parts[0], pass: pass)
             }
-            return .invalid("Use user:password@host:port or host:port:user:password")
+            return .invalid(L("Use user:password@host:port or host:port:user:password"))
         }
         return parseProxy("socks5://" + s, scheme: .socks5)
     }
@@ -181,7 +181,7 @@ public enum LinkParser {
 
     static func parseProxy(_ s: String, scheme: ProxyScheme) -> DetectedLink {
         // Split manually: URLComponents rejects some valid passwords.
-        guard let sepRange = s.range(of: "://") else { return .invalid("Not a proxy link") }
+        guard let sepRange = s.range(of: "://") else { return .invalid(L("Not a proxy link")) }
         var rest = String(s[sepRange.upperBound...])
         var name: String?
         if let hash = rest.firstIndex(of: "#") {
@@ -203,12 +203,12 @@ public enum LinkParser {
             }
         }
         guard let colon = hostPort.lastIndex(of: ":") else {
-            return .invalid("Add the port: host:port")
+            return .invalid(L("Add the port: host:port"))
         }
         var host = String(hostPort[..<colon])
         if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
         guard !host.isEmpty, let port = Int(hostPort[hostPort.index(after: colon)...]), (1...65535).contains(port) else {
-            return .invalid("Check the host and the port (1–65535)")
+            return .invalid(L("Check the host and the port (1–65535)"))
         }
         return .proxy(ProxyDraft(scheme: scheme, host: host, port: port, username: user, password: pass, name: name))
     }
@@ -216,14 +216,14 @@ public enum LinkParser {
     /// Port of `parse_vless` in the kit's update-vless.py.
     public static func parseVLESS(_ link: String) -> ParsedServer {
         guard let comps = URLComponents(string: link), comps.scheme?.lowercased() == "vless" else {
-            return ParsedServer(name: "server", outbound: nil, unsupportedReason: "Invalid vless link")
+            return ParsedServer(name: "server", outbound: nil, unsupportedReason: L("Invalid vless link"))
         }
         let name = (comps.fragment?.removingPercentEncoding).flatMap { $0.isEmpty ? nil : $0 } ?? "server"
         guard let uuid = comps.user, !uuid.isEmpty else {
-            return ParsedServer(name: name, outbound: nil, unsupportedReason: "Invalid vless link: no uuid")
+            return ParsedServer(name: name, outbound: nil, unsupportedReason: L("Invalid vless link: no uuid"))
         }
         guard let host = comps.host, !host.isEmpty, let port = comps.port else {
-            return ParsedServer(name: name, outbound: nil, unsupportedReason: "Invalid vless link: no host or port")
+            return ParsedServer(name: name, outbound: nil, unsupportedReason: L("Invalid vless link: no host or port"))
         }
         var q: [String: String] = [:]
         for item in comps.queryItems ?? [] where q[item.name] == nil {
@@ -245,7 +245,7 @@ public enum LinkParser {
             if let fp = q["fp"], !fp.isEmpty { tls["utls"] = ["enabled": true, "fingerprint": .string(fp)] }
             if security == "reality" {
                 guard let pbk = q["pbk"], !pbk.isEmpty else {
-                    return ParsedServer(name: name, outbound: nil, unsupportedReason: "REALITY without a public key")
+                    return ParsedServer(name: name, outbound: nil, unsupportedReason: L("REALITY without a public key"))
                 }
                 tls["reality"] = ["enabled": true, "public_key": .string(pbk), "short_id": .string(q["sid"] ?? "")]
             }
@@ -262,13 +262,13 @@ public enum LinkParser {
             // Carried by Xray, see `XrayBridge`.
             let alpn = (q["alpn"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             if alpn == ["h3"] {
-                return ParsedServer(name: name, outbound: nil, unsupportedReason: "They use the xhttp transport over HTTP/3")
+                return ParsedServer(name: name, outbound: nil, unsupportedReason: L("They use the xhttp transport over HTTP/3"))
             }
             var x: [String: JSONValue] = ["type": "xhttp", "path": .string(q["path"] ?? "/"), "mode": .string(q["mode"].flatMap { $0.isEmpty ? nil : $0 } ?? "auto")]
             if let h = q["host"], !h.isEmpty { x["host"] = .string(h) }
             if let extra = q["extra"], !extra.isEmpty {
                 guard let parsed = try? JSONValue.parse(Data(extra.utf8)), case .object = parsed else {
-                    return ParsedServer(name: name, outbound: nil, unsupportedReason: "The xhttp settings in the link cannot be read")
+                    return ParsedServer(name: name, outbound: nil, unsupportedReason: L("The xhttp settings in the link cannot be read"))
                 }
                 x["extra"] = parsed
             }
@@ -288,7 +288,7 @@ public enum LinkParser {
         case "tcp", "none":
             break
         default:
-            return ParsedServer(name: name, outbound: nil, unsupportedReason: "They use the \(transport) transport")
+            return ParsedServer(name: name, outbound: nil, unsupportedReason: L("They use the \(transport) transport"))
         }
         return ParsedServer(name: name, outbound: .object(ob), unsupportedReason: nil)
     }
@@ -370,10 +370,10 @@ public enum LinkError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .noServers: "The subscription has no vless:// servers"
-        case .otherProtocols(let list): "The subscription has \(list.joined(separator: ", ")) servers only. Bubble Zip supports VLESS: ask your provider for a VLESS subscription."
-        case .http(let code): "The server answered HTTP \(code)"
-        case .linksInactive(let tag): "The rule database \(tag) is not inside the app, and download links are not active in this build yet."
+        case .noServers: L("The subscription has no vless:// servers")
+        case .otherProtocols(let list): L("The subscription has \(list.joined(separator: ", ")) servers only. Bubble Zip supports VLESS: ask your provider for a VLESS subscription.")
+        case .http(let code): L("The server answered HTTP \(code)")
+        case .linksInactive(let tag): L("The rule database \(tag) is not inside the app, and download links are not active in this build yet.")
         }
     }
 }

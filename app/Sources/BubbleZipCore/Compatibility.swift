@@ -118,10 +118,17 @@ public enum CompatibilityParsers {
         procs.filter { ($0.path as NSString).lastPathComponent == "sing-box" && !ownPaths.contains($0.path) }.map(\.pid)
     }
 
+    /// 100.64.0.0/10, the addresses Tailscale gives out. Other 100.x addresses are ordinary ones.
+    static func isTailscaleRange(_ ip: String) -> Bool {
+        let p = ip.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        guard p.count == 4, !p.contains(nil), p[0] == 100, let b = p[1] else { return false }
+        return (64...127).contains(b)
+    }
+
     /// `scutil --nc list` → names of connected VPN configurations. Tailscale is compatible and reported apart.
     public static func connectedVPNs(_ out: String) -> [String] {
         out.split(whereSeparator: \.isNewline).compactMap { line in
-            guard line.contains("(Connected)"), !line.contains("io.tailscale."), let a = line.firstIndex(of: "\""),
+            guard line.contains("(Connected)"), !line.localizedCaseInsensitiveContains("tailscale"), let a = line.firstIndex(of: "\""),
                   let b = line[line.index(after: a)...].firstIndex(of: "\"") else { return nil }
             return String(line[line.index(after: a)..<b])
         }
@@ -211,64 +218,64 @@ public enum CompatibilityReport {
         var out: [CompatibilityFinding] = []
         if let k = kit {
             var what: [String] = []
-            if k.hasConnections { what.append("import its proxy and VPN subscription") }
-            if k.updaterPlist != nil { what.append("stop its hourly subscription updater") }
-            if k.sbCommand != nil { what.append("move the `sb` command aside (sb reload would overwrite Bubble Zip’s settings)") }
-            if k.serviceInstalledByKit { what.append("take over its service and update sing-box") }
+            if k.hasConnections { what.append(L("import its proxy and VPN subscription")) }
+            if k.updaterPlist != nil { what.append(L("stop its hourly subscription updater")) }
+            if k.sbCommand != nil { what.append(L("move the `sb` command aside (sb reload would overwrite Bubble Zip’s settings)")) }
+            if k.serviceInstalledByKit { what.append(L("take over its service and update sing-box")) }
             out.append(CompatibilityFinding(
-                kind: .kit(k), severity: .fixable, title: "Bubble Zip kit found",
-                message: "The kit was installed with its scripts. Bubble Zip will " + (what.isEmpty ? "take it over." : what.joined(separator: ", ") + "."),
-                fixTitle: "Take over the kit", revertedOnUninstall: true))
+                kind: .kit(k), severity: .fixable, title: L("Bubble Zip kit found"),
+                message: L("The kit was installed with its scripts. Bubble Zip will ") + (what.isEmpty ? L("take it over.") : what.joined(separator: ", ") + "."),
+                fixTitle: L("Take over the kit"), revertedOnUninstall: true))
         }
         if let s = foreignSingBox {
-            let what = s.label.map { "the service \($0)" } ?? "sing-box (\(s.pids.count) process\(s.pids.count == 1 ? "" : "es"))"
+            let what = s.label.map { L("the service \($0)") } ?? L("another sing-box (processes: \(s.pids.count))")
             out.append(CompatibilityFinding(
                 kind: .foreignSingBox(label: s.label, system: s.system, pids: s.pids), severity: .blocker,
-                title: "Another sing-box is running",
-                message: "\(what.capitalizedFirst) would fight Bubble Zip for the traffic. Bubble Zip ships its own sing-box.",
-                fixTitle: "Stop it", revertedOnUninstall: false))
+                title: L("Another sing-box is running"),
+                message: L("\(what.capitalizedFirst) would fight Bubble Zip for the traffic. Bubble Zip ships its own sing-box."),
+                fixTitle: L("Stop it"), revertedOnUninstall: false))
         }
         for name in systemVPNs {
-            out.append(CompatibilityFinding(kind: .systemVPN(name: name), severity: .fixable, title: "VPN “\(name)” is connected",
-                                            message: "Two VPNs at once break routing.", fixTitle: "Disconnect it", revertedOnUninstall: false))
+            out.append(CompatibilityFinding(kind: .systemVPN(name: name), severity: .fixable, title: L("VPN “\(name)” is connected"),
+                                            message: L("Two VPNs at once break routing."), fixTitle: L("Disconnect it"), revertedOnUninstall: false))
         }
         for app in vpnApps {
             out.append(CompatibilityFinding(kind: .vpnApp(name: app.name, pid: app.pid), severity: .fixable,
-                                            title: "\(app.name) is running",
-                                            message: "Another VPN or proxy app breaks routing while Bubble Zip is on. You can open it again later, with Bubble Zip paused.",
-                                            fixTitle: "Quit \(app.name)", revertedOnUninstall: false))
+                                            title: L("\(app.name) is running"),
+                                            message: L("Another VPN or proxy app breaks routing while Bubble Zip is on. You can open it again later, with Bubble Zip paused."),
+                                            fixTitle: L("Quit \(app.name)"), revertedOnUninstall: false))
         }
         if vpnApps.isEmpty {
             for iface in foreignTunnels {
                 out.append(CompatibilityFinding(kind: .foreignTunnel(interface: iface), severity: .fixable,
-                                                title: "Another VPN is active (\(iface))",
-                                                message: "Turn it off in its app before turning Bubble Zip on.", fixTitle: nil, revertedOnUninstall: false))
+                                                title: L("Another VPN is active (\(iface))"),
+                                                message: L("Turn it off in its app before turning Bubble Zip on."), fixTitle: nil, revertedOnUninstall: false))
             }
         }
         if let p = proxy {
-            out.append(CompatibilityFinding(kind: .systemProxy(summary: p), severity: .fixable, title: "A system proxy is set",
-                                            message: "\(p). Left by another app, it stops sites from opening once that app quits. Bubble Zip does not need it.",
-                                            fixTitle: "Turn it off", revertedOnUninstall: true))
+            out.append(CompatibilityFinding(kind: .systemProxy(summary: p), severity: .fixable, title: L("A system proxy is set"),
+                                            message: L("\(p). Left by another app, it stops sites from opening once that app quits. Bubble Zip does not need it."),
+                                            fixTitle: L("Turn it off"), revertedOnUninstall: true))
         }
         for b in busyPorts {
             out.append(CompatibilityFinding(kind: .portBusy(port: b.port, owner: b.owner, pid: b.pid), severity: .blocker,
-                                            title: "Port \(b.port) is busy",
-                                            message: "\(b.owner.map { "\($0) uses" } ?? "Another program uses") 127.0.0.1:\(b.port), which Bubble Zip needs.",
-                                            fixTitle: b.pid != nil && b.owner != nil ? "Quit \(b.owner!)" : nil, revertedOnUninstall: false))
+                                            title: L("Port \(b.port) is busy"),
+                                            message: L("\(b.owner ?? L("Another program")) uses 127.0.0.1:\(b.port), which Bubble Zip needs."),
+                                            fixTitle: b.pid != nil && b.owner != nil ? L("Quit \(b.owner!)") : nil, revertedOnUninstall: false))
         }
         for f in filters {
-            out.append(CompatibilityFinding(kind: .networkFilter(name: f), severity: .info, title: "\(f) filters network traffic",
-                                            message: "Network filters can block sing-box. If sites do not open with Bubble Zip on, allow sing-box in it or turn it off.",
+            out.append(CompatibilityFinding(kind: .networkFilter(name: f), severity: .info, title: L("\(f) filters network traffic"),
+                                            message: L("Network filters can block sing-box. If sites do not open with Bubble Zip on, allow sing-box in it or turn it off."),
                                             fixTitle: nil, revertedOnUninstall: false))
         }
         if let dns = routerDNS {
-            out.append(CompatibilityFinding(kind: .routerDNS(servers: dns), severity: .fixable, title: "DNS comes from your router",
-                                            message: "Leak Protection closes the router’s DNS (\(dns.joined(separator: ", "))). Bubble Zip sets 1.1.1.1 and puts your DNS back if you uninstall it.",
-                                            fixTitle: "Use 1.1.1.1", revertedOnUninstall: true))
+            out.append(CompatibilityFinding(kind: .routerDNS(servers: dns), severity: .fixable, title: L("DNS comes from your router"),
+                                            message: L("Leak Protection closes the router’s DNS (\(dns.joined(separator: ", "))). Bubble Zip sets 1.1.1.1 and puts your DNS back if you uninstall it."),
+                                            fixTitle: L("Use 1.1.1.1"), revertedOnUninstall: true))
         }
         if tailscale {
-            out.append(CompatibilityFinding(kind: .tailscale, severity: .info, title: "Tailscale works alongside",
-                                            message: "Its addresses (100.64.0.0/10) go direct.", fixTitle: nil, revertedOnUninstall: false))
+            out.append(CompatibilityFinding(kind: .tailscale, severity: .info, title: L("Tailscale is running, this is fine"),
+                                            message: L("It does not get in the way. Only your own Tailscale devices are reached directly. Nothing to do."), fixTitle: nil, revertedOnUninstall: false))
         }
         return out
     }

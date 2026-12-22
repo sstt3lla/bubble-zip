@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import Network
 import ServiceManagement
 import SystemConfiguration
 
@@ -49,7 +48,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
                     SMAppService.openSystemSettingsLoginItems()
                     throw EngineError.helperNeedsApproval
                 }
-                throw EngineError.failed("The helper could not be registered: \(error.localizedDescription)")
+                throw EngineError.failed(L("The helper could not be registered: \(error.localizedDescription)"))
             }
             if svc.status == .requiresApproval {
                 SMAppService.openSystemSettingsLoginItems()
@@ -66,7 +65,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
             let once = OnceBox()
             conn.resume()
             let proxy = conn.remoteObjectProxyWithErrorHandler { error in
-                once.run { cont.resume(throwing: EngineError.failed("The helper did not answer: \(error.localizedDescription)")) }
+                once.run { cont.resume(throwing: EngineError.failed(L("The helper did not answer: \(error.localizedDescription)"))) }
                 conn.invalidate()
             }
             guard let helper = proxy as? BubbleZipHelperProtocol else {
@@ -86,7 +85,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
 
     private func helperCall(_ body: @escaping (BubbleZipHelperProtocol, @escaping (String?) -> Void) -> Void) async throws {
         let _: Void = try await withHelper { helper, done in
-            body(helper) { err in done(err.map { .failure(EngineError.failed($0)) } ?? .success(())) }
+            body(helper) { err in done(err.map { .failure(EngineError.failed(HelperText.localized($0))) } ?? .success(())) }
         }
     }
 
@@ -124,7 +123,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         s.otherVPN = ifaces.first { name, addrs in
             (name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp")) && name != KitPaths.tunInterface
                 && addrs.contains { !$0.contains(":") }
-        }.map { "Another VPN is active (\($0.key))" }
+        }.map { L("Another VPN is active (\($0.key))") }
         return s
     }
 
@@ -171,39 +170,13 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
 
     // MARK: Live data
 
+    /// Measured by sing-box only. The app never connects to a proxy by itself:
+    /// such a request would leave from the real address.
     public func latency(tag: String, host: String?, port: Int?) async -> Int? {
-        // While sing-box runs, only a real request through the connection counts:
-        // its TUN accepts any TCP connect itself, in a few milliseconds.
-        if serviceProcessRuns() { return await clash.delay(tag) }
-        guard let host, let port else { return nil }
-        return await Self.tcpConnectTime(host: host, port: port)
-    }
-
-    public static func tcpConnectTime(host: String, port: Int, timeout: TimeInterval = 5) async -> Int? {
-        guard let p = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return nil }
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: p, using: .tcp)
-        let start = Date()
-        let once = OnceBox()
-        return await withCheckedContinuation { cont in
-            conn.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    once.run { cont.resume(returning: Int(Date().timeIntervalSince(start) * 1000)) }
-                    conn.cancel()
-                case .failed, .cancelled:
-                    once.run { cont.resume(returning: nil) }
-                case .waiting:
-                    once.run { cont.resume(returning: nil) }
-                    conn.cancel()
-                default: break
-                }
-            }
-            conn.start(queue: .global())
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                once.run { cont.resume(returning: nil) }
-                conn.cancel()
-            }
-        }
+        // Only a real request through the connection counts: a direct TCP connect
+        // would show the real address and measure the wrong thing.
+        guard serviceProcessRuns() else { return nil }
+        return await clash.delay(tag)
     }
 
     public func traffic() async -> TrafficSnapshot? {
@@ -241,10 +214,6 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
             step(.proxyResponds, .failed(error.localizedDescription)); return false
         }
 
-        // Direct address before the test (the wall is not up yet).
-        let direct = URLSession(configuration: .ephemeral)
-        let before = try? await String(decoding: direct.data(from: URL(string: "https://api.ipify.org")!).0, as: UTF8.self)
-
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: bin)
         proc.arguments = ["run", "-c", cfgURL.path, "-D", workDirectory.path]
@@ -252,7 +221,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         proc.standardError = FileHandle.nullDevice
         step(.proxyResponds, .running)
         do { try proc.run() } catch {
-            step(.proxyResponds, .failed("sing-box did not start: \(error.localizedDescription)")); return false
+            step(.proxyResponds, .failed(L("sing-box did not start: \(error.localizedDescription)"))); return false
         }
         defer { proc.terminate() }
         let bridge: Process?
@@ -262,7 +231,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         defer { bridge?.terminate() }
         try? await Task.sleep(for: .seconds(1.5))
         guard proc.isRunning else {
-            step(.proxyResponds, .failed("sing-box stopped right away. The config was rejected.")); return false
+            step(.proxyResponds, .failed(L("sing-box stopped right away. The config was rejected."))); return false
         }
 
         let cfg = URLSessionConfiguration.ephemeral
@@ -272,23 +241,20 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
 
         let t0 = Date()
         guard let after = try? await String(decoding: via.data(from: URL(string: "https://api.ipify.org")!).0, as: UTF8.self) else {
-            step(.proxyResponds, .failed("The proxy did not answer. Check the address and the password."))
+            step(.proxyResponds, .failed(L("The proxy did not answer. Check the address and the password.")))
             return false
         }
-        step(.proxyResponds, .passed(detail: "\(Int(Date().timeIntervalSince(t0) * 1000)) ms"))
+        step(.proxyResponds, .passed(detail: L("\(Int(Date().timeIntervalSince(t0) * 1000)) ms")))
         step(.addressChanges, .running)
-        if let before, before == after {
-            step(.addressChanges, .failed("The address did not change (\(after)). Is this the right proxy?"))
-            return false
-        }
-        step(.addressChanges, .passed(detail: "\(before ?? "?") → \(after)"))
+        // Only the exit address: the real one is never asked for or shown.
+        step(.addressChanges, .passed(detail: L("Sites see \(after)")))
 
         step(.encryptedDNS, .running)
         // A host name through SOCKS is resolved by sing-box over DNS-over-HTTPS.
         if (try? await via.data(from: URL(string: "https://www.cloudflare.com/cdn-cgi/trace")!)) != nil {
             step(.encryptedDNS, .passed(detail: nil))
         } else {
-            step(.encryptedDNS, .failed("Names could not be resolved through the proxy.")); return false
+            step(.encryptedDNS, .failed(L("Names could not be resolved through the proxy."))); return false
         }
         return true
     }
@@ -298,7 +264,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     public func fetch(_ url: URL) async throws -> Data {
         var req = URLRequest(url: url, timeoutInterval: 30)
         req.setValue("BubbleZip/1.0 (sing-box)", forHTTPHeaderField: "User-Agent")
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await TunnelSession.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw LinkError.http(http.statusCode) }
         return data
     }
@@ -314,9 +280,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         let v = ProcessInfo.processInfo.operatingSystemVersion
         req.setValue("\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)", forHTTPHeaderField: "x-ver-os")
         req.setValue("Mac", forHTTPHeaderField: "x-device-model")
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.httpCookieStorage = nil
-        let (data, resp) = try await URLSession(configuration: cfg).data(for: req)
+        let (data, resp) = try await TunnelSession.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw LinkError.http(http.statusCode) }
         return data
     }
@@ -326,7 +290,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     static func startXray(_ config: JSONValue?) throws -> Process? {
         guard let config else { return nil }
         guard let bin = KitPaths.bundledXray(resources: Bundle.main.resourceURL) else {
-            throw EngineError.failed("Xray is missing from the app. Install Bubble Zip again.")
+            throw EngineError.failed(L("Xray is missing from the app. Install Bubble Zip again."))
         }
         let proc = Process(), input = Pipe()
         proc.executableURL = URL(fileURLWithPath: bin)
@@ -344,7 +308,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         guard let bin = singBoxPath() else { throw EngineError.singBoxMissing }
         let busy = lock.withLock { offlineProbe != nil }
         guard !busy, !Self.isListening(KitExporter.testPort) else {
-            throw EngineError.failed("Another check is running. Try again in a moment.")
+            throw EngineError.failed(L("Another check is running. Try again in a moment."))
         }
         let fm = FileManager.default
         try? fm.createDirectory(at: workDirectory, withIntermediateDirectories: true)
@@ -359,7 +323,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         proc.standardError = FileHandle.nullDevice
         do { try proc.run() } catch {
             try? fm.removeItem(at: cfgURL)
-            throw EngineError.failed("sing-box did not start: \(error.localizedDescription)")
+            throw EngineError.failed(L("sing-box did not start: \(error.localizedDescription)"))
         }
         lock.withLock { offlineProbe = proc }
         do {
@@ -376,7 +340,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
             try? await Task.sleep(for: .milliseconds(100))
         }
         await endOfflineProbe()
-        throw EngineError.failed("The check could not start: the connection settings were rejected.")
+        throw EngineError.failed(L("The check could not start: the connection settings were rejected."))
     }
 
     public func endOfflineProbe() async {
@@ -537,7 +501,7 @@ extension SystemEngine {
         let tailscale = procs.contains { ["tailscaled", "Tailscale", "io.tailscale.ipn.macsys.network-extension"].contains(($0.path as NSString).lastPathComponent) }
         let tunnels = Interfaces.current().filter { name, addrs in
             (name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp")) && name != KitPaths.tunInterface
-                && addrs.contains { !$0.contains(":") && !(tailscale && $0.hasPrefix("100.")) }
+                && addrs.contains { !$0.contains(":") && !CompatibilityParsers.isTailscaleRange($0) }
         }.keys.sorted()
 
         var proxy: String?
@@ -587,7 +551,7 @@ extension SystemEngine {
             for pid in pids { kill(pid, SIGTERM) }
         case .systemVPN(let name):
             let r = Shell.run("/usr/sbin/scutil", ["--nc", "stop", name])
-            if r.status != 0 { throw EngineError.failed("“\(name)” could not be disconnected. Turn it off in System Settings → VPN.") }
+            if r.status != 0 { throw EngineError.failed(L("“\(name)” could not be disconnected. Turn it off in System Settings → VPN.")) }
         case .vpnApp(_, let pid), .portBusy(_, _, let pid?):
             await MainActor.run {
                 if let app = NSRunningApplication(processIdentifier: pid) { app.terminate() } else { kill(pid, SIGTERM) }

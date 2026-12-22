@@ -57,7 +57,7 @@ public struct SandboxWorld: Codable, Equatable, Sendable {
             "Poland 2": 140,
             "Latvia 1": 230,
         ]
-        w.latestVersion = "2.1"
+        w.latestVersion = "9.0"
         w.latestNotes = [
             "Manual server choice inside a subscription",
             "Presets update in the background",
@@ -227,7 +227,8 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
     public func latency(tag: String, host: String?, port: Int?) async -> Int? {
         try? await Task.sleep(for: .milliseconds(120))
         let w = load()
-        for key in [host, tag, serverName(tag)].compactMap({ $0 }) {
+        let server = tag == KitExporter.proxyTag ? outbound(tag)?["server"]?.stringValue : nil
+        for key in [host, server, tag, serverName(tag)].compactMap({ $0 }) {
             if let v = w.latency[key] { return v < 0 ? nil : v }
         }
         if tag == KitExporter.vpnTag || tag == KitExporter.vpnFastestTag,
@@ -428,15 +429,26 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
             return json(["ip": .string(ip), "country_code": .string(cc), "city_name": .string(city), "asn": .string(String(asn)),
                          "as": .string(org), "is_proxy": .bool(flagged)])
         }
-        if host == "ip-api.com" {
-            return json(["status": "success", "query": .string(ip), "countryCode": .string(cc), "country": .string(cc), "city": .string(vpn ? "Rotterdam" : city),
-                         "isp": .string(org), "as": .string("AS\(asn) \(org)"), "hosting": .bool(vpn || flagged), "proxy": .bool(flagged), "mobile": false])
+        if host == "proxycheck.io" {
+            return json(["status": "ok", ip: ["network": ["asn": .string("AS\(asn)"), "provider": .string(org), "type": vpn || flagged ? "Hosting" : "Residential"],
+                                              "location": ["country_code": .string(cc), "city_name": .string(vpn ? "Rotterdam" : city),
+                                                           "timezone": .string(vpn ? "Europe/Amsterdam" : "Europe/Paris")],
+                                              "detections": ["vpn": .bool(vpn || flagged), "proxy": .bool(flagged), "tor": false, "compromised": false,
+                                                             "hosting": .bool(vpn || flagged)]]])
+        }
+        if host == "api.ipquery.io" {
+            return json(["ip": .string(ip), "isp": ["asn": .string("AS\(asn)"), "org": .string(org)],
+                         "location": ["country_code": .string(cc), "city": .string(city), "timezone": .string(vpn ? "Europe/Amsterdam" : "Europe/Paris")],
+                         "risk": ["is_mobile": false, "is_vpn": .bool(flagged), "is_tor": false, "is_proxy": false, "is_datacenter": .bool(vpn)]])
+        }
+        if host == "api.stopforumspam.org" {
+            return json(["success": 1, "ip": ["value": .string(ip), "appears": 0, "asn": JSONValue(asn), "country": .string(cc.lowercased())]])
         }
         if host == "ipinfo.io" {
             return json(["ip": .string(ip), "city": .string(city), "country": .string(cc), "org": .string("AS\(asn) \(org)")])
         }
         if host == "scamalytics.com" {
-            let score = flagged ? 64 : (vpn ? 18 : 3)
+            let score = flagged ? 64 : (vpn ? 8 : 3)
             return Data("<html><script>{\"ip\":\"\(ip)\",\"score\":\"\(score)\",\"risk\":\"\(score > 34 ? "High" : score > 10 ? "Medium" : "Low")\",\"is_blacklisted_external\":false}</script></html>".utf8)
         }
         throw LinkError.http(404)

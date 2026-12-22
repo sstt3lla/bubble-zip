@@ -9,9 +9,9 @@ public enum RoutingMode: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .off: "Off"
-        case .mixed: "Mixed"
-        case .proxy: "Proxy"
+        case .off: L("Off")
+        case .mixed: L("Mixed")
+        case .proxy: L("Proxy")
         case .vpn: "VPN"
         }
     }
@@ -28,12 +28,12 @@ public enum ProtectionStatus: Equatable, Sendable {
 
     public var tagTitle: String {
         switch self {
-        case .connected: "Connected"
-        case .connecting: "Connecting"
-        case .paused: "Paused"
-        case .noConnection: "Error"
-        case .off: "Not Connected"
-        case .notInstalled: "Not Installed"
+        case .connected: L("Connected")
+        case .connecting: L("Connecting")
+        case .paused: L("Paused")
+        case .noConnection: L("Error")
+        case .off: L("Not Connected")
+        case .notInstalled: L("Not Installed")
         }
     }
 }
@@ -45,19 +45,19 @@ public enum PauseDuration: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .minutes15: "15 Minutes"
-        case .hour1: "1 Hour"
-        case .untilRestart: "Until Restart"
-        case .untilResume: "Until I Resume"
+        case .minutes15: L("15 Minutes")
+        case .hour1: L("1 Hour")
+        case .untilRestart: L("Until Restart")
+        case .untilResume: L("Until I Resume")
         }
     }
 
     public var menuTitle: String {
         switch self {
-        case .minutes15: "For 15 Minutes"
-        case .hour1: "For 1 Hour"
-        case .untilRestart: "Until Restart"
-        case .untilResume: "Until I Resume"
+        case .minutes15: L("For 15 Minutes")
+        case .hour1: L("For 1 Hour")
+        case .untilRestart: L("Until Restart")
+        case .untilResume: L("Until I Resume")
         }
     }
 
@@ -139,10 +139,10 @@ public enum UpdateInterval: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .hour1: "1 Hour"
-        case .hours6: "6 Hours"
-        case .day1: "1 Day"
-        case .manual: "Manually"
+        case .hour1: L("1 Hour")
+        case .hours6: L("6 Hours")
+        case .day1: L("1 Day")
+        case .manual: L("Manually")
         }
     }
 
@@ -221,10 +221,10 @@ public enum MatchKind: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .app: "App"
-        case .website: "Website"
+        case .app: L("App")
+        case .website: L("Website")
         case .ip: "IP"
-        case .port: "Port"
+        case .port: L("Port")
         }
     }
 }
@@ -316,6 +316,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var agentPermissionStored: AgentPermission?
     /// The kit was taken over (its connections imported, updater and `sb` moved aside).
     public var kitTakenOver: Bool?
+    /// 2.5.0 moved the old “go direct” rules to the proxy, once.
+    public var directRulesMovedToProxy: Bool?
+    /// Apps added by hand from outside the usual folders.
+    public var addedApps: [String]?
+    /// Notes the user closed (compatibility, proxy score), by id.
+    public var dismissedNotes: [String]?
     /// A random id of this install, sent to subscription providers as `x-hwid`
     /// (subscriptions that limit devices, as Happ and v2RayTun users know them,
     /// refuse a client without one). Not derived from the hardware.
@@ -331,6 +337,23 @@ public struct AppSettings: Codable, Hashable, Sendable {
     }
 
     public init() {}
+}
+
+extension AppData {
+    /// Everything goes through the proxy unless the user chooses otherwise. Rules an
+    /// older version sent around it change once; later choices stay as they are.
+    public mutating func moveDirectRulesToProxy() {
+        guard settings.directRulesMovedToProxy != true else { return }
+        settings.directRulesMovedToProxy = true
+        let target: RouteTarget = proxies.isEmpty && !subscriptions.isEmpty ? .vpn : .proxy
+        for i in routing.ruleSets.indices {
+            for j in routing.ruleSets[i].rules.indices where routing.ruleSets[i].rules[j].route == .direct {
+                routing.ruleSets[i].rules[j].route = target
+            }
+            if routing.ruleSets[i].remote?.route == .direct { routing.ruleSets[i].remote?.route = target }
+        }
+        if routing.defaultRoute == .direct { routing.defaultRoute = target }
+    }
 }
 
 // MARK: - Whole persisted document

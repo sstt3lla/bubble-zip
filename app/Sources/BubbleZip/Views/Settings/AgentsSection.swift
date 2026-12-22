@@ -11,9 +11,9 @@ struct AgentsSection: View {
 
     var body: some View {
         @Bindable var model = model
-        FormSection(title: "AI Agents",
-                    footer: "Agents see your rules, traffic and logs, never passwords, links, keys or server addresses — Bubble Zip replaces them before answering. Agents can't turn protection on or off, pause it or switch modes and connections: they can only ask, and you approve on Home. Every change is listed in Activity and can be undone.") {
-            FormRow(title: "Allow AI agents", subtitle: "Through the Bubble Zip MCP server on this Mac",
+        FormSection(title: L("AI Agents"),
+                    footer: L("Agents see your rules, traffic and logs, never passwords, links, keys or server addresses — Bubble Zip replaces them before answering. Agents can't turn protection on or off, pause it or switch modes and connections: they can only ask, and you approve on Home. Every change is listed in Activity and can be undone.")) {
+            FormRow(title: L("Allow AI agents"), subtitle: L("Through the Bubble Zip MCP server on this Mac"),
                     icon: "filled/bolt", tint: Theme.purple) {
                 Toggle("", isOn: Binding(get: { model.data.settings.agentsAllowed },
                                          set: { model.data.settings.agentsAllowed = $0; model.syncAgentServer() }))
@@ -21,22 +21,22 @@ struct AgentsSection: View {
             }
             if model.data.settings.agentsAllowed {
                 RowDivider(iconInset: true)
-                FormRow(title: "Agents can", subtitle: "Protection itself: only with your approval") {
+                FormRow(title: L("Agents can"), subtitle: L("Protection itself: only with your approval")) {
                     RowPicker(selection: $model.data.settings.agentPermission,
                               options: AgentPermission.allCases.map { ($0, $0.title) })
                 }
                 RowDivider()
-                FormRow(title: "Connect an agent", subtitle: "Claude Code, Codex, Claude Desktop, Cursor") {
-                    Button("Set Up…") { showConnect = true }.capsuleButton()
+                FormRow(title: L("Connect an agent"), subtitle: L("Claude Code, Codex, Claude Desktop, Cursor")) {
+                    Button(L("Set Up…")) { showConnect = true }.capsuleButton()
                 }
                 RowDivider()
-                FormRow(title: "Instructions for agents", subtitle: "Built in; agents read them when they connect") {
-                    Button("Show…") { showGuide = true }.capsuleButton()
+                FormRow(title: L("Instructions for agents"), subtitle: L("Built in; agents read them when they connect")) {
+                    Button(L("Show…")) { showGuide = true }.capsuleButton()
                 }
                 RowDivider()
-                FormRow(title: "Activity", subtitle: model.agentActivity.isEmpty ? "No changes by agents yet"
-                        : "\(model.agentActivity.count) change\(model.agentActivity.count == 1 ? "" : "s") · last \(ConnectionsView.relative(model.agentActivity[0].date))") {
-                    Button("Show…") { showActivity = true }.capsuleButton()
+                FormRow(title: L("Activity"), subtitle: model.agentActivity.isEmpty ? L("No changes by agents yet")
+                        : L("Changes: \(model.agentActivity.count) · last \(ConnectionsView.relative(model.agentActivity[0].date))")) {
+                    Button(L("Show…")) { showActivity = true }.capsuleButton()
                 }
             }
         }
@@ -71,8 +71,8 @@ struct AgentConnectSheet: View {
     }
 
     var body: some View {
-        SheetScaffold(title: "Connect an AI agent",
-                      message: "Add Bubble Zip as an MCP server in your agent. It starts Bubble Zip if needed and reads the built-in instructions on its own.") {
+        SheetScaffold(title: L("Connect an AI agent"),
+                      message: L("Add Bubble Zip as an MCP server in your agent. It starts Bubble Zip if needed and reads the built-in instructions on its own.")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Gap.stackMd) {
                     ForEach(snippets, id: \.0) { title, text in
@@ -80,7 +80,7 @@ struct AgentConnectSheet: View {
                             HStack {
                                 Text(title).font(Theme.Font.headline)
                                 Spacer()
-                                Button("Copy") {
+                                Button(L("Copy")) {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(text, forType: .string)
                                 }
@@ -94,14 +94,14 @@ struct AgentConnectSheet: View {
                                 .background(Theme.fillQuaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                         }
                     }
-                    Text("Then ask the agent, for example: “Look at which apps go through the proxy and make a rule set that sends Spotify direct.”")
+                    Text(L("Then ask the agent, for example: “Look at which apps go through the proxy and make a rule set that sends Spotify direct.”"))
                         .font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
                 }
             }
             .frame(maxHeight: 360)
         } footer: {
             Spacer()
-            Button("Done") { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+            Button(L("Done")) { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
         }
     }
 }
@@ -110,8 +110,8 @@ struct AgentGuideSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        SheetScaffold(title: "Instructions for AI agents",
-                      message: "Agents receive this guide when they connect (MCP instructions and the get_guide tool).") {
+        SheetScaffold(title: L("Instructions for AI agents"),
+                      message: L("Agents receive this guide when they connect (MCP instructions and the get_guide tool).")) {
             ScrollView {
                 Text(AgentGuideSheet.render(AgentGuide.markdown))
                     .font(Theme.Font.callout)
@@ -121,7 +121,7 @@ struct AgentGuideSheet: View {
             .frame(height: 360)
         } footer: {
             Spacer()
-            Button("Done") { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+            Button(L("Done")) { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
         }
     }
 
@@ -137,18 +137,18 @@ struct AgentActivitySheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        SheetScaffold(title: "Agent activity", message: "Changes made by AI agents, newest first. Undo puts the rules back as they were before that change.") {
+        SheetScaffold(title: L("Agent activity"), message: L("Changes made by AI agents, newest first. Undo puts the rules back as they were before that change.")) {
             ScrollView {
                 FormSection {
-                    if model.agentActivity.isEmpty { FormRow(title: "No changes yet") }
+                    if model.agentActivity.isEmpty { FormRow(title: L("No changes yet")) }
                     ForEach(Array(model.agentActivity.enumerated()), id: \.element.id) { i, e in
                         if i > 0 { RowDivider() }
-                        FormRow(title: e.summary, subtitle: "\(e.tool) · \(e.date.formatted(date: .abbreviated, time: .shortened))",
+                        FormRow(title: e.summary, subtitle: "\(e.tool) · \(e.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Localizer.language.locale)))",
                                 dimmed: e.undone) {
                             if e.routingBefore != nil && !e.undone {
-                                Button("Undo") { model.undoAgent(e) }.capsuleButton()
+                                Button(L("Undo")) { model.undoAgent(e) }.capsuleButton()
                             } else if e.undone {
-                                Text("Undone").font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
+                                Text(L("Undone")).font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
                             }
                         }
                     }
@@ -157,7 +157,7 @@ struct AgentActivitySheet: View {
             .frame(maxHeight: 380)
         } footer: {
             Spacer()
-            Button("Done") { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+            Button(L("Done")) { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
         }
     }
 }
