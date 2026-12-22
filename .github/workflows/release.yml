@@ -8,9 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to build (for example 2.7.2)"
+        description: "Version to build, the same as in the file VERSION"
         required: true
-        default: "2.7.2"
       publish_release:
         description: "Publish GitHub Release for this version"
         type: boolean
@@ -59,6 +58,7 @@ jobs:
             TAG="v${VERSION}"
             PUBLISH="${{ inputs.publish_release }}"
           fi
+          [ "$(cat VERSION)" = "${VERSION}" ] || { echo "The file VERSION says $(cat VERSION), not ${VERSION}" >&2; exit 1; }
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
           echo "publish=${PUBLISH}" >> "${GITHUB_OUTPUT}"

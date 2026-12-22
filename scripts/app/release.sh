@@ -1,9 +1,9 @@
 #!/bin/bash
 # Releases Bubble Zip from this Mac:
-#   scripts/app/release.sh 2.7.2
+#   scripts/app/release.sh <version>
 # Tests, builds the universal package, uploads it to a draft GitHub release and
 # starts publish.yml, which signs and publishes it. Nothing is installed here.
-# Before running: the version is raised, release-notes.md is written, all of it
+# Before running: the version is raised in the file VERSION, release-notes.md is written, all of it
 # is merged into main, and this folder is on that commit without changes.
 #   --build-only   stop after the package is built and checked
 set -euo pipefail
@@ -14,7 +14,7 @@ NOTES="scripts/app/release-notes.md"
 die() { echo "$*" >&2; exit 1; }
 [[ "${VERSION}" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || die "usage: scripts/app/release.sh <version> [--build-only]"
 grep -qxF "## What's new in ${VERSION}" "${NOTES}" || die "${NOTES} is not about ${VERSION}"
-grep -qF "VERSION=\"\${BZ_VERSION:-${VERSION}}\"" scripts/app/build-app.sh || die "the version in build-app.sh is not ${VERSION}"
+[ "$(cat VERSION)" = "${VERSION}" ] || die "the file VERSION says $(cat VERSION), not ${VERSION}"
 
 if [ "${2:-}" != "--build-only" ]; then
     git fetch -q origin main
