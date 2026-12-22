@@ -15,6 +15,7 @@ struct LaunchOptions {
     var openSetup = false
     var setupStep: Int?
     var windowInfoFile: URL?
+    var captureWindows = false
     var appearance: String?
     var windowHeight: CGFloat?
     var openMenu = false
@@ -35,6 +36,7 @@ struct LaunchOptions {
             case "--rule-set": o.ruleSet = it.next()
             case "--setup": o.openSetup = true; o.setupStep = it.next().flatMap(Int.init)
             case "--window-info": o.windowInfoFile = it.next().map { URL(fileURLWithPath: $0) }
+            case "--capture": o.captureWindows = true
             case "--appearance": o.appearance = it.next()
             case "--window-height": o.windowHeight = it.next().flatMap(Double.init).map { CGFloat($0) }
             case "--open-menu": o.openMenu = true

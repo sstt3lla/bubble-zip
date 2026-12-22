@@ -739,3 +739,5 @@
 "The service is not installed" = "Служба не установлена";
 "Only IP addresses are accepted" = "Принимаются только IP-адреса";
 "The log could not be cleared (%@)" = "Не удалось очистить журнал (%@)";
+"Only look" = "Только смотреть";
+"Edit rules" = "Менять маршруты";

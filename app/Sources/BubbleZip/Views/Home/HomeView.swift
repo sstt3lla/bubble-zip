@@ -374,11 +374,9 @@ struct TrafficSection: View {
     }
 
     static func bytes(_ b: Int64) -> String {
-        let f = ByteCountFormatter()
-        f.countStyle = .decimal
-        f.allowedUnits = [.useKB, .useMB, .useGB, .useTB]
-        f.includesActualByteCount = false
-        return b == 0 ? L("0 KB") : f.string(fromByteCount: b)
+        b == 0 ? L("0 KB")
+            : b.formatted(ByteCountFormatStyle(style: .decimal, allowedUnits: [.kb, .mb, .gb, .tb],
+                                               locale: Localizer.language.locale))
     }
 }
 

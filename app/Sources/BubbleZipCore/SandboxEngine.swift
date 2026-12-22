@@ -227,7 +227,8 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
     public func latency(tag: String, host: String?, port: Int?) async -> Int? {
         try? await Task.sleep(for: .milliseconds(120))
         let w = load()
-        for key in [host, tag, serverName(tag)].compactMap({ $0 }) {
+        let server = tag == KitExporter.proxyTag ? outbound(tag)?["server"]?.stringValue : nil
+        for key in [host, server, tag, serverName(tag)].compactMap({ $0 }) {
             if let v = w.latency[key] { return v < 0 ? nil : v }
         }
         if tag == KitExporter.vpnTag || tag == KitExporter.vpnFastestTag,

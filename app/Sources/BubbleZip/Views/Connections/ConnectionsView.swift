@@ -280,7 +280,8 @@ struct ConnectionsView: View {
 
     static func relative(_ d: Date) -> String {
         let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .abbreviated
+        f.unitsStyle = .full
+        f.locale = Localizer.language.locale
         let s = Date().timeIntervalSince(d)
         if s < 60 { return L("just now") }
         return f.localizedString(for: d, relativeTo: Date())

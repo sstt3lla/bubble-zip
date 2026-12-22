@@ -149,6 +149,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let nums = NSApp.windows.filter { $0.isVisible }.map { "\($0.identifier?.rawValue ?? "?") \($0.windowNumber)" }
             try? nums.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
         }
+        // Pictures of the sandbox's own windows, drawn by the app itself: no
+        // screen recording permission, and nothing else on the screen gets in.
+        guard model.options.sandbox, model.options.captureWindows else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            for (i, w) in NSApp.windows.filter({ $0.isVisible && $0.frame.width > 300 }).enumerated() {
+                guard let view = w.contentView?.superview ?? w.contentView,
+                      let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file.path + "-\(i).png"))
+            }
+        }
     }
 }
 

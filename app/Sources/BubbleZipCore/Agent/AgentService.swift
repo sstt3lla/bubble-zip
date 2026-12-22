@@ -8,8 +8,8 @@ public enum AgentPermission: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .readOnly: "Only look"
-        case .rules: "Edit rules"
+        case .readOnly: L("Only look")
+        case .rules: L("Edit rules")
         }
     }
 
