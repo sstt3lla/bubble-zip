@@ -15,10 +15,10 @@ public enum UpdateSignature {
         public var errorDescription: String? { description }
         public var description: String {
             switch self {
-            case .noKey: "This build has no update key, so it cannot check updates."
-            case .invalid: "The downloaded update is not signed by Bubble Zip. Nothing was installed."
-            case .badVersion: "The update has an unusual version number."
-            case .notNewer(let v): "Version \(v) is already installed."
+            case .noKey: L("This build has no update key, so it cannot check updates.")
+            case .invalid: L("The downloaded update is not signed by Bubble Zip. Nothing was installed.")
+            case .badVersion: L("The update has an unusual version number.")
+            case .notNewer(let v): L("Version \(v) is already installed.")
             }
         }
     }

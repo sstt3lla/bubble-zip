@@ -55,6 +55,8 @@ struct RootView: View {
 
             HStack(spacing: Theme.Gap.inlineMd) {
                 if model.isSandbox { SandboxBadge() }
+                LanguageSwitch()
+                HelpButton()
                 SupportButton()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -77,7 +79,7 @@ struct RootView: View {
                                                    : .default(Text(confirm), action: { a.onConfirm?() }),
                       secondaryButton: .cancel())
             } else {
-                Alert(title: Text(a.title), message: Text(a.message), dismissButton: .default(Text("OK")))
+                Alert(title: Text(a.title), message: Text(a.message), dismissButton: .default(Text(L("OK"))))
             }
         }
         .background(KeyboardTabShortcuts(selection: $model.selectedTab))
@@ -110,7 +112,7 @@ struct RulesBackLink: View {
         } label: {
             HStack(spacing: 2) {
                 Icon("outline/chevron-left", size: 14)
-                Text("Rules").font(Theme.Font.bodyMedium)
+                Text(L("Rules")).font(Theme.Font.bodyMedium)
             }
             .foregroundStyle(Theme.link)
             .padding(.horizontal, backed ? 10 : 0)
@@ -122,8 +124,8 @@ struct RulesBackLink: View {
         .buttonStyle(.plain)
         .keyboardShortcut("[", modifiers: .command)
         .animation(.smooth(duration: 0.2), value: backed)
-        .help("Back to Rules")
-        .accessibilityLabel("Back to Rules")
+        .help(L("Back to Rules"))
+        .accessibilityLabel(L("Back to Rules"))
     }
 }
 
@@ -253,7 +255,7 @@ struct SandboxBadge: View {
             .foregroundStyle(Theme.orange)
             .frame(width: 24, height: 22)
             .background(Theme.orange.opacity(0.14), in: Capsule())
-            .help("Sandbox: a simulated Mac. Nothing on this computer is changed.")
-            .accessibilityLabel("Sandbox")
+            .help(L("Sandbox: a simulated Mac. Nothing on this computer is changed."))
+            .accessibilityLabel(L("Sandbox"))
     }
 }

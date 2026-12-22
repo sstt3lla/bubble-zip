@@ -4,7 +4,7 @@ import Foundation
 /// rules); `make` builds the full demo that matches the Figma mockups and is
 /// used only by the sandbox and the tests.
 public enum SampleData {
-    /// The kit's routes.json, as rule sets: Messengers, Work, Russian sites, Ads.
+    /// The kit's routes.json, as rule sets: Messengers, Work, Ads.
     public static func defaultRuleSets() -> [RuleSet] {
         [
             RuleSet(name: "Messengers", rules: [
@@ -25,14 +25,6 @@ public enum SampleData {
                      values: ["geosite:anthropic", "geosite:openai", "geosite:google-gemini"], route: .proxy),
                 Rule(name: "youtube.com", kind: .website, values: ["youtube.com", "googlevideo.com", "ytimg.com"],
                      route: .vpn, isEnabled: false),
-            ]),
-            RuleSet(name: "Russian sites", rules: [
-                Rule(name: "Safari on Russian sites", kind: .app,
-                     values: ["^/System/.*com\\.apple\\.WebKit\\.Networking"],
-                     sites: ["geosite:category-ru", "geosite:yandex", "geoip:ru"], route: .direct),
-                Rule(name: "Yandex Music on Russian sites", kind: .app,
-                     values: ["YandexMusic", "Яндекс Музыка", "Яндекс Музыка Helper"],
-                     sites: ["geosite:category-ru", "geosite:yandex", "geoip:ru"], route: .direct),
             ]),
             RuleSet(name: "Ads and trackers", isEnabled: false,
                     remote: RemotePreset(tags: ["geosite-category-ads-all"], sourceName: "sing-geosite", route: .block)),
@@ -79,9 +71,9 @@ public enum SampleData {
 
         var sets = defaultRuleSets()
         // In the demo "Russian sites" is a GitHub preset, as in the mockups.
-        sets[2] = RuleSet(name: "Russian sites",
-                          remote: RemotePreset(tags: ["geosite-category-ru", "geoip-ru"], sourceName: "sing-geosite", route: .direct),
-                          lastUpdated: now.addingTimeInterval(-5 * 3600))
+        sets.insert(RuleSet(name: "Russian sites",
+                            remote: RemotePreset(tags: ["geosite-category-ru", "geoip-ru"], sourceName: "sing-geosite", route: .direct),
+                            lastUpdated: now.addingTimeInterval(-5 * 3600)), at: 2)
         sets[3].lastUpdated = now.addingTimeInterval(-5 * 3600)
         d.routing = RoutingSettings(defaultRoute: .proxy, localNetworkDirect: true, blockQUIC: true, ruleSets: sets)
         d.settings.lastUpdateCheck = now.addingTimeInterval(-3 * 3600)

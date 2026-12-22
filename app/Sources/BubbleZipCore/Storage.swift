@@ -18,10 +18,10 @@ public enum SecretError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .keychain(let status):
-            let msg = SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)"
-            return "Keychain: \(msg)"
+            let msg = SecCopyErrorMessageString(status, nil) as String? ?? L("error \(status)")
+            return L("Keychain: \(msg)")
         case .damaged:
-            return "Keychain: the saved Bubble Zip passwords cannot be read"
+            return L("Keychain: the saved Bubble Zip passwords cannot be read")
         }
     }
 }

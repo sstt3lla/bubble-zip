@@ -67,54 +67,54 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         switch status {
         case .paused(let p):
             let text: String = switch p {
-            case .until(let d): "Resumes automatically at \(AppModel.time(d))"
-            case .untilRestart: "Resumes after a restart"
-            case .indefinite: "Paused until you resume"
+            case .until(let d): L("Resumes automatically at \(AppModel.time(d))")
+            case .untilRestart: L("Resumes after a restart")
+            case .indefinite: L("Paused until you resume")
             }
             menu.addItem(disabled(text))
             menu.addItem(.separator())
-            menu.addItem(action("Resume Protection", key: "p") { Task { await self.model.resume() } })
+            menu.addItem(action(L("Resume Protection"), key: "p") { Task { await self.model.resume() } })
         case .noConnection(let reason):
             menu.addItem(disabled(reason.replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: CharacterSet(charactersIn: "."))))
             if let alt = model.alternative {
-                menu.addItem(action(alt.title.replacingOccurrences(of: "Use ", with: "Switch to ")) { self.model.perform(alt.action) })
+                menu.addItem(action(alt.title) { self.model.perform(alt.action) })
             }
             menu.addItem(.separator())
             menu.addItem(modeItem())
-            menu.addItem(pauseItem())
+            if model.canPause { menu.addItem(pauseItem()) }
         case .off:
             menu.addItem(.separator())
-            menu.addItem(action("Turn On Protection") { Task { await self.model.turnOn() } })
+            menu.addItem(action(L("Turn On Protection")) { Task { await self.model.turnOn() } })
         case .notInstalled:
             menu.addItem(.separator())
-            menu.addItem(action("Set Up Bubble Zip…") { self.model.openSetupWindow?() })
+            menu.addItem(action(L("Set Up Bubble Zip…")) { self.model.openSetupWindow?() })
         case .connected, .connecting:
             menu.addItem(.separator())
             menu.addItem(modeItem())
-            menu.addItem(pauseItem())
+            if model.canPause { menu.addItem(pauseItem()) }
         }
 
         menu.addItem(.separator())
-        menu.addItem(action("Open Bubble Zip…", key: ",") { self.model.openMainWindow?() })
+        menu.addItem(action(L("Open Bubble Zip…"), key: ",") { self.model.openMainWindow?() })
         if case .connected = status {
-            menu.addItem(action("Check for Updates…") {
+            menu.addItem(action(L("Check for Updates…")) {
                 self.model.openMainWindow?()
                 Task { await self.model.checkForUpdates(userInitiated: true) }
             })
         }
         menu.addItem(.separator())
-        menu.addItem(action("Quit Bubble Zip", key: "q") { NSApp.terminate(nil) })
+        menu.addItem(action(L("Quit Bubble Zip"), key: "q") { NSApp.terminate(nil) })
     }
 
     private func statusRow(_ status: ProtectionStatus) -> NSMenuItem {
         let item = NSMenuItem()
         let (title, color): (String, Color) = switch status {
-        case .connected: ("Connected", Theme.green)
-        case .connecting: ("Connecting", Theme.blue)
-        case .paused: ("Paused", Theme.orange)
-        case .noConnection: ("Error", Theme.red)
-        case .off: ("Not Connected", Theme.gray)
-        case .notInstalled: ("Not Installed", Theme.gray)
+        case .connected: (L("Connected"), Theme.green)
+        case .connecting: (L("Connecting"), Theme.blue)
+        case .paused: (L("Paused"), Theme.orange)
+        case .noConnection: (L("Error"), Theme.red)
+        case .off: (L("Not Connected"), Theme.gray)
+        case .notInstalled: (L("Not Installed"), Theme.gray)
         }
         let host = NSHostingView(rootView:
             HStack {
@@ -128,24 +128,29 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         )
         host.frame = NSRect(x: 0, y: 0, width: 248, height: 26)
         item.view = host
-        item.setAccessibilityLabel("Bubble Zip, \(title)")
+        item.setAccessibilityLabel(L("Bubble Zip, \(title)"))
         return item
     }
 
     private func modeItem() -> NSMenuItem {
-        let m = NSMenuItem(title: "Mode: \(model.data.mode.title)", action: nil, keyEquivalent: "")
+        let m = NSMenuItem(title: L("Mode: \(model.data.mode.title)"), action: nil, keyEquivalent: "")
         let sub = NSMenu()
-        for mode in RoutingMode.allCases {
+        for mode in RoutingMode.allCases where mode != .off {
             let i = action(mode.title) { self.model.requestMode(mode) }
             i.state = model.data.mode == mode && model.data.pause == nil ? .on : .off
             sub.addItem(i)
         }
+        sub.addItem(.separator())
+        sub.addItem(action(L("Turn Protection Off…")) {
+            self.model.openMainWindow?()
+            self.model.confirmTurnOff()
+        })
         m.submenu = sub
         return m
     }
 
     private func pauseItem() -> NSMenuItem {
-        let m = NSMenuItem(title: "Pause Protection", action: nil, keyEquivalent: "")
+        let m = NSMenuItem(title: L("Pause Protection"), action: nil, keyEquivalent: "")
         let sub = NSMenu()
         // The default length from Settings carries ⌘P.
         let preferred = model.data.settings.defaultPause

@@ -7,14 +7,14 @@
 #                      from scripts/app/fetch-vendor.sh)
 #   BZ_ARCHS           architectures (default "arm64 x86_64": one universal app)
 #   BZ_UPDATE_REPO     GitHub "owner/repo" for update checks
-#   BZ_VERSION         marketing version (default 2.4.0), BZ_BUILD build number
+#   BZ_VERSION         marketing version (default 2.5.0), BZ_BUILD build number
 set -euo pipefail
 CONFIG="${1:-release}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PKG="${ROOT}/app"
 OUT="${ROOT}/build"
 APP="${OUT}/Bubble Zip.app"
-VERSION="${BZ_VERSION:-2.4.0}"
+VERSION="${BZ_VERSION:-2.5.0}"
 BUILD="${BZ_BUILD:-1}"
 if [ -z "${SDKROOT:-}" ]; then
     if [ -d "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" ]; then
@@ -44,6 +44,7 @@ cp "${BIN}/bubblezip-mcp" "${APP}/Contents/MacOS/bubblezip-mcp"
 RES_BUNDLE="$(find "${BIN}" -maxdepth 1 -name 'BubbleZip_BubbleZip.bundle' | head -1)"
 [ -n "${RES_BUNDLE}" ] || { echo "resource bundle not found" >&2; exit 1; }
 cp -R "${RES_BUNDLE}" "${APP}/Contents/Resources/"
+cp -R "${ROOT}/app/Sources/BubbleZip/Localization/"*.lproj "${APP}/Contents/Resources/"
 if [ -x "${SING_BOX_BIN}" ]; then
     install -m 755 "${SING_BOX_BIN}" "${APP}/Contents/Resources/sing-box"
     mkdir -p "${APP}/Contents/Resources/ThirdParty"
@@ -83,6 +84,8 @@ cat > "${APP}/Contents/Info.plist" <<PLIST
 <dict>
     <key>CFBundleIdentifier</key><string>com.bubblezip.app</string>
     <key>CFBundleName</key><string>Bubble Zip</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>ru</string></array>
     <key>CFBundleDisplayName</key><string>Bubble Zip</string>
     <key>CFBundleExecutable</key><string>BubbleZip</string>
     <key>CFBundlePackageType</key><string>APPL</string>

@@ -6,9 +6,15 @@ import BubbleZipCore
 struct BubbleZipApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+    // Reading the language makes the scene follow the switch.
+    private var menuTitle: String { _ = delegate.model.language; return L("Check for Updates…") }
+    private var setupTitle: String { _ = delegate.model.language; return L("Setup Assistant") }
+
     var body: some Scene {
         Window("Bubble Zip", id: "main") {
             RootView()
+                .id(delegate.model.language)
+                .environment(\.locale, delegate.model.language.locale)
                 .environment(delegate.model)
                 .modifier(WindowOpenerAttach())
                 .onAppear { delegate.mainWindowAppeared() }
@@ -19,12 +25,14 @@ struct BubbleZipApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .appInfo) {
-                Button("Check for Updates…") { Task { await delegate.model.checkForUpdates(userInitiated: true) } }
+                Button(menuTitle) { Task { await delegate.model.checkForUpdates(userInitiated: true) } }
             }
         }
 
-        Window("Setup Assistant", id: "setup") {
+        Window(setupTitle, id: "setup") {
             SetupAssistantView()
+                .id(delegate.model.language)
+                .environment(\.locale, delegate.model.language.locale)
                 .environment(delegate.model)
         }
         .windowStyle(.hiddenTitleBar)
@@ -140,6 +148,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             let nums = NSApp.windows.filter { $0.isVisible }.map { "\($0.identifier?.rawValue ?? "?") \($0.windowNumber)" }
             try? nums.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+        }
+        // Pictures of the sandbox's own windows, drawn by the app itself: no
+        // screen recording permission, and nothing else on the screen gets in.
+        guard model.options.sandbox, model.options.captureWindows else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            for (i, w) in NSApp.windows.filter({ $0.isVisible && $0.frame.width > 300 }).enumerated() {
+                guard let view = w.contentView?.superview ?? w.contentView,
+                      let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file.path + "-\(i).png"))
+            }
         }
     }
 }

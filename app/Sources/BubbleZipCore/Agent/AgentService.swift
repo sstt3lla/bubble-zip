@@ -8,8 +8,8 @@ public enum AgentPermission: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .readOnly: "Only look"
-        case .rules: "Edit rules"
+        case .readOnly: L("Only look")
+        case .rules: L("Edit rules")
         }
     }
 
@@ -274,13 +274,15 @@ public final class AgentService {
         var r = AgentChangeRequest(action: action, title: "", reason: reason)
         switch action {
         case .setMode:
-            guard let m = a["mode"]?.stringValue.flatMap(RoutingMode.init(rawValue:)) else { throw AgentError.badInput("mode: off, mixed, proxy or vpn") }
+            guard let m = a["mode"]?.stringValue.flatMap(RoutingMode.init(rawValue:)) else { throw AgentError.badInput("mode: mixed, proxy or vpn") }
+            guard m != .off else { throw AgentError.badInput("Only the user can turn protection off: it reveals the real IP address. They do it in the Bubble Zip window.") }
             r.mode = m
-            r.title = m == .off ? "Turn protection off" : (d.mode == .off ? "Turn protection on in \(m.title) mode" : "Switch to \(m.title) mode")
+            r.title = (d.mode == .off ? "Turn protection on in \(m.title) mode" : "Switch to \(m.title) mode")
         case .pause:
             let map: [String: PauseDuration] = ["15m": .minutes15, "1h": .hour1, "restart": .untilRestart, "manual": .untilResume]
             guard let p = a["duration"]?.stringValue.flatMap({ map[$0] }) else { throw AgentError.badInput("duration: 15m, 1h, restart or manual") }
             guard d.mode != .off else { throw AgentError.badInput("Protection is off; there is nothing to pause") }
+            guard d.mode != .vpn else { throw AgentError.badInput("A pause closes only what goes through the proxy; in VPN Only mode there is nothing to pause") }
             r.duration = p
             r.title = "Pause protection \(p.menuTitle.lowercased())"
         case .resume:

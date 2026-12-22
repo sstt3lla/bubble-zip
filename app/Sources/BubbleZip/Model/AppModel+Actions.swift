@@ -31,22 +31,27 @@ extension AppModel {
     }
 
     func confirmDeleteProxy(_ p: ProxyConnection) {
-        alert = AppAlert(title: "Delete “\(p.name)”?",
-                         message: "Its address and password are removed from this Mac.",
-                         confirmTitle: "Delete", destructive: true) { [weak self] in self?.deleteProxy(p.id) }
+        alert = AppAlert(title: L("Delete “\(p.name)”?"),
+                         message: L("Its address and password are removed from this Mac."),
+                         confirmTitle: L("Delete"), destructive: true) { [weak self] in self?.deleteProxy(p.id) }
     }
 
     func testProxy(_ id: UUID) async {
         guard let p = data.proxies.first(where: { $0.id == id }) else { return }
+        guard p.id == data.activeProxyID, mayUseNetwork else {
+            latency[id.uuidString] = nil
+            alert = AppAlert(title: L("“\(p.name)” was not checked"),
+                             message: L("A check goes out only through a working connection, so your real address is not shown. Make this proxy active and turn protection on, then check again."))
+            return
+        }
         latency[id.uuidString] = .testing
-        let tag = (p.id == data.activeProxyID && snapshot.serviceRunning) ? KitExporter.proxyTag : p.id.uuidString
-        let ms = await engine.latency(tag: tag, host: p.host, port: p.port)
+        let ms = await engine.latency(tag: KitExporter.proxyTag, host: nil, port: nil)
         latency[id.uuidString] = ms.map { .value($0) } ?? .timeout
     }
 
     @discardableResult
     func addProxy(_ draft: ProxyDraft, name: String, makeActive: Bool? = nil) throws -> ProxyConnection {
-        var p = ProxyConnection(name: name.isEmpty ? (draft.name ?? "Proxy") : name, scheme: draft.scheme, host: draft.host,
+        var p = ProxyConnection(name: name.isEmpty ? (draft.name ?? L("Proxy")) : name, scheme: draft.scheme, host: draft.host,
                                 port: draft.port, username: draft.username, hasPassword: !(draft.password ?? "").isEmpty)
         if p.hasPassword { try secrets.set(p.secretKey, draft.password ?? "") }
         p.country = nil
@@ -112,6 +117,10 @@ extension AppModel {
     }
 
     func refreshSubscription(_ id: UUID, quiet: Bool = false) async {
+        guard snapshot.serviceRunning, data.mode != .off else {
+            if !quiet { explainOffline() }
+            return
+        }
         guard let sub = data.subscriptions.first(where: { $0.id == id }),
               let link = (try? secrets.get(sub.urlSecretKey)) ?? nil else { return }
         busy.insert("sub-\(id)")
@@ -158,8 +167,8 @@ extension AppModel {
     }
 
     func confirmDeleteSubscription(_ s: VPNSubscription) {
-        alert = AppAlert(title: "Delete “\(s.name)”?", message: "The subscription link and its servers are removed from this Mac.",
-                         confirmTitle: "Delete", destructive: true) { [weak self] in self?.deleteSubscription(s.id) }
+        alert = AppAlert(title: L("Delete “\(s.name)”?"), message: L("The subscription link and its servers are removed from this Mac."),
+                         confirmTitle: L("Delete"), destructive: true) { [weak self] in self?.deleteSubscription(s.id) }
     }
 
     /// Server choice: switched live through the Clash API when the selector is
@@ -182,8 +191,8 @@ extension AppModel {
         if sub.setAutomatic(allowed, server: server) {
             data.subscriptions[i] = sub
         } else if !allowed, sub.isAutomatic(server) {
-            alert = AppAlert(title: "At least one server must stay",
-                             message: "“\(server.name)” is the last server the automatic choice can use. Allow another one first.")
+            alert = AppAlert(title: L("At least one server must stay"),
+                             message: L("“\(server.name)” is the last server the automatic choice can use. Allow another one first."))
         }
     }
 
@@ -205,7 +214,7 @@ extension AppModel {
     }
 
     func addRemotePreset(name: String, tags: [String], route: RouteTarget) async {
-        guard linksActive else { showLinksPlaceholder("Adding presets from GitHub"); return }
+        guard linksActive else { showLinksPlaceholder(L("Adding presets from GitHub")); return }
         let set = RuleSet(name: name, remote: RemotePreset(tags: tags, sourceName: "GitHub", route: route))
         data.routing.ruleSets.append(set)
         await run("presets") {
@@ -220,9 +229,9 @@ extension AppModel {
     }
 
     func confirmDeleteRuleSet(_ set: RuleSet) {
-        alert = AppAlert(title: "Delete “\(set.name)”?",
-                         message: set.isOwn ? "Its \(set.rules.count) rules are removed too." : "The preset is removed from your rule sets.",
-                         confirmTitle: "Delete", destructive: true) { [weak self] in self?.deleteRuleSet(set.id) }
+        alert = AppAlert(title: L("Delete “\(set.name)”?"),
+                         message: set.isOwn ? L("Its \(set.rules.count) rules are removed too.") : L("The preset is removed from your rule sets."),
+                         confirmTitle: L("Delete"), destructive: true) { [weak self] in self?.deleteRuleSet(set.id) }
     }
 
     func moveRuleSet(_ id: UUID, before target: UUID?) {
@@ -233,19 +242,21 @@ extension AppModel {
         data.routing.ruleSets = sets
     }
 
+    /// `index` counts the sets the user sees, without the per-app choices.
     func setPriority(_ id: UUID, index: Int) {
-        var sets = data.routing.ruleSets
+        let routing = data.routing
+        var sets = routing.visibleRuleSets
         guard let from = sets.firstIndex(where: { $0.id == id }) else { return }
         let item = sets.remove(at: from)
         sets.insert(item, at: min(max(index, 0), sets.count))
-        data.routing.ruleSets = sets
+        data.routing.ruleSets = routing.ruleSets.filter(\.isChoices) + sets
     }
 
     func duplicateRuleSet(_ id: UUID) {
         guard let i = data.routing.ruleSets.firstIndex(where: { $0.id == id }) else { return }
         var copy = data.routing.ruleSets[i]
         copy.id = UUID()
-        copy.name += " Copy"
+        copy.name += L(" Copy")
         copy.rules = copy.rules.map { var r = $0; r.id = UUID(); return r }
         data.routing.ruleSets.insert(copy, at: i + 1)
     }
@@ -277,7 +288,7 @@ extension AppModel {
     }
 
     func updatePresets() async {
-        guard linksActive else { showLinksPlaceholder("Updating presets from GitHub"); return }
+        guard linksActive else { showLinksPlaceholder(L("Updating presets from GitHub")); return }
         var urls: [String: String] = [:]
         for set in data.routing.ruleSets { for t in set.remote?.tags ?? [] { urls[t] = KitExporter.ruleSetURL(t) } }
         for set in data.routing.ruleSets {
@@ -312,7 +323,7 @@ extension AppModel {
             var copy = set
             copy.lastUpdated = nil
             try enc.encode(copy).write(to: url, options: .atomic)
-        } catch { lastError = "Export failed: \(error.localizedDescription)" }
+        } catch { lastError = L("Export failed: \(error.localizedDescription)") }
     }
 
     func importRuleSet() {
@@ -324,17 +335,17 @@ extension AppModel {
             set.id = UUID()
             set.rules = set.rules.map { var r = $0; r.id = UUID(); return r }
             data.routing.ruleSets.append(set)
-        } catch { lastError = "This file is not a Bubble Zip preset." }
+        } catch { lastError = L("This file is not a Bubble Zip preset.") }
     }
 
     // MARK: Names for routes
 
     func routeTitle(_ r: RouteTarget) -> String {
         switch r {
-        case .proxy: data.activeProxy?.name ?? "Proxy"
+        case .proxy: data.activeProxy?.name ?? L("Proxy")
         case .vpn: data.activeVPN?.name ?? "VPN"
-        case .direct: "Direct"
-        case .block: "Block"
+        case .direct: L("Direct")
+        case .block: L("Block")
         }
     }
 
@@ -346,26 +357,15 @@ extension AppModel {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
-            lastError = "Open at login: \(error.localizedDescription)"
+            lastError = L("Open at login: \(error.localizedDescription)")
         }
     }
-
-    func openRouterSettings() async {
-        let gateway = await engine.gatewayAddress() ?? "192.168.1.1"
-        if data.mode != .off, data.pause == nil {
-            data.pause = .until(Date().addingTimeInterval(5 * 60))
-            await run("mode") { try await self.engine.stop() }
-        }
-        open(URL(string: "http://\(gateway)")!)
-    }
-
-    func runDNSLeakTest() { open(URL(string: "https://www.dnsleaktest.com/")!) }
 
     /// The sandbox never opens anything outside the app; it records the request instead.
     func open(_ url: URL) {
         if let sandbox = engine as? SandboxEngine {
             sandbox.mutate { $0.actions.append("[sandbox] would open \(url.absoluteString)") }
-            alert = AppAlert(title: "Sandbox", message: "Bubble Zip would open \(url.absoluteString) in your browser.")
+            alert = AppAlert(title: L("Sandbox"), message: L("Bubble Zip would open \(url.absoluteString) in your browser."))
         } else {
             NSWorkspace.shared.open(url)
         }
@@ -374,9 +374,9 @@ extension AppModel {
     // MARK: Service
 
     func reinstall() {
-        alert = AppAlert(title: "Reinstall the service?",
-                         message: "macOS asks for your password. Your internet drops for a few seconds while Leak Protection is checked.",
-                         confirmTitle: "Reinstall") { [weak self] in
+        alert = AppAlert(title: L("Reinstall the service?"),
+                         message: L("macOS asks for your password. Your internet drops for a few seconds while Leak Protection is checked."),
+                         confirmTitle: L("Reinstall")) { [weak self] in
             Task { await self?.installService() }
         }
     }
@@ -411,9 +411,9 @@ extension AppModel {
     }
 
     func uninstall() {
-        alert = AppAlert(title: "Uninstall Bubble Zip?",
-                         message: "The service and Leak Protection are removed and the internet becomes direct. Your connections and rules stay in the Keychain and in Application Support.",
-                         confirmTitle: "Uninstall", destructive: true) { [weak self] in
+        alert = AppAlert(title: L("Remove Bubble Zip?"),
+                         message: L("The wall and the service are removed and the internet becomes direct. All apps and sites will see your real IP address. Your connections and rules stay on this Mac."),
+                         confirmTitle: L("Remove"), destructive: true) { [weak self] in
             Task {
                 guard let self else { return }
                 await self.run("uninstall") { try await self.engine.uninstall() }
@@ -425,9 +425,9 @@ extension AppModel {
                 self.data.pause = nil
                 await self.refresh()
                 guard self.lastError == nil, !self.isSandbox else { return }
-                self.alert = AppAlert(title: "Bubble Zip is uninstalled",
-                                      message: "The service, Leak Protection and the helper are removed; your DNS and proxy settings are back as they were; the internet is direct. Move the app to the Trash too? Your connections stay in the Keychain.",
-                                      confirmTitle: "Move to Trash", destructive: true) {
+                self.alert = AppAlert(title: L("Bubble Zip is removed"),
+                                      message: L("Your DNS and proxy settings are back as they were and the internet is direct. Move the app to the Trash too? Your connections stay in the Keychain."),
+                                      confirmTitle: L("Move to Trash"), destructive: true) {
                     NSWorkspace.shared.recycle([Bundle.main.bundleURL]) { _, _ in NSApp.terminate(nil) }
                 }
             }
@@ -436,9 +436,24 @@ extension AppModel {
 
     // MARK: Updates
 
+    /// Requests of the app itself wait for a working connection.
+    func runDNSLeakTest() {
+        guard mayUseNetwork else { explainOffline(); return }
+        open(URL(string: "https://www.dnsleaktest.com/")!)
+    }
+
+    func explainOffline() {
+        alert = AppAlert(title: L("Turn protection on first"),
+                         message: L("Bubble Zip goes online only through your proxy or VPN, so your real address is not shown. Choose a mode on Home or end the pause, then try again."))
+    }
+
     func checkForUpdates(userInitiated: Bool) async {
         guard linksActive else {
-            if userInitiated { showLinksPlaceholder("Checking for updates") }
+            if userInitiated { showLinksPlaceholder(L("Checking for updates")) }
+            return
+        }
+        guard mayUseNetwork else {
+            if userInitiated { explainOffline() }
             return
         }
         busy.insert("update")
@@ -460,10 +475,10 @@ extension AppModel {
                     showUpdateSheet = true
                 }
             } else if userInitiated {
-                alert = AppAlert(title: "Bubble Zip is up to date", message: "You have the latest version, \(appVersion).")
+                alert = AppAlert(title: L("Bubble Zip is up to date"), message: L("You have the latest version, \(appVersion)."))
             }
         } catch {
-            if userInitiated { alert = AppAlert(title: "Couldn’t check for updates", message: error.localizedDescription) }
+            if userInitiated { alert = AppAlert(title: L("Couldn’t check for updates"), message: error.localizedDescription) }
         }
     }
 
@@ -476,23 +491,23 @@ extension AppModel {
     func installUpdate(quiet: Bool = false) async -> Bool {
         guard let release, updateProgress == nil else { return false }
         if isSandbox {
-            updateProgress = "Downloading…"
+            updateProgress = L("Downloading…")
             try? await Task.sleep(for: .seconds(1))
-            updateProgress = "Installing…"
+            updateProgress = L("Installing…")
             try? await Task.sleep(for: .seconds(1))
             updateProgress = nil
             showUpdateSheet = false
-            alert = AppAlert(title: "Sandbox", message: "Bubble Zip \(release.version) would be installed now and the app restarted. Your connections, rules and settings are kept.")
+            alert = AppAlert(title: L("Sandbox"), message: L("Bubble Zip \(release.version) would be installed now and the app restarted. Your connections, rules and settings are kept."))
             return true
         }
         defer { updateProgress = nil }
         do {
-            updateProgress = "Downloading…"
+            updateProgress = L("Downloading…")
             try await Updater.install(release, engine: engine as? SystemEngine, current: appVersion, quiet: quiet,
                                       progress: { [weak self] s in Task { @MainActor in self?.updateProgress = s } })
             return true
         } catch {
-            if !quiet { alert = AppAlert(title: "The update failed", message: error.localizedDescription) }
+            if !quiet { alert = AppAlert(title: L("The update failed"), message: error.localizedDescription) }
             return false
         }
     }
@@ -523,7 +538,7 @@ extension AppModel {
         case "leak-reset": world.anchorInPFConf = false
         case "dns-reset": world.systemDNS = ["192.168.1.1"]
         case "other-vpn": world.otherVPN = "Another VPN is active (utun5)"
-        case "update": world.latestVersion = "2.1"; world.latestNotes = SandboxWorld.demo.latestNotes
+        case "update": world.latestVersion = "9.0"; world.latestNotes = SandboxWorld.demo.latestNotes
         case "service-stopped": world.running = false; world.wallLoaded = false
         case "not-installed":
             world.installed = false; world.running = false; world.wallLoaded = false
@@ -546,7 +561,7 @@ extension AppModel {
         default: break
         }
         if scenario != "update" { world.latestVersion = nil }
-        if scenario == "update" || scenario == "demo" { world.latestVersion = "2.1" }
+        if scenario == "update" || scenario == "demo" { world.latestVersion = "9.0" }
         if scenario == "demo" { data.settings.lastUpdateCheck = Date() }
         engine.save(world)
     }

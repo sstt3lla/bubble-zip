@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to build (for example 2.4.0)"
+        description: "Version to build (for example 2.5.0)"
         required: true
-        default: "2.4.0"
+        default: "2.5.0"
       publish_release:
         description: "Publish GitHub Release for this version"
         type: boolean
@@ -37,6 +37,9 @@ jobs:
           xcodebuild -version
           swift --version
           xcrun --show-sdk-path
+
+      - name: Check the translations
+        run: python3 scripts/app/l10n-keys.py
 
       - name: Run unit tests
         run: |
@@ -194,11 +197,12 @@ jobs:
             gh release create "${TAG}" "${PKG}" "${SHA}" "${SIG}" --target "${{ github.sha }}" \
               --title "Bubble Zip ${VERSION}" \
               --notes "$(printf '%s\n' \
-                '- Updates install from inside the app: no installer, no password' \
-                '- VPN servers with the XHTTP transport work' \
-                '- Apple system services can go direct; other apps never see your real address' \
-                '- AirDrop is no longer blocked by Leak Protection' \
-                '- Servers can be left out of the automatic choice' \
+                '- The wall comes up first after a restart and stays up when the proxy dies' \
+                '- Everything goes through the proxy by default; you choose VPN or Direct per app and site' \
+                '- Proxy check with a clear verdict: good, has issues, or bad' \
+                '- Tips for matching the Mac to the country of the proxy' \
+                '- Clear messages about what happened and what to press' \
+                '- Russian and English, with built-in help' \
                 '' \
                 'Universal installer for macOS 26 and later (Apple Silicon and Intel) with sing-box 1.14.9 and Xray-core 26.11.9.')"
           fi

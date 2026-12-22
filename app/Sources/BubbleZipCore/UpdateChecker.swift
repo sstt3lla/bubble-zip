@@ -24,12 +24,12 @@ public enum UpdateChecker {
             .prefix(5).map { $0 }
     }
 
-    public static func latest(repository: String, currentVersion: String, session: URLSession = .shared) async throws -> ReleaseInfo? {
+    public static func latest(repository: String, currentVersion: String) async throws -> ReleaseInfo? {
         guard let url = URL(string: "https://api.github.com/repos/\(repository)/releases/latest") else { return nil }
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("BubbleZip-Updater", forHTTPHeaderField: "User-Agent")
-        let (data, resp) = try await session.data(for: req)
+        let (data, resp) = try await TunnelSession.data(for: req)
         guard let http = resp as? HTTPURLResponse, http.statusCode == 404 else {
             return release(from: try JSONValue.parse(data), currentVersion: currentVersion)
         }
@@ -77,11 +77,11 @@ public enum GitHubCLI {
 
     public static func download(_ url: URL, to directory: URL) async throws -> URL {
         try await Task.detached {
-            guard let gh = path, let p = parts(of: url) else { throw EngineError.failed("The update could not be downloaded.") }
+            guard let gh = path, let p = parts(of: url) else { throw EngineError.failed(L("The update could not be downloaded.")) }
             let r = Shell.run(gh, ["release", "download", p.tag, "--repo", p.repository, "--pattern", p.file, "--dir", directory.path, "--clobber"])
             let file = directory.appendingPathComponent(p.file)
             guard r.status == 0, FileManager.default.fileExists(atPath: file.path) else {
-                throw EngineError.failed("The update could not be downloaded.")
+                throw EngineError.failed(L("The update could not be downloaded."))
             }
             return file
         }.value

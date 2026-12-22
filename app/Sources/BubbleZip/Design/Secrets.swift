@@ -62,14 +62,14 @@ private struct SecretRevealView: View {
                 .frame(minWidth: 260, maxWidth: 420, alignment: .leading)
             HStack(spacing: 8) {
                 Icon("outline/eye-off", size: 12)
-                Text("Hidden from screenshots · closes in 15 s").font(.system(size: 10))
+                Text(L("Hidden from screenshots · closes in 15 s")).font(.system(size: 10))
                 Spacer()
-                Button(copied ? "Copied" : "Copy") {
+                Button(copied ? L("Copied") : L("Copy")) {
                     SecretClipboard.copy(value)
                     copied = true
                 }
                 .controlSize(.small)
-                Button("Hide", action: onClose).controlSize(.small)
+                Button(L("Hide"), action: onClose).controlSize(.small)
             }
             .foregroundStyle(.secondary)
         }
@@ -105,8 +105,8 @@ struct RevealButton: View {
             Icon("outline/eye-off", size: 14).foregroundStyle(Theme.labelSecondary)
         }
         .buttonStyle(.plain)
-        .help("Show — in a panel hidden from screenshots")
-        .accessibilityLabel("Show \(title)")
+        .help(L("Show — in a panel hidden from screenshots"))
+        .accessibilityLabel(L("Show \(title)"))
     }
 }
 

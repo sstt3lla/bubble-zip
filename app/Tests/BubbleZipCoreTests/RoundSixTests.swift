@@ -45,15 +45,20 @@ import Testing
 
     func json(_ v: JSONValue) -> Data { (try? v.encoded(pretty: false)) ?? Data() }
 
-    func answers(ip: String, hosting: Bool = false, proxy: Bool = false, score: Int = 3, ipinfoCountry: String = "FR") -> [IPPassport.Source: Data] {
+    func answers(ip: String, hosting: Bool = false, proxy: Bool = false, vpn: Bool = false, spam: Bool = false, score: Int = 3, ipinfoCountry: String = "FR") -> [IPPassport.Source: Data] {
         [
             .ripeNetwork: json(["data": ["prefix": "185.143.0.0/22", "asns": ["12876"]]]),
             .ripePrefix: json(["data": ["asns": [["asn": 12876, "holder": "Example"]]]]),
             .ripeWhois: json(["data": ["records": [[["key": "netname", "value": "EXAMPLE-FR"], ["key": "country", "value": "FR"]]]]]),
             .ipapiIs: json(["ip": .string(ip), "location": ["country_code": "FR", "city": "Paris"], "asn": ["asn": 12876]]),
             .ip2location: json(["ip": .string(ip), "country_code": "FR", "city_name": "Paris", "asn": "12876", "is_proxy": .bool(proxy)]),
-            .ipApi: json(["status": "success", "query": .string(ip), "countryCode": "FR", "city": "Paris", "as": "AS12876 Example",
-                          "hosting": .bool(hosting), "proxy": false, "mobile": false]),
+            .proxycheck: json(["status": "ok", ip: ["network": ["asn": "AS12876", "provider": "Example", "type": "Residential"],
+                                                     "location": ["country_code": "FR", "city_name": "Paris", "timezone": "Europe/Paris"],
+                                                     "detections": ["vpn": false, "proxy": .bool(proxy), "tor": false, "hosting": .bool(hosting)]]]),
+            .ipquery: json(["ip": .string(ip), "isp": ["asn": "AS12876", "org": "Example"],
+                            "location": ["country_code": "FR", "city": "Paris", "timezone": "Europe/Paris"],
+                            "risk": ["is_vpn": .bool(vpn), "is_proxy": false, "is_tor": false, "is_datacenter": .bool(hosting), "is_mobile": false]]),
+            .stopForumSpam: json(["success": 1, "ip": ["value": .string(ip), "appears": .number(spam ? 1 : 0), "asn": 12876, "country": "fr"]]),
             .ipinfo: json(["ip": .string(ip), "country": .string(ipinfoCountry), "city": "Paris", "org": "AS12876 Example"]),
             .scamalytics: Data("{\"ip\":\"\(ip)\",\"score\":\"\(score)\",\"risk\":\"low\"}".utf8),
         ]
@@ -67,8 +72,7 @@ import Testing
         #expect(clean.maskedIP == "185.143.xxx.12")
 
         let hosting = IPPassport.evaluate(ip: ip, answers: answers(ip: ip, hosting: true))
-        #expect(hosting.level == .flagged)
-        #expect((hosting.score ?? 100) < 50)
+        #expect(hosting.level == .borderline)
         // A VPN server is expected to be in a data centre.
         #expect(IPPassport.evaluate(ip: ip, answers: answers(ip: ip, hosting: true), expectHosting: true).level == .clean)
 
@@ -77,6 +81,34 @@ import Testing
         #expect(IPPassport.evaluate(ip: ip, answers: answers(ip: ip, score: 50)).level == .flagged)
         #expect(IPPassport.evaluate(ip: ip, answers: answers(ip: ip, ipinfoCountry: "DE")).level == .borderline)
         #expect(IPPassport.evaluate(ip: ip, answers: [:]).level == .unknown)
+        #expect(clean.timezone == "Europe/Paris")
+    }
+
+    /// Every lost point is named, and a VPN mark is always shown and never "good".
+    @Test func everyMinusIsExplained() {
+        let ip = "185.143.0.12"
+        for a in [answers(ip: ip), answers(ip: ip, vpn: true), answers(ip: ip, hosting: true, proxy: true, vpn: true, spam: true, score: 80),
+                  answers(ip: ip, ipinfoCountry: "DE")] {
+            let r = IPPassport.evaluate(ip: ip, answers: a)
+            #expect(r.score == max(0, 100 - r.findings.map(\.cost).reduce(0, +)))
+            #expect(r.findings.allSatisfy { !$0.title.isEmpty && !$0.meaning.isEmpty })
+        }
+        let marked = IPPassport.evaluate(ip: ip, answers: answers(ip: ip, vpn: true), expectHosting: true)
+        #expect(marked.level == .borderline)
+        #expect(marked.findings.contains { $0.kind == .vpnMark && $0.cost > 0 })
+        #expect(IPPassport.evaluate(ip: ip, answers: answers(ip: ip, spam: true)).level == .borderline)
+    }
+
+    /// The flat answer of api.ipapi.is, as it was on 2026-12-22.
+    @Test func flatIpapiAnswer() {
+        let ip = "185.143.0.12"
+        var f = IPPassport.Facts()
+        let row = IPPassport.read(.ipapiIs, json(["ip": .string(ip), "company": "OVH SAS", "asn": "AS16276 OVH SAS", "city": "Gravelines",
+                                                  "country": "France", "timezone": "Europe/Paris"]), ip: ip, facts: &f)
+        #expect(row.asn == "16276")
+        #expect(row.org == "OVH SAS")
+        #expect(row.country == nil)
+        #expect(f.timezones[.ipapiIs] == "Europe/Paris")
     }
 
     @Test func answersForAnotherAddressAreSkipped() {
@@ -123,5 +155,15 @@ import Testing
         var v: [IPPassport.Source: Data] = [:]
         for s in IPPassport.Source.allCases { v[s] = try await engine.probe(s.url(vip), via: .vpn) }
         #expect(IPPassport.evaluate(ip: vip, answers: v, expectHosting: true).level == .borderline)
+    }
+}
+
+struct DeviceRegionTests {
+    @Test func rowsCompareTheMacWithTheAddress() {
+        let ru = DeviceRegion(zone: TimeZone(identifier: "Europe/Moscow")!, region: "RU", language: "ru")
+        #expect(ru.rows(country: "FR", timezone: "Europe/Paris").allSatisfy { $0.verdict == .differs })
+        let fr = DeviceRegion(zone: TimeZone(identifier: "Europe/Paris")!, region: "FR", language: "fr")
+        #expect(fr.rows(country: "FR", timezone: "Europe/Paris").allSatisfy { $0.verdict == .same })
+        #expect(ru.rows(country: nil, timezone: nil).allSatisfy { $0.verdict == .unknown })
     }
 }

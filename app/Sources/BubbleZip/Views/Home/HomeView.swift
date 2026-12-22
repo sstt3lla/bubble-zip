@@ -15,13 +15,14 @@ struct HomeView: View {
             if !model.issues.isEmpty {
                 VStack(spacing: Theme.Gap.stackMd) {
                     ForEach(model.issues) { issue in
-                        IssueBannerView(issue: issue) { model.perform(issue.action) }
+                        IssueBannerView(issue: issue, onTurnOff: { model.perform(.turnOff) },
+                                        onDismiss: { model.dismissNote(issue.id) }) { model.perform(issue.action) }
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
             }
             if model.status == .notInstalled {
-                Button("Open Setup Assistant") { model.openSetupWindow?() }
+                Button(L("Open Setup Assistant")) { model.openSetupWindow?() }
                     .capsuleButton(prominent: true)
                     .controlSize(.large)
             }
@@ -159,7 +160,7 @@ struct ModePicker: View {
         }
         .buttonStyle(.plain)
         .animation(.snappy(duration: 0.3), value: selected)
-        .accessibilityLabel("\(mode.title) mode")
+        .accessibilityLabel(L("\(mode.title) mode"))
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .help(help(mode))
     }
@@ -184,10 +185,10 @@ struct ModePicker: View {
 
     func help(_ m: RoutingMode) -> String {
         switch m {
-        case .off: "Protection off: apps connect directly"
-        case .mixed: "Your rules decide: proxy, VPN or direct"
-        case .proxy: "Everything through the active proxy"
-        case .vpn: "Everything through the active VPN server"
+        case .off: L("Protection off: apps connect directly")
+        case .mixed: L("Your rules decide: proxy, VPN or direct")
+        case .proxy: L("Everything through the active proxy")
+        case .vpn: L("Everything through the active VPN server")
         }
     }
 }
@@ -203,7 +204,9 @@ struct ConnectionCards: View {
     }
 
     private var inUse: (proxy: Bool, vpn: Bool) {
-        guard model.snapshot.serviceRunning, model.data.pause == nil else { return (false, false) }
+        guard model.snapshot.serviceRunning else { return (false, false) }
+        // On a pause only what goes through the proxy is closed.
+        if model.data.pause != nil && model.data.mode == .proxy { return (false, false) }
         switch model.data.mode {
         case .off: return (false, false)
         case .proxy: return (true, false)
@@ -225,14 +228,14 @@ struct ConnectionCards: View {
                 model.selectedTab = .connections
             }
         } else {
-            ConnectionCard(icon: "filled/server", tint: Theme.gray, title: "Add Proxy", latency: nil,
-                           subtitle: "SOCKS5 or HTTP proxy") { model.selectedTab = .connections }
+            ConnectionCard(icon: "filled/server", tint: Theme.gray, title: L("Add Proxy"), latency: nil,
+                           subtitle: L("SOCKS5 or HTTP proxy")) { model.selectedTab = .connections }
         }
     }
 
     @ViewBuilder private var vpnCard: some View {
         if let v = model.data.activeVPN {
-            let mode: String = { if case .server = v.selection { return "Manual" }; return "Automatic" }()
+            let mode: String = { if case .server = v.selection { return L("Manual") }; return L("Automatic") }()
             let state: LatencyState = !inUse.vpn ? .notInUse : (model.latency["vpn"] ?? .testing)
             ConnectionCard(icon: "filled/shield-lock", tint: Theme.purple, title: v.name, latency: state,
                            score: model.vpnScoreTarget.map { ScoreInfo(report: model.ipScores[$0.key], checking: model.scoring.contains($0.key)) },
@@ -240,8 +243,8 @@ struct ConnectionCards: View {
                 model.selectedTab = .connections
             }
         } else {
-            ConnectionCard(icon: "filled/shield-lock", tint: Theme.gray, title: "Add VPN", latency: nil,
-                           subtitle: "VLESS link or subscription") { model.selectedTab = .connections }
+            ConnectionCard(icon: "filled/shield-lock", tint: Theme.gray, title: L("Add VPN"), latency: nil,
+                           subtitle: L("VLESS link or subscription")) { model.selectedTab = .connections }
         }
     }
 }
@@ -290,7 +293,7 @@ struct ConnectionCard: View {
         .buttonStyle(.plain)
         .onHover { hover = $0 }
         .accessibilityLabel("\(title), \(latency.map { LatencyLabel(state: $0).text } ?? ""), \(subtitle)")
-        .accessibilityHint("Opens Connections")
+        .accessibilityHint(L("Opens Connections"))
     }
 }
 
@@ -298,14 +301,14 @@ struct TrafficSection: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        FormSection(title: "Traffic by Route") {
-            row(title: model.data.activeProxy?.name ?? "Proxy", icon: "filled/server", tint: Theme.blue,
+        FormSection(title: L("Traffic by Route")) {
+            row(title: model.data.activeProxy?.name ?? L("Proxy"), icon: "filled/server", tint: Theme.blue,
                 tag: KitExporter.proxyTag, subtitle: proxySubtitle)
             RowDivider(iconInset: true)
             row(title: model.data.activeVPN?.name ?? "VPN", icon: "filled/shield-lock", tint: Theme.purple,
                 tag: KitExporter.vpnTag, subtitle: vpnSubtitle)
             RowDivider(iconInset: true)
-            row(title: "Direct", icon: "filled/globe", tint: Theme.labelTertiary, tag: "direct", subtitle: directSubtitle)
+            row(title: L("Direct"), icon: "filled/globe", tint: Theme.labelTertiary, tag: "direct", subtitle: directSubtitle)
         }
     }
 
@@ -313,34 +316,34 @@ struct TrafficSection: View {
 
     /// "Everything · 31 apps", or just "Everything" when nothing was counted yet.
     private func withApps(_ base: String, _ tag: String) -> String {
-        apps(tag) > 0 ? "\(base) · \(apps(tag)) apps" : base
+        apps(tag) > 0 ? L("\(base) · \(apps(tag)) apps") : base
     }
 
     private var proxySubtitle: String {
         switch model.data.mode {
-        case .vpn: return "Not in use in VPN mode"
-        case .proxy: return withApps("Everything", KitExporter.proxyTag)
+        case .vpn: return L("Not in use in VPN mode")
+        case .proxy: return withApps(L("Everything"), KitExporter.proxyTag)
         default:
             let names = ruleNames(.proxy)
-            if model.data.routing.defaultRoute == .proxy { return withApps("Default route", KitExporter.proxyTag) }
-            return names.isEmpty ? "No rules" : names
+            if model.data.routing.defaultRoute == .proxy { return withApps(L("Default route"), KitExporter.proxyTag) }
+            return names.isEmpty ? L("No rules") : names
         }
     }
 
     private var vpnSubtitle: String {
         switch model.data.mode {
-        case .proxy: return "Not in use in Proxy mode"
-        case .vpn: return withApps("Everything", KitExporter.vpnTag)
+        case .proxy: return L("Not in use in Proxy mode")
+        case .vpn: return withApps(L("Everything"), KitExporter.vpnTag)
         default:
-            if model.data.routing.defaultRoute == .vpn { return withApps("Default route", KitExporter.vpnTag) }
+            if model.data.routing.defaultRoute == .vpn { return withApps(L("Default route"), KitExporter.vpnTag) }
             let names = ruleNames(.vpn)
-            return names.isEmpty ? "No rules" : names
+            return names.isEmpty ? L("No rules") : names
         }
     }
 
     private var directSubtitle: String {
-        let local = model.data.routing.localNetworkDirect ? "local network" : ""
-        guard model.data.mode == .mixed else { return model.data.routing.localNetworkDirect ? "Local network only" : "Not in use" }
+        let local = model.data.routing.localNetworkDirect ? L("local network") : ""
+        guard model.data.mode == .mixed else { return model.data.routing.localNetworkDirect ? L("Local network only") : L("Not in use") }
         let names = ruleNames(.direct)
         return [names, local].filter { !$0.isEmpty }.joined(separator: ", ").capitalizedFirst
     }
@@ -371,11 +374,9 @@ struct TrafficSection: View {
     }
 
     static func bytes(_ b: Int64) -> String {
-        let f = ByteCountFormatter()
-        f.countStyle = .decimal
-        f.allowedUnits = [.useKB, .useMB, .useGB, .useTB]
-        f.includesActualByteCount = false
-        return b == 0 ? "0 KB" : f.string(fromByteCount: b)
+        b == 0 ? L("0 KB")
+            : b.formatted(ByteCountFormatStyle(style: .decimal, allowedUnits: [.kb, .mb, .gb, .tb],
+                                               locale: Localizer.language.locale))
     }
 }
 
@@ -394,13 +395,13 @@ struct AgentRequestBanner: View {
         HStack(alignment: .center, spacing: Theme.Gap.inlineLg) {
             Icon("filled/info-circle", size: 16).foregroundStyle(Theme.blue)
             VStack(alignment: .leading, spacing: Theme.Gap.stackXxs) {
-                Text("An AI agent asks: \(request.title)").font(Theme.Font.calloutSemibold).foregroundStyle(Theme.labelPrimary)
+                Text(L("An AI agent asks: \(request.title)")).font(Theme.Font.calloutSemibold).foregroundStyle(Theme.labelPrimary)
                 Text("“\(request.reason)”").font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Decline") { answer(false) }.capsuleButton().disabled(answering)
-            Button("Approve") { answer(true) }.capsuleButton(prominent: true).disabled(answering)
+            Button(L("Decline")) { answer(false) }.capsuleButton().disabled(answering)
+            Button(L("Approve")) { answer(true) }.capsuleButton(prominent: true).disabled(answering)
         }
         .padding(Theme.Pad.banner)
         .background(Theme.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.section, style: .continuous))

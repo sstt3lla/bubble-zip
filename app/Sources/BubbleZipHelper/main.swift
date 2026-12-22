@@ -179,6 +179,7 @@ struct Root {
     /// script and sing-box. Only for a service Bubble Zip installed itself.
     static func refreshService() throws {
         guard fm.fileExists(atPath: KitPaths.ownershipMarker) else { return }
+        try installWallFiles()
         let rules = Data(KitPaths.killSwitchRules.utf8)
         if fm.contents(atPath: KitPaths.anchorFile) != rules {
             let tmp = KitPaths.support + "/anchor.candidate"
@@ -276,14 +277,16 @@ struct Root {
 
     // MARK: pf
 
-    static func ensureAnchorLines() throws {
+    /// True when pf.conf had to be repaired.
+    @discardableResult
+    static func ensureAnchorLines() throws -> Bool {
         let conf = (try? String(contentsOfFile: KitPaths.pfConf, encoding: .utf8)) ?? ""
         let anchor = "anchor \"\(KitPaths.label)\""
         let load = "load anchor \"\(KitPaths.label)\" from \"\(KitPaths.anchorFile)\""
         let lines = conf.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let hasAnchor = lines.contains { $0.hasPrefix(anchor) }
         let hasLoad = lines.contains { $0.hasPrefix("load anchor \"\(KitPaths.label)\"") }
-        guard !(hasAnchor && hasLoad) else { return }
+        guard !(hasAnchor && hasLoad) else { return false }
         let backups = KitPaths.support + "/backups"
         try mkdir(backups, mode: 0o700)
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "")
@@ -302,14 +305,59 @@ struct Root {
         try fm.moveItem(atPath: tmp, toPath: KitPaths.pfConf)
         try run("/usr/sbin/chown", ["root:wheel", KitPaths.pfConf])
         try run("/sbin/pfctl", ["-f", KitPaths.pfConf], allowFail: true)
+        return true
     }
 
+    /// Connections opened before the wall would live on in pf's state table, so they
+    /// are dropped when the wall was not standing yet.
     static func wallUp() throws {
+        let stood = wallHolds()
         try run("/sbin/pfctl", ["-E"], allowFail: true)
         try run("/sbin/pfctl", ["-a", KitPaths.label, "-f", KitPaths.anchorFile])
+        if !mainRulesHaveAnchor { try run("/sbin/pfctl", ["-f", KitPaths.pfConf], allowFail: true) }
+        if !stood { _ = Shell.run("/sbin/pfctl", ["-F", "states"]) }
     }
 
     static func wallDown() { _ = Shell.run("/sbin/pfctl", ["-a", KitPaths.label, "-F", "all"]) }
+
+    static var mainRulesHaveAnchor: Bool {
+        Shell.run("/sbin/pfctl", ["-sr"]).output.contains("anchor \"\(KitPaths.label)\"")
+    }
+
+    /// Read from pf itself. Nothing is sent to the network to find out.
+    static func wallHolds() -> Bool {
+        Shell.run("/sbin/pfctl", ["-s", "info"]).output.contains("Status: Enabled")
+            && mainRulesHaveAnchor
+            && Shell.run("/sbin/pfctl", ["-a", KitPaths.label, "-sr"]).output.contains("block drop out quick inet all")
+    }
+
+    static func installWallFiles() throws {
+        try writeIfDifferent(Data(KitPaths.wallScript.utf8), to: KitPaths.libexec + "/wall.sh", mode: 0o755)
+        try writeIfDifferent(Data(KitPaths.rescueScriptText.utf8), to: KitPaths.rescueScript, mode: 0o755)
+        try writeIfDifferent(Data(KitPaths.wallDaemonPlist().utf8), to: KitPaths.wallPlist, mode: 0o644)
+    }
+
+    /// Registers the boot job. Its first run repeats what `wallUp` has just done, so it
+    /// is loaded before sing-box starts.
+    static func wallServiceOn() throws {
+        guard fm.fileExists(atPath: KitPaths.wallPlist) else { return }
+        let target = "system/\(KitPaths.wallLabel)"
+        _ = Shell.run("/bin/launchctl", ["enable", target])
+        guard Shell.run("/bin/launchctl", ["print", target]).status != 0 else { return }
+        try run("/bin/launchctl", ["bootstrap", "system", KitPaths.wallPlist])
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    /// The person turned protection off on purpose: it stays off after a restart too.
+    static func protectionOff() {
+        for label in [KitPaths.wallLabel, KitPaths.label, KitPaths.xrayLabel] {
+            _ = Shell.run("/bin/launchctl", ["disable", "system/\(label)"])
+        }
+        _ = Shell.run("/bin/launchctl", ["bootout", "system/\(KitPaths.wallLabel)"])
+        serviceStop()
+        xrayStop()
+        wallDown()
+    }
 
     static func serviceStart() throws {
         if serviceLoaded {
@@ -328,11 +376,17 @@ struct Root {
         Thread.sleep(forTimeInterval: 1)
     }
 
+    /// Asks through the app's own local port, whose only way out is the proxy or the
+    /// VPN. A plain request could leave with the real address.
     static func liveCheck() -> Bool {
+        // The proxy probe first; a VPN-only setup has just the second one.
         for _ in 0..<3 {
-            let ip = Shell.run("/usr/bin/curl", ["-s", "--noproxy", "*", "--max-time", "10", "https://api.ipify.org"]).output
-            let code = Shell.run("/usr/bin/curl", ["-s", "-o", "/dev/null", "-w", "%{http_code}", "--noproxy", "*", "--max-time", "10", "https://www.apple.com"]).output
-            if !ip.isEmpty, code != "000", !code.isEmpty { return true }
+            for port in [KitExporter.probeProxyPort, KitExporter.probeVPNPort] {
+                let code = Shell.run("/usr/bin/curl", ["-s", "-o", "/dev/null", "-w", "%{http_code}", "--noproxy", "",
+                                                       "-x", "socks5h://127.0.0.1:\(port)",
+                                                       "--max-time", "10", KitPaths.liveCheckURL]).output
+                if code == "204" { return true }
+            }
             Thread.sleep(forTimeInterval: 2)
         }
         return false
@@ -460,7 +514,7 @@ struct Root {
             throw HelperError.step("sing-box path is not allowed: \(singBoxPath)")
         }
         let firstInstall = !fm.fileExists(atPath: KitPaths.plist)
-        var changed = false
+        var changed = false, protected = false
         do {
             // 1. Root copies
             try mkdir(KitPaths.libexec, mode: 0o755)
@@ -497,23 +551,26 @@ struct Root {
             guard Shell.run("/sbin/pfctl", ["-nf", anchorTmp]).status == 0 else { throw HelperError.step("pf rules are invalid") }
             try? fm.removeItem(atPath: KitPaths.anchorFile)
             try fm.moveItem(atPath: anchorTmp, toPath: KitPaths.anchorFile)
+            try installWallFiles()
             try ensureAnchorLines()
             try wallUp()
+            guard wallHolds() else { throw HelperError.step("The wall did not load. Nothing is protected yet.") }
+            protected = true
+            try wallServiceOn()
 
-            // 5. Start and check, then prove the wall holds without sing-box.
+            // 5. Start and check.
             serviceStop()
             try xraySync()
             try serviceStart()
             guard waitTun() else { throw HelperError.step("utun99 did not come up") }
-            guard liveCheck() else { throw HelperError.step("There is no internet through sing-box. Check the proxy.") }
-            serviceStop()
-            let leak = Shell.run("/usr/bin/curl", ["-s", "-o", "/dev/null", "-w", "%{http_code}", "--noproxy", "*", "--max-time", "5", "https://1.1.1.1"]).output
-            try serviceStart()
-            guard leak == "000" || leak.isEmpty else { throw HelperError.step("The wall does not hold: HTTP \(leak) without sing-box") }
-            guard waitTun(), liveCheck() else { throw HelperError.step("The internet did not come back after the wall test") }
+            guard wallHolds() else { throw HelperError.step("The wall did not stay up") }
+            guard liveCheck() else { throw HelperError.step(KitPaths.noInternetMessage) }
         } catch {
-            if changed, firstInstall {
-                // A failed first install gives the plain internet back.
+            // Once the wall stands it stays, even if the proxy does not answer: opening
+            // the internet would show the real address. The person decides in the app.
+            if changed, firstInstall, !protected {
+                _ = Shell.run("/bin/launchctl", ["bootout", "system/\(KitPaths.wallLabel)"])
+                try? fm.removeItem(atPath: KitPaths.wallPlist)
                 serviceStop()
                 xrayStop()
                 try? fm.removeItem(atPath: KitPaths.xrayPlist)
@@ -532,12 +589,15 @@ struct Root {
         restoreDNS()
         restoreSystemProxies()
         try? setKitCommand(enabled: true)
-        serviceStop()
-        xrayStop()
+        protectionOff()
+        try? fm.removeItem(atPath: KitPaths.wallPlist)
         try? fm.removeItem(atPath: KitPaths.xrayPlist)
         try? fm.removeItem(atPath: KitPaths.xrayLog)
         try? fm.removeItem(atPath: KitPaths.plist)
-        wallDown()
+        // Leave no "disabled" marks behind for a later install.
+        for label in [KitPaths.wallLabel, KitPaths.label, KitPaths.xrayLabel] {
+            _ = Shell.run("/bin/launchctl", ["enable", "system/\(label)"])
+        }
         if let conf = try? String(contentsOfFile: KitPaths.pfConf, encoding: .utf8), conf.contains(KitPaths.label) {
             try? fm.copyItem(atPath: KitPaths.pfConf, toPath: "/etc/pf.conf.before-singbox-uninstall")
             let cleaned = conf.split(separator: "\n", omittingEmptySubsequences: false)
@@ -602,6 +662,7 @@ final class Helper: NSObject, BubbleZipHelperProtocol {
             try Root.installConfig(config)
             try Root.ensureAnchorLines()
             try Root.wallUp()
+            try Root.wallServiceOn()
             try Root.xraySync()
             try Root.serviceStart()
             _ = Root.waitTun(16)
@@ -609,7 +670,7 @@ final class Helper: NSObject, BubbleZipHelperProtocol {
     }
 
     func stop(reply: @escaping (String?) -> Void) {
-        guarded(reply) { Root.serviceStop(); Root.xrayStop(); Root.wallDown() }
+        guarded(reply) { Root.protectionOff() }
     }
 
     func apply(config: Data, reply: @escaping (String?) -> Void) {
@@ -617,6 +678,7 @@ final class Helper: NSObject, BubbleZipHelperProtocol {
             try Root.refreshService()
             try Root.installConfig(config)
             if Root.serviceLoaded {
+                try Root.wallServiceOn()
                 try Root.xraySync()
                 try Root.run("/bin/launchctl", ["kickstart", "-k", "system/\(KitPaths.label)"])
                 _ = Root.waitTun(16)
@@ -626,8 +688,11 @@ final class Helper: NSObject, BubbleZipHelperProtocol {
 
     func repairAnchor(reply: @escaping (String?) -> Void) {
         guarded(reply) {
-            try Root.ensureAnchorLines()
-            if Root.serviceLoaded { try Root.wallUp() }
+            let repaired = try Root.ensureAnchorLines()
+            if Root.serviceLoaded {
+                try Root.wallUp()
+                if repaired { _ = Shell.run("/sbin/pfctl", ["-F", "states"]) }
+            }
         }
     }
 

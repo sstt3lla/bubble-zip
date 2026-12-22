@@ -82,9 +82,9 @@ public struct TestStep: Identifiable, Equatable, Sendable {
 
     public var title: String {
         switch kind {
-        case .proxyResponds: "Proxy responds"
-        case .addressChanges: "Your address changes"
-        case .encryptedDNS: "Encrypted DNS works"
+        case .proxyResponds: L("Proxy responds")
+        case .addressChanges: L("Your address changes")
+        case .encryptedDNS: L("Encrypted DNS works")
         }
     }
 }
@@ -112,10 +112,10 @@ public enum EngineError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .helperUnavailable: "The background service helper is not available."
-        case .helperNeedsApproval: "Allow Bubble Zip in System Settings → General → Login Items & Extensions."
-        case .singBoxMissing: "sing-box was not found. Install it with Homebrew: brew install sing-box"
-        case .notInstalled: "The protection service is not installed. Run Setup Assistant."
+        case .helperUnavailable: L("The background service helper is not available.")
+        case .helperNeedsApproval: L("Allow Bubble Zip in System Settings → General → Login Items & Extensions.")
+        case .singBoxMissing: L("sing-box was not found. Install it with Homebrew: brew install sing-box")
+        case .notInstalled: L("The protection service is not installed. Run Setup Assistant.")
         case .failed(let s): s
         }
     }

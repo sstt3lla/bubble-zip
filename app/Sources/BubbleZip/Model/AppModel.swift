@@ -7,7 +7,7 @@ import BubbleZipCore
 struct Issue: Identifiable, Equatable {
     enum Severity: Equatable { case danger, warning, info }
     enum Action: Equatable {
-        case useVPNMode, useProxy(UUID), repairLeak, fixDNS, restartService, openSetup, openLoginItems, retry, dismissError, reviewCompatibility, showConnections, none
+        case useVPNMode, useProxy(UUID), repairLeak, fixDNS, restartService, openSetup, openLoginItems, retry, dismissError, turnOff, reviewCompatibility, showConnections, none
     }
     var id: String
     var severity: Severity
@@ -15,6 +15,10 @@ struct Issue: Identifiable, Equatable {
     var message: String
     var actionTitle: String?
     var action: Action = .none
+    /// The conscious way out, next to the main button.
+    var offersTurnOff = false
+    /// A gray note the user can close for good.
+    var canDismiss = false
 }
 
 struct AppAlert: Identifiable {
@@ -34,6 +38,9 @@ final class AppModel {
     let engine: ProtectionEngine
     let store: DataStore
     let secrets: SecretStore
+
+    /// Interface language. The windows are rebuilt when it changes (BubbleZipApp).
+    var language: AppLanguage = Localizer.language { didSet { Localizer.language = language } }
     let options: LaunchOptions
     var isSandbox: Bool { engine.isSandbox }
 
@@ -99,7 +106,7 @@ final class AppModel {
     private var rereadSubscriptions: Set<UUID> = []
     private var lastStatus: ProtectionStatus?
 
-    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.4.0"
+    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.5.0"
     var rulesDirectory: URL { store.rulesDirectory }
 
     init(options: LaunchOptions = .current) {
@@ -140,6 +147,7 @@ final class AppModel {
         }
         // Proxy addresses and user names live in the secret store, not in state.json.
         SecretFields.hydrate(&data, secrets: secrets)
+        data.moveDirectRulesToProxy()
         if let tab = options.tab { selectedTab = tab }
         if let name = options.ruleSet { openRuleSetID = data.routing.ruleSets.first { $0.name.lowercased() == name.lowercased() }?.id }
         if let lumen = data.activeVPN { expandedSubscriptions.insert(lumen.id) }
@@ -149,6 +157,7 @@ final class AppModel {
     static func newUserData() -> AppData {
         var d = AppData()
         d.routing.ruleSets = SampleData.defaultRuleSets()
+        d.settings.directRulesMovedToProxy = true
         return d
     }
 
@@ -207,11 +216,11 @@ final class AppModel {
         if case .untilRestart(let boot)? = data.pause, boot != Self.bootSession() { data.pause = nil }
         if case .until(let date)? = data.pause, date <= Date() { data.pause = nil }
         guard snapshot.serviceInstalled else { return }
-        let wantOn = data.mode != .off && data.pause == nil
-        if wantOn {
+        // A pause keeps the wall up and sing-box running: only the proxy routes are closed.
+        if data.mode != .off {
             await applyNow(startIfStopped: true)
         } else if snapshot.serviceRunning {
-            // launchd starts the service at boot; honour Off and Pause.
+            // launchd starts the service at boot; honour Off.
             try? await engine.stop()
         }
         await refresh()
@@ -223,7 +232,7 @@ final class AppModel {
             if let t = await engine.traffic() { traffic = t }
             currentVPNServer = await engine.currentServer(group: KitExporter.vpnFastestTag)
             serviceDownSince = nil
-        } else if data.mode != .off, data.pause == nil, snapshot.serviceInstalled, !transitioning {
+        } else if data.mode != .off, snapshot.serviceInstalled, !transitioning {
             serviceDownSince = serviceDownSince ?? Date()
         }
         if case .until(let date)? = data.pause, date <= Date() { await resume() }
@@ -234,13 +243,13 @@ final class AppModel {
 
     var status: ProtectionStatus {
         if !snapshot.serviceInstalled { return .notInstalled }
-        if let p = data.pause { return .paused(until: p) }
         if data.mode == .off { return .off }
         if transitioning { return .connecting }
         if !snapshot.serviceRunning {
-            return .noConnection(reason: "The protection service stopped.")
+            return .noConnection(reason: L("The protection service stopped. The wall is up: nothing leaves around it."))
         }
-        if outboundDown { return .noConnection(reason: "\(mainOutboundName) isn’t responding.") }
+        if let p = data.pause { return .paused(until: p) }
+        if outboundDown { return .noConnection(reason: L("\(mainOutboundName) isn’t responding. Your real address stays hidden.")) }
         return .connected(data.mode)
     }
 
@@ -265,20 +274,20 @@ final class AppModel {
 
     var mainOutboundName: String {
         switch mainRoute {
-        case .proxy: data.activeProxy?.name ?? "The proxy"
-        case .vpn: data.activeVPN?.name ?? "The VPN"
-        default: "The connection"
+        case .proxy: data.activeProxy?.name ?? L("The proxy")
+        case .vpn: data.activeVPN?.name ?? L("The VPN")
+        default: L("The connection")
         }
     }
 
     var headerTitle: String {
         switch status {
-        case .connected: "Connected"
-        case .connecting: "Connecting…"
-        case .paused: "Paused"
-        case .noConnection: "No Connection"
-        case .off: "Protection Off"
-        case .notInstalled: "Not Set Up"
+        case .connected: L("Connected")
+        case .connecting: L("Connecting…")
+        case .paused: L("Paused")
+        case .noConnection: L("No Connection")
+        case .off: L("Protection Off")
+        case .notInstalled: L("Not Set Up")
         }
     }
 
@@ -286,22 +295,22 @@ final class AppModel {
         switch status {
         case .connected(let mode):
             switch mode {
-            case .proxy: return "Everything goes through \(data.activeProxy?.name ?? "the proxy"). Leak Protection is on."
+            case .proxy: return L("Everything goes through \(data.activeProxy?.name ?? L("the proxy")). The wall is up.")
             case .vpn:
                 let server = currentServerName.map { " · \($0)" } ?? ""
-                return "Everything goes through \(data.activeVPN?.name ?? "the VPN")\(server). Leak Protection is on."
-            default: return "Traffic goes through your rules. Leak Protection is on."
+                return L("Everything goes through \((data.activeVPN?.name ?? L("the VPN")) + server). The wall is up.")
+            default: return L("Traffic goes by your rules. The wall is up.")
             }
-        case .connecting: return "Starting sing-box and Leak Protection."
+        case .connecting: return L("Raising the wall and starting the connection.")
         case .paused(let p):
             switch p {
-            case .until(let d): return "Apps connect directly. Protection resumes at \(Self.time(d))."
-            case .untilRestart: return "Apps connect directly until the Mac restarts."
-            case .indefinite: return "Apps connect directly until you resume protection."
+            case .until(let d): return L("What goes through the proxy is closed until \(Self.time(d)). VPN and Direct keep working.")
+            case .untilRestart: return L("What goes through the proxy is closed until the Mac restarts. VPN and Direct keep working.")
+            case .indefinite: return L("What goes through the proxy is closed until you resume. VPN and Direct keep working.")
             }
         case .noConnection(let reason): return reason
-        case .off: return "Apps connect directly. Choose a mode to turn protection on."
-        case .notInstalled: return "Run Setup Assistant to install protection."
+        case .off: return L("All apps and sites see your real IP address. Choose a mode to turn protection on.")
+        case .notInstalled: return L("Run Setup Assistant to install protection.")
         }
     }
 
@@ -323,57 +332,68 @@ final class AppModel {
     var issues: [Issue] {
         var out: [Issue] = []
         if !snapshot.singBoxAvailable && !isSandbox {
-            out.append(Issue(id: "singbox", severity: .danger, title: "sing-box is missing",
-                             message: "Install it with Homebrew: brew install sing-box", actionTitle: nil))
+            out.append(Issue(id: "singbox", severity: .danger, title: L("A part of Bubble Zip is missing"),
+                             message: L("Without sing-box nothing can go through the proxy. Install Bubble Zip again."), actionTitle: nil))
         }
         if case .noConnection = status {
             if !snapshot.serviceRunning {
-                out.append(Issue(id: "service", severity: .danger, title: "Protection service stopped",
-                                 message: "Traffic is blocked so nothing leaks. Restart the service or pause protection.",
-                                 actionTitle: "Restart", action: .restartService))
+                out.append(Issue(id: "service", severity: .danger, title: L("No internet: protection stopped"),
+                                 message: L("The wall is up, so your real address is hidden, but sites don’t open. Press Restart. If it doesn’t help, turn protection off yourself."),
+                                 actionTitle: L("Restart"), action: .restartService, offersTurnOff: true))
             } else {
-                var issue = Issue(id: "outbound", severity: .danger, title: "\(mainOutboundName) isn’t responding",
+                var issue = Issue(id: "outbound", severity: .danger, title: L("No internet: \(mainOutboundName) isn’t responding"),
                                   message: mainRoute == .proxy
-                                    ? "Your proxy plan may have expired. Switch to another connection or check with your provider."
-                                    : "The VPN servers don’t answer. Update the subscription or switch to another connection.")
+                                    ? L("Most often the proxy is not paid for or its server is down. The wall is up and your real address is hidden. Switch to another connection or check with the provider.")
+                                    : L("The VPN servers don’t answer. The wall is up and your real address is hidden. Update the subscription or switch to another connection."),
+                                  offersTurnOff: true)
                 if let alt = alternative {
                     issue.actionTitle = alt.title
                     issue.action = alt.action
+                } else {
+                    issue.actionTitle = L("Open Connections")
+                    issue.action = .showConnections
                 }
                 out.append(issue)
             }
         }
         if snapshot.serviceInstalled && !snapshot.anchorInPFConf {
-            out.append(Issue(id: "leak", severity: .danger, title: "Leak Protection was reset",
-                             message: "A macOS update replaced the firewall settings. If the proxy drops, traffic could leak.",
-                             actionTitle: "Repair", action: .repairLeak))
+            out.append(Issue(id: "leak", severity: .danger, title: L("The wall was reset"),
+                             message: L("A macOS update replaced the firewall settings. Until you repair it, traffic could leave around the proxy. Press Repair."),
+                             actionTitle: L("Repair"), action: .repairLeak))
         }
         if snapshot.serviceInstalled && snapshot.dnsIsLocal {
-            out.append(Issue(id: "dns", severity: .warning, title: "System DNS was reset to your router",
-                             message: "Leak Protection blocks the router’s DNS, so sites may not open. Set it back to 1.1.1.1.",
-                             actionTitle: "Fix DNS", action: .fixDNS))
+            out.append(Issue(id: "dns", severity: .warning, title: L("Site names go to your router"),
+                             message: L("The wall blocks the router’s DNS, so sites may not open. Press Fix and Bubble Zip sets 1.1.1.1, which works through the proxy."),
+                             actionTitle: L("Fix"), action: .fixDNS))
         }
         // Other VPNs, sing-box, system proxies, busy ports (from the compatibility check).
         out += compatibilityIssues
         out += ipScoreIssues
         if !snapshot.helperReady && !isSandbox && snapshot.serviceInstalled {
-            out.append(Issue(id: "helper", severity: .warning, title: "Bubble Zip needs your approval",
-                             message: "Allow it in System Settings → General → Login Items & Extensions.",
-                             actionTitle: "Open Settings", action: .openLoginItems))
+            out.append(Issue(id: "helper", severity: .warning, title: L("macOS is waiting for your permission"),
+                             message: L("Without it Bubble Zip can’t control protection. Open settings and turn on Bubble Zip under Login Items & Extensions."),
+                             actionTitle: L("Open Settings"), action: .openLoginItems))
         }
         if let err = lastError {
-            out.append(Issue(id: "error", severity: .warning, title: "Something went wrong", message: err,
-                             actionTitle: "Dismiss", action: .dismissError))
+            out.append(Issue(id: "error", severity: .warning, title: L("The last action didn’t work"), message: err,
+                             actionTitle: L("Dismiss"), action: .dismissError))
         }
-        return out
+        let closed = Set(data.settings.dismissedNotes ?? [])
+        return out.filter { !($0.canDismiss && closed.contains($0.id)) }
+    }
+
+    func dismissNote(_ id: String) {
+        // An address warning comes back with a new address, a note never does.
+        if id.hasPrefix("ipscore-") { return dismissIPWarning(String(id.dropFirst("ipscore-".count))) }
+        data.settings.dismissedNotes = Array(Set((data.settings.dismissedNotes ?? []) + [id])).sorted()
     }
 
     /// What to switch to when the main connection is down.
     var alternative: (title: String, action: Issue.Action)? {
         if mainRoute == .proxy {
-            if let vpn = data.activeVPN, !vpn.supportedServers.isEmpty { return ("Use \(vpn.name)", .useVPNMode) }
+            if let vpn = data.activeVPN, !vpn.supportedServers.isEmpty { return (L("Use \(vpn.name)"), .useVPNMode) }
             if let p = data.proxies.first(where: { $0.isEnabled && $0.id != data.activeProxyID && latency[$0.id.uuidString] != .timeout }) {
-                return ("Use \(p.name)", .useProxy(p.id))
+                return (L("Use \(p.name)"), .useProxy(p.id))
             }
         }
         return nil
@@ -391,6 +411,7 @@ final class AppModel {
             case .openLoginItems: SystemEngineLink.openLoginItems()
             case .retry: await applyNow(startIfStopped: true)
             case .dismissError: lastError = nil
+            case .turnOff: confirmTurnOff()
             case .reviewCompatibility: showCompatibility = true
             case .showConnections: selectedTab = .connections
             case .none: break
@@ -407,12 +428,24 @@ final class AppModel {
     var switchingMode = false
     @ObservationIgnored var modeWorker: Task<Void, Never>?
 
-    /// What the picker shows as the current mode (a pause reads as Off).
-    var effectiveMode: RoutingMode { data.pause != nil ? .off : data.mode }
+    /// What the picker shows as the current mode. A pause is not Off: the wall stays.
+    var effectiveMode: RoutingMode { data.mode }
+
+    /// The only way to Off: the user reads what it means and confirms.
+    /// `evenIfOff`: a failed first setup leaves the wall up while the mode is still off.
+    func confirmTurnOff(evenIfOff: Bool = false) {
+        guard evenIfOff || data.mode != .off else { return }
+        alert = AppAlert(title: L("Turn protection off?"),
+                         message: L("The wall comes down and traffic goes straight to the internet. All apps and sites will see your real IP address."),
+                         confirmTitle: L("Turn Off"), destructive: true) { [weak self] in
+            Task { await self?.setMode(.off) }
+        }
+    }
 
     /// Taps never wait: every tap only records the wanted mode. One worker
     /// applies the latest wish and skips the ones tapped over in between.
     func requestMode(_ mode: RoutingMode) {
+        if mode == .off { confirmTurnOff(); return }
         requestedMode = mode
         guard modeWorker == nil else { return }
         modeWorker = Task { [weak self] in
@@ -420,7 +453,7 @@ final class AppModel {
             self.switchingMode = true
             // Let a quick burst of taps settle before touching the service.
             try? await Task.sleep(for: .milliseconds(150))
-            while let target = self.requestedMode, target != self.effectiveMode {
+            while let target = self.requestedMode, target != self.effectiveMode || self.data.pause != nil {
                 await self.setMode(target)
                 if self.requestedMode == target { break }
             }
@@ -430,6 +463,7 @@ final class AppModel {
         }
     }
 
+    /// `.off` takes the wall down: call it only from `confirmTurnOff`.
     func setMode(_ mode: RoutingMode) async {
         if mode == .off {
             data.pause = nil
@@ -453,16 +487,21 @@ final class AppModel {
         await measureHealth()
     }
 
+    /// A pause closes the proxy routes, so in VPN mode there is nothing to pause.
+    var canPause: Bool { data.mode != .off && data.mode != .vpn && snapshot.serviceInstalled }
+
+    /// The app’s own background requests: only while everything is up and running.
+    var mayUseNetwork: Bool { snapshot.serviceRunning && data.mode != .off && data.pause == nil }
+
     func pause(_ duration: PauseDuration) async {
-        guard data.mode != .off else { return }
+        guard canPause else { return }
         switch duration {
         case .minutes15, .hour1: data.pause = .until(Date().addingTimeInterval(duration.interval ?? 900))
         case .untilRestart: data.pause = .untilRestart(bootSession: Self.bootSession())
         case .untilResume: data.pause = .indefinite
         }
-        // Pause always does both: service off and wall down (kit rule).
-        await run("mode") { try await self.engine.stop() }
-        await refresh()
+        // The wall and sing-box stay. Only what goes through the proxy is closed.
+        await applyNow(startIfStopped: true)
     }
 
     func resume() async {
@@ -474,7 +513,7 @@ final class AppModel {
     /// ⌘P: pause for the default length from Settings, or resume a pause.
     func togglePause() async {
         if data.pause != nil { await resume() }
-        else if data.mode != .off, snapshot.serviceInstalled { await pause(data.settings.defaultPause) }
+        else if canPause { await pause(data.settings.defaultPause) }
     }
 
     func turnOn() async { await setMode(data.lastActiveMode == .off ? .mixed : data.lastActiveMode) }
@@ -507,8 +546,8 @@ final class AppModel {
     var bundledRulesDirectory: URL? { Bundle.main.resourceURL?.appendingPathComponent("rules", isDirectory: true) }
 
     func showLinksPlaceholder(_ what: String) {
-        alert = AppAlert(title: "Not available yet",
-                         message: "\(what) uses links that are not active in this build yet. They arrive in the final release. The rule databases the default rules need are already inside the app.")
+        alert = AppAlert(title: L("Not available yet"),
+                         message: L("\(what) uses links that are not active in this build yet. They arrive in the final release. The rule databases the default rules need are already inside the app."))
     }
 
     func ensureRuleFiles(_ urls: [String: String], force: Bool = false) async throws {
@@ -536,7 +575,7 @@ final class AppModel {
     /// stopped and `startIfStopped`, it starts it (wall first).
     func applyNow(startIfStopped: Bool = false) async {
         applyTask?.cancel()
-        guard snapshot.serviceInstalled, data.mode != .off, data.pause == nil else { return }
+        guard snapshot.serviceInstalled, data.mode != .off else { return }
         let outerTransition = transitioning
         do {
             let config = try await buildConfig()
@@ -574,7 +613,7 @@ final class AppModel {
                 await self?.refreshIPScores()
             }
         }
-        if configChanged, snapshot.serviceRunning, data.mode != .off, data.pause == nil {
+        if configChanged, snapshot.serviceRunning, data.mode != .off {
             applyTask?.cancel()
             applyTask = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(600))
@@ -585,18 +624,25 @@ final class AppModel {
     }
 
     func persist() {
-        do { try store.save(SecretFields.strip(data, secrets: secrets)) } catch { lastError = "Settings could not be saved: \(error.localizedDescription)" }
+        do { try store.save(SecretFields.strip(data, secrets: secrets)) } catch { lastError = L("Settings could not be saved: \(error.localizedDescription)") }
     }
 
     // MARK: Health
 
     func measureHealth() async {
-        // Proxies: through sing-box for the active one, TCP for the rest.
+        guard snapshot.serviceRunning, data.mode != .off else {
+            latency = [:]; failures = [:]; outboundDown = false
+            return
+        }
+        // Only what sing-box uses is measured. The others read as “not checked”:
+        // pinging them directly would show the real address.
+        for p in data.proxies where p.id != data.activeProxyID || data.pause != nil {
+            latency[p.id.uuidString] = nil
+            failures[p.id.uuidString] = 0
+        }
         await withTaskGroup(of: (String, Int?).self) { group in
-            for p in data.proxies where p.isEnabled {
-                let isActive = p.id == data.activeProxyID && snapshot.serviceRunning
-                let tag = isActive ? KitExporter.proxyTag : p.id.uuidString
-                group.addTask { [engine] in (p.id.uuidString, await engine.latency(tag: tag, host: p.host, port: p.port)) }
+            if data.pause == nil, let p = data.activeProxy, p.isEnabled {
+                group.addTask { [engine] in (p.id.uuidString, await engine.latency(tag: KitExporter.proxyTag, host: nil, port: nil)) }
             }
             if snapshot.serviceRunning, let vpn = data.activeVPN {
                 for s in vpn.supportedServers {
@@ -656,6 +702,7 @@ final class AppModel {
     // MARK: Background
 
     func backgroundMaintenance() async {
+        guard mayUseNetwork else { return }
         // Subscriptions on their interval; applied automatically only when the
         // server list is the same or the user turned it on — new servers are announced.
         for sub in data.subscriptions where sub.isEnabled && sub.kind == .subscription {

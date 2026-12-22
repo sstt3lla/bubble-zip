@@ -18,6 +18,7 @@ let package = Package(
         .executableTarget(
             name: "BubbleZip",
             dependencies: ["BubbleZipCore"],
+            exclude: ["Localization"], // copied into the app bundle by scripts/app/build-app.sh
             resources: [.copy("Resources/Icons"), .copy("Resources/Support")],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),

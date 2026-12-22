@@ -45,7 +45,7 @@ extension AppModel: AgentHost {
     func agentRequestChange(_ request: AgentChangeRequest) async -> AgentChangeRequest {
         if var old = agentRequest, old.state == .pending, !old.isExpired {
             old.state = .replaced
-            recordAgent(AgentActivity(tool: "request_change", summary: "Replaced by a newer request: \(old.title)"))
+            recordAgent(AgentActivity(tool: "request_change", summary: L("Replaced by a newer request: \(old.title)")))
         }
         agentRequest = request
         notifier?.agentAsks(request.title, reason: request.reason)
@@ -64,7 +64,7 @@ extension AppModel: AgentHost {
         guard approve else {
             r.state = .declined
             agentRequest = r
-            recordAgent(AgentActivity(tool: "request_change", summary: "You declined: \(r.title)"))
+            recordAgent(AgentActivity(tool: "request_change", summary: L("You declined: \(r.title)")))
             return
         }
         r.state = .approved
@@ -82,7 +82,7 @@ extension AppModel: AgentHost {
             }
         }
         if let e = lastError { r.state = .failed; r.error = e; agentRequest = r }
-        recordAgent(AgentActivity(tool: "request_change", summary: r.state == .failed ? "Failed: \(r.title)" : "You approved: \(r.title)"))
+        recordAgent(AgentActivity(tool: "request_change", summary: r.state == .failed ? L("Failed: \(r.title)") : L("You approved: \(r.title)")))
     }
 
     func agentTestProxy(_ id: UUID) async -> Int? {
@@ -123,7 +123,7 @@ extension AppModel: AgentHost {
         guard let before = entry.routingBefore, let i = agentActivity.firstIndex(where: { $0.id == entry.id }) else { return }
         data.routing = before
         agentActivity[i].undone = true
-        recordAgent(AgentActivity(tool: "undo", summary: "You undid: \(entry.summary)"))
+        recordAgent(AgentActivity(tool: "undo", summary: L("You undid: \(entry.summary)")))
     }
 
     // MARK: Socket
@@ -140,7 +140,7 @@ extension AppModel: AgentHost {
                 try server.start()
                 agentServer = server
             } catch {
-                lastError = "AI agents: \(error.localizedDescription)"
+                lastError = L("AI agents: \(error.localizedDescription)")
             }
         } else {
             agentServer?.stop()

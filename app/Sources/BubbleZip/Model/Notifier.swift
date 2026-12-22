@@ -1,4 +1,5 @@
 import AppKit
+import BubbleZipCore
 import Foundation
 import UserNotifications
 
@@ -32,10 +33,10 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func registerCategories(alternative: String?) {
-        let open = UNNotificationAction(identifier: "OPEN", title: "Open", options: [.foreground])
-        let later = UNNotificationAction(identifier: "LATER", title: "Later", options: [])
-        let repair = UNNotificationAction(identifier: "REPAIR", title: "Repair", options: [])
-        let install = UNNotificationAction(identifier: "INSTALL", title: "Install", options: [.foreground])
+        let open = UNNotificationAction(identifier: "OPEN", title: L("Open"), options: [.foreground])
+        let later = UNNotificationAction(identifier: "LATER", title: L("Later"), options: [])
+        let repair = UNNotificationAction(identifier: "REPAIR", title: L("Repair"), options: [])
+        let install = UNNotificationAction(identifier: "INSTALL", title: L("Install"), options: [.foreground])
         var cats: Set<UNNotificationCategory> = [
             UNNotificationCategory(identifier: Category.leak, actions: [repair, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.update, actions: [install, later], intentIdentifiers: []),
@@ -60,36 +61,36 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func leakReset() {
-        post(id: "leak", title: "Leak Protection Was Reset",
-             body: "A macOS update replaced the firewall settings. If the proxy drops, traffic could leak.", category: Category.leak)
+        post(id: "leak", title: L("Leak Protection Was Reset"),
+             body: L("A macOS update replaced the firewall settings. If the proxy drops, traffic could leak."), category: Category.leak)
     }
 
     func connectionLost(reason: String, alternative: String?) {
         registerCategories(alternative: alternative)
-        post(id: "connection", title: "No Connection",
-             body: "\(reason.replacingOccurrences(of: " isn’t responding.", with: " stopped responding.")) Traffic is blocked so nothing leaks.",
+        post(id: "connection", title: L("No Connection"),
+             body: L("\(reason) Traffic is blocked so nothing leaks."),
              category: Category.connection(alternative))
     }
 
     func updateAvailable(version: String) {
-        post(id: "update", title: "Bubble Zip \(version) Is Available",
-             body: "Your connections, rules and settings are kept.", category: Category.update)
+        post(id: "update", title: L("Bubble Zip \(version) Is Available"),
+             body: L("Your connections, rules and settings are kept."), category: Category.update)
     }
 
     func newServers(subscription: String, count: Int) {
-        post(id: "servers-\(subscription)", title: "New VPN Servers",
-             body: "\(subscription) has \(count) new server\(count == 1 ? "" : "s"). Open Connections to use them.", category: Category.servers)
+        post(id: "servers-\(subscription)", title: L("New VPN Servers"),
+             body: L("New servers in \(subscription): \(count). Open Connections to use them."), category: Category.servers)
     }
 
     func ipFlagged(name: String, score: Int?) {
-        post(id: "ipscore-\(name)", title: "\(name): Address Looks Flagged",
-             body: "IP score \(score.map(String.init) ?? "—"). Sites may treat this address with suspicion. Open Connections for details.",
+        post(id: "ipscore-\(name)", title: L("\(name): bad address"),
+             body: L("Sites distrust this address. Open Connections to see why."),
              category: Category.servers)
     }
 
     /// Only "Open": an agent's request is approved in the window, never from a banner.
     func agentAsks(_ title: String, reason: String) {
-        post(id: "agent-request", title: "An AI Agent Asks: \(title)", body: reason, category: Category.servers)
+        post(id: "agent-request", title: L("An AI Agent Asks: \(title)"), body: reason, category: Category.servers)
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
