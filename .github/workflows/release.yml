@@ -1,9 +1,10 @@
 name: Build and Release
 
+# Spare way to release, when there is no Mac at hand: builds on a GitHub Mac
+# runner, which can wait in a queue for hours. The usual way is
+# scripts/app/release.sh with publish.yml. Started by hand only, so a new tag
+# does not release the same version twice.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       version:
@@ -172,6 +173,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Download built pkg
         uses: actions/download-artifact@v4
         with:
@@ -194,19 +200,9 @@ jobs:
           SIG="${PKG}.sig"
           test -s "${SIG}"
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "${PKG}" "${SHA}" "${SIG}" --clobber
+            echo "${TAG} already exists" >&2
+            exit 1
           else
-          cat > notes.md <<'NOTES'
-          ## What's new in 2.6.2
-
-          - Fixed: sites could stop opening or open slowly when the network blocked the encrypted name lookup added in 2.5.0
-          - A proxy or VPN server saved by name is found with a regular lookup again, as in 2.4.0. The names of the sites you open stay encrypted
-          - Sites that go direct ask for their address through the proxy when the direct lookup does not answer in half a second
-
-          ### Package
-          - Universal installer for macOS 26 and later (Apple Silicon and Intel)
-          - Everything is inside: sing-box 1.14.9, Xray-core 26.11.9 and the rule databases. Nothing to download after installing
-          NOTES
             gh release create "${TAG}" "${PKG}" "${SHA}" "${SIG}" --target "${{ github.sha }}" \
-              --title "Bubble Zip ${VERSION}" --notes-file notes.md
+              --title "Bubble Zip ${VERSION}" --notes-file scripts/app/release-notes.md
           fi

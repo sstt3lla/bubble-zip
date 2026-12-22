@@ -1,0 +1,60 @@
+name: Sign and publish
+
+# The usual way to release. scripts/app/release.sh builds the package on a Mac,
+# uploads it to a draft release and starts this workflow. Here the package is
+# only checked, signed with the update key and published: no Mac runner needed.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version in the draft release (for example 2.6.2)"
+        required: true
+      sha256:
+        description: "SHA-256 of the package, as printed by release.sh"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.actor == github.repository_owner && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+      SHA256: ${{ inputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download the package from the draft
+        run: |
+          [[ "${VERSION}" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]
+          # A published release is never changed.
+          [ "$(gh release view "v${VERSION}" --json isDraft -q .isDraft)" = "true" ]
+          mkdir build
+          gh release download "v${VERSION}" --dir build --pattern "Bubble-Zip-${VERSION}.pkg"
+
+      - name: Check and sign
+        env:
+          BZ_UPDATE_KEY: ${{ secrets.BZ_UPDATE_KEY }}
+        run: python3 scripts/app/sign-package.py "build/Bubble-Zip-${VERSION}.pkg" "${VERSION}" "${SHA256}"
+
+      - name: Publish
+        run: |
+          cd build
+          PKG="Bubble-Zip-${VERSION}.pkg"
+          sha256sum "${PKG}" > "${PKG}.sha256"
+          # The checked copy goes back, so the draft cannot differ from what was signed.
+          gh release upload "v${VERSION}" "${PKG}" "${PKG}.sha256" "${PKG}.sig" --clobber
+          gh release edit "v${VERSION}" --draft=false --latest
