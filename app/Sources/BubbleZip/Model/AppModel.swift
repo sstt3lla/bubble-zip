@@ -168,6 +168,7 @@ final class AppModel {
             secretsFailed = true
         }
         data.moveDirectRulesToProxy()
+        data.showHiddenChoices()
         if let tab = options.tab { selectedTab = tab }
         if let name = options.ruleSet { openRuleSetID = data.routing.ruleSets.first { $0.name.lowercased() == name.lowercased() }?.id }
         if let lumen = data.activeVPN { expandedSubscriptions.insert(lumen.id) }

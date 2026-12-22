@@ -260,14 +260,12 @@ extension AppModel {
         data.routing.ruleSets = sets
     }
 
-    /// `index` counts the sets the user sees, without the per-app choices.
     func setPriority(_ id: UUID, index: Int) {
-        let routing = data.routing
-        var sets = routing.visibleRuleSets
+        var sets = data.routing.ruleSets
         guard let from = sets.firstIndex(where: { $0.id == id }) else { return }
         let item = sets.remove(at: from)
         sets.insert(item, at: min(max(index, 0), sets.count))
-        data.routing.ruleSets = routing.ruleSets.filter(\.isChoices) + sets
+        data.routing.ruleSets = sets
     }
 
     func duplicateRuleSet(_ id: UUID) {
@@ -566,11 +564,6 @@ extension AppModel {
         case "cleanest":
             if let i = data.subscriptions.firstIndex(where: { $0.id == data.activeVPNID }) { data.subscriptions[i].prefersCleanestStored = true }
         case "ip-flagged": world.proxyIPFlagged = true
-        case "choices":
-            data.settings.directRulesMovedToProxy = true
-            data.routing.setRoute(.vpn, for: AppTarget(path: "/Applications/Safari.app", name: "Safari"))
-            data.routing.setRoute(.direct, for: AppTarget(path: "/System/Applications/Music.app", name: "Music"))
-            data.routing.setRoute(.vpn, forSite: "example.com")
         case "conflicts":
             data = AppModel.newUserData()
             world.installed = false; world.running = false; world.wallLoaded = false

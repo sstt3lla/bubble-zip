@@ -66,12 +66,12 @@ struct RulesView: View {
                 }
             }
 
-            FormSection(title: L("Rule Sets"), footer: L("Checked from top to bottom, after the apps and websites below: the first match wins. Drag to reorder.")) {
-                ForEach(Array(model.data.routing.visibleRuleSets.enumerated()), id: \.element.id) { i, set in
+            FormSection(title: L("Rule Sets"), footer: L("Checked from top to bottom: the first match wins. Drag to reorder.")) {
+                ForEach(Array(model.data.routing.ruleSets.enumerated()), id: \.element.id) { i, set in
                     if i > 0 { RowDivider() }
                     row(set)
                 }
-                if !model.data.routing.visibleRuleSets.isEmpty { RowDivider() }
+                if !model.data.routing.ruleSets.isEmpty { RowDivider() }
                 FormRow(title: L("Update presets"), subtitle: L("Daily from GitHub")) {
                     if model.busy.contains("presets") {
                         ProgressView().controlSize(.small)
@@ -98,8 +98,6 @@ struct RulesView: View {
                 .padding(.trailing, Theme.Pad.sectionHeaderX)
                 .frame(height: 28)
             }
-
-            AppRoutesView()
         }
         .sheet(isPresented: $newPreset) {
             NameSheet(title: L("New Preset"), placeholder: L("Work, Messengers…"), confirm: L("Create")) { name in
@@ -183,12 +181,12 @@ struct RuleSetView: View {
             content(set)
                 .sheet(item: $editing) { e in RuleEditorSheet(rule: e.rule, setID: setID, isNew: e.isNew) }
                 .onAppear {
-                    if model.options.sheet == "rule", let r = set.rules.first { editing = EditingRule(rule: r, isNew: false) }
+                    if ["rule", "rule-apps"].contains(model.options.sheet), let r = set.rules.first { editing = EditingRule(rule: r, isNew: false) }
                 }
         }
     }
 
-    private var sets: [RuleSet] { model.data.routing.visibleRuleSets }
+    private var sets: [RuleSet] { model.data.routing.ruleSets }
 
     private func position(_ set: RuleSet) -> String {
         guard let i = sets.firstIndex(where: { $0.id == set.id }) else { return "" }
