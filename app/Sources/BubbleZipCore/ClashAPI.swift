@@ -48,6 +48,18 @@ public struct ClashAPI: Sendable {
         _ = try await request("/proxies/\(g)", method: "PUT", body: ["name": .string(server)])
     }
 
+    /// Closes the open connections that go through the group; the programs open new ones.
+    public func closeConnections(through group: String) async {
+        let open = (try? await request("/connections"))?["connections"]?.arrayValue ?? []
+        for id in Self.connectionIDs(through: group, in: open) {
+            _ = try? await request("/connections/\(id)", method: "DELETE")
+        }
+    }
+
+    static func connectionIDs(through group: String, in connections: [JSONValue]) -> [String] {
+        connections.filter { $0["chains"]?.stringArray.contains(group) == true }.compactMap { $0["id"]?.stringValue }
+    }
+
     public func connections() async -> [LiveConnection] {
         guard let v = try? await request("/connections"), let conns = v["connections"]?.arrayValue else { return [] }
         let iso = ISO8601DateFormatter()

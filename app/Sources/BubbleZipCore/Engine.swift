@@ -155,7 +155,8 @@ public protocol ProtectionEngine: AnyObject, Sendable {
     func liveConnections() async -> [LiveConnection]
     /// The server a group currently uses (`vpn-fastest` → `vless-3-…`).
     func currentServer(group: String) async -> String?
-    func selectServer(_ id: String, group: String) async throws
+    /// Switches the group live. Open connections stay on the old server unless `closingOld`.
+    func selectServer(_ id: String, group: String, closingOld: Bool) async throws
 
     /// Setup Assistant: runs sing-box on a local test port only.
     func runSafeTest(config: Data, hasVPN: Bool, update: @escaping @Sendable (TestStep) -> Void) async -> Bool

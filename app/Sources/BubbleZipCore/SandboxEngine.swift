@@ -337,9 +337,9 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
         return await currentServer(group: KitExporter.vpnFastestTag)
     }
 
-    public func selectServer(_ id: String, group: String) async throws {
+    public func selectServer(_ id: String, group: String, closingOld: Bool) async throws {
         lock.withLock { selected[group] = id }
-        record("selector \(group) → \(id)")
+        record("selector \(group) → \(id)\(closingOld ? ", old connections closed" : "")")
     }
 
     public func runSafeTest(config: Data, hasVPN: Bool, update: @escaping @Sendable (TestStep) -> Void) async -> Bool {

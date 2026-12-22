@@ -181,7 +181,10 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         guard ServiceProcess.isRunning() else { return [] }
         return await clash.connections()
     }
-    public func selectServer(_ id: String, group: String) async throws { try await clash.select(id, group: group) }
+    public func selectServer(_ id: String, group: String, closingOld: Bool) async throws {
+        try await clash.select(id, group: group)
+        if closingOld { await clash.closeConnections(through: group) }
+    }
 
     // MARK: Safe test (Setup Assistant)
 

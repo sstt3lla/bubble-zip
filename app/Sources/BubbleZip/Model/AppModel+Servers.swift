@@ -6,7 +6,8 @@ extension AppModel {
     /// Keeps the running sing-box on the chosen server. Switched live, so a new choice
     /// restarts nothing. The cleanest server is never written to the config: after a
     /// restart sing-box begins with the fastest one and this puts the choice back.
-    /// `now`: a choice made this moment, with the server list sing-box already runs.
+    /// `now`: the user chose this moment, with the server list sing-box already runs. Only then
+    /// open connections are closed, so that everything moves to the new address.
     func followSelection(now: Bool = false) async {
         guard let vpn = data.activeVPN, snapshot.serviceRunning, !transitioning else {
             cleanestServerID = nil
@@ -17,7 +18,7 @@ extension AppModel {
             cleanestServerID = nil
             var target = KitExporter.vpnFastestTag
             if case .server(let id) = vpn.selection { target = id }
-            _ = await use(target, of: vpn)
+            _ = await use(target, of: vpn, closingOld: now)
             return
         }
         for s in vpn.automaticServers where isServerDown(s.id) { serverAvoidUntil[s.id] = Date().addingTimeInterval(600) }
@@ -28,16 +29,18 @@ extension AppModel {
                                             latency: ms, isDown: (serverAvoidUntil[s.id] ?? .distantPast) > Date())
         }
         let best = CleanestServer.pick(candidates, current: cleanestServerID)
-        if await use(best ?? KitExporter.vpnFastestTag, of: vpn) { cleanestServerID = best }
+        // Connections to a server that stopped answering would only hang.
+        let closing = now || cleanestServerID.map(isServerDown) == true
+        if await use(best ?? KitExporter.vpnFastestTag, of: vpn, closingOld: closing) { cleanestServerID = best }
     }
 
     /// False when sing-box did not switch or the user has chosen something else in the meantime.
-    private func use(_ target: String, of vpn: VPNSubscription) async -> Bool {
+    private func use(_ target: String, of vpn: VPNSubscription, closingOld: Bool) async -> Bool {
         guard let current = await engine.currentServer(group: KitExporter.vpnTag) else { return false }
         guard let now = data.activeVPN, now.id == vpn.id, now.selection == vpn.selection,
               now.choosesCleanest == vpn.choosesCleanest, now.servers == vpn.servers else { return false }
         if current == target { return true }
-        do { try await engine.selectServer(target, group: KitExporter.vpnTag) } catch { return false }
+        do { try await engine.selectServer(target, group: KitExporter.vpnTag, closingOld: closingOld) } catch { return false }
         return true
     }
 

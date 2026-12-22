@@ -149,4 +149,85 @@ import Testing
         await model.refresh()
         #expect(!model.wallIsDown)
     }
+
+    // MARK: Following the cleanest server
+
+    /// The VPN set to "Auto (cleanest)" with these IP scores, in the order of the servers.
+    private func cleanest(_ scores: [Int]) async throws -> (AppModel, SandboxEngine, [String]) {
+        let (model, engine) = await model("vpn")
+        let i = try #require(model.data.subscriptions.firstIndex { $0.id == model.data.activeVPNID })
+        let ids = model.data.subscriptions[i].automaticServers.map(\.id)
+        try #require(ids.count >= scores.count)
+        setScores(scores, of: ids, in: model)
+        model.data.subscriptions[i].prefersCleanestStored = true
+        await model.applyNow()
+        model.failures = [:]
+        engine.mutate { $0.actions = [] }
+        return (model, engine, ids)
+    }
+
+    private func setScores(_ scores: [Int], of ids: [String], in model: AppModel) {
+        model.ipScores = [:]
+        for (id, score) in zip(ids, scores) {
+            var report = IPPassport.evaluate(ip: "203.0.114.7", answers: [:])
+            report.score = score
+            model.ipScores[AppModel.ScoreTarget.vpn(model.data.activeVPNID!, server: id).key] = report
+        }
+    }
+
+    @Test func cleanestTakesTheBestScoreAndStaysForAFewPoints() async throws {
+        let (model, engine, ids) = try await cleanest([70, 90])
+        defer { clean(engine) }
+        await model.followSelection()
+        #expect(model.cleanestServerID == ids[1])
+        #expect(await engine.currentServer(group: KitExporter.vpnTag) == ids[1])
+        setScores([95, 90], of: ids, in: model)
+        await model.followSelection()
+        #expect(model.cleanestServerID == ids[1])
+        setScores([100, 90], of: ids, in: model)
+        await model.followSelection()
+        #expect(model.cleanestServerID == ids[0])
+        #expect(!engine.load().actions.contains { $0.contains("restarted") })
+    }
+
+    @Test func cleanestLeavesAServerThatIsDown() async throws {
+        let (model, engine, ids) = try await cleanest([70, 90])
+        defer { clean(engine) }
+        await model.followSelection()
+        model.failures[ids[1]] = 1   // one unanswered check is not enough
+        await model.followSelection()
+        #expect(model.cleanestServerID == ids[1])
+        model.failures[ids[1]] = 2
+        await model.followSelection()
+        #expect(model.cleanestServerID == ids[0])
+        model.failures = [:]         // it answers again, but is left out for a while
+        await model.followSelection()
+        #expect(model.cleanestServerID == ids[0])
+    }
+
+    @Test func cleanestWithoutScoresIsTheFastest() async throws {
+        let (model, engine, _) = try await cleanest([])
+        defer { clean(engine) }
+        await model.followSelection()
+        #expect(model.cleanestServerID == nil)
+        #expect(await engine.currentServer(group: KitExporter.vpnTag) == KitExporter.vpnFastestTag)
+    }
+
+    /// A switch nobody asked for must not break a download.
+    @Test func onlyAChoiceOrADeadServerClosesConnections() async throws {
+        let (model, engine, ids) = try await cleanest([70, 90])
+        defer { clean(engine) }
+        func closed() -> Bool { engine.load().actions.contains { $0.contains("old connections closed") } }
+        setScores([100, 70], of: ids, in: model)
+        await model.followSelection()
+        #expect(engine.load().actions.contains { $0.contains("selector") && $0.contains(ids[0]) })
+        #expect(!closed())
+        model.failures[ids[0]] = 2
+        await model.followSelection()
+        #expect(closed())
+        engine.mutate { $0.actions = [] }
+        model.selectServer(.server(ids[0]), in: model.data.activeVPNID!)
+        await wait(closed)
+        #expect(closed())
+    }
 }

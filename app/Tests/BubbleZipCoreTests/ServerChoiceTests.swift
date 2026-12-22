@@ -64,4 +64,17 @@ import Testing
         d.routing.blockQUIC.toggle()
         #expect(!KitExporter.differsOnlyInServer(auto, try config()))
     }
+
+    /// sing-box itself never drops connections of the VPN: the app does it when the user picks a server.
+    @Test func theVPNGroupsKeepOpenConnections() throws {
+        let secrets = MemorySecretStore()
+        let d = try SampleData.make(secrets: secrets)
+        let cfg = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .mixed, rulesDir: "/r", fileExists: { _ in true })
+        for tag in [KitExporter.vpnTag, KitExporter.vpnFastestTag] {
+            let group = try #require(cfg["outbounds"]?.arrayValue?.first { $0["tag"]?.stringValue == tag })
+            #expect(group["interrupt_exist_connections"] == nil)
+        }
+        let open = try JSONValue.parse(Data(#"[{"id":"1","chains":["de","vpn-auto"]},{"id":"2","chains":["proxy"]},{"id":"3","chains":["de","vpn-fastest","vpn-auto"]}]"#.utf8))
+        #expect(ClashAPI.connectionIDs(through: KitExporter.vpnTag, in: open.arrayValue ?? []) == ["1", "3"])
+    }
 }
