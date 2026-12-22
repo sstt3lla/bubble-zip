@@ -73,24 +73,42 @@ public struct ClashAPI: Sendable {
         }
     }
 
-    /// Sums connection bytes per first outbound of each chain. Closed
-    /// connections are remembered by id so totals only grow.
-    public func traffic(memory: inout [String: (outbound: String, bytes: Int64, app: String?)]) async -> TrafficSnapshot? {
+    /// Bytes per outbound since the service started.
+    public func traffic(memory: inout TrafficMemory) async -> TrafficSnapshot? {
         guard let v = try? await request("/connections"), let conns = v["connections"]?.arrayValue else { return nil }
-        for c in conns {
+        return memory.update(conns)
+    }
+}
+
+/// Counts bytes per first outbound of each chain. sing-box lists open connections only:
+/// one that is gone from the list is added to the totals and forgotten.
+public struct TrafficMemory: Sendable {
+    private struct Entry { var outbound: String, bytes: Int64 }
+    private var open: [String: Entry] = [:]
+    private var closed: [String: Int64] = [:]
+    private var apps: [String: Set<String>] = [:]
+
+    public init() {}
+    var openCount: Int { open.count }
+
+    public mutating func update(_ connections: [JSONValue]) -> TrafficSnapshot {
+        var now: [String: Entry] = [:]
+        for c in connections {
             guard let id = c["id"]?.stringValue else { continue }
-            let chains = c["chains"]?.stringArray ?? []
             // Chains run from the last hop to the rule's outbound: [server, vpn-fastest, vpn-auto].
-            let outbound = chains.last ?? "direct"
+            let outbound = c["chains"]?.stringArray.last ?? "direct"
             let bytes = Int64((c["upload"]?.intValue ?? 0) + (c["download"]?.intValue ?? 0))
-            let process = c["metadata"]?["processPath"]?.stringValue.map { ($0 as NSString).lastPathComponent }
-            memory[id] = (outbound, max(bytes, memory[id]?.bytes ?? 0), process)
+            now[id] = Entry(outbound: outbound, bytes: max(bytes, open[id]?.bytes ?? 0))
+            if let path = c["metadata"]?["processPath"]?.stringValue, !path.isEmpty {
+                apps[outbound, default: []].insert((path as NSString).lastPathComponent)
+            }
         }
+        for (id, e) in open where now[id] == nil { closed[e.outbound, default: 0] += e.bytes }
+        open = now
         var snap = TrafficSnapshot()
-        for (_, e) in memory {
-            snap.bytes[e.outbound, default: 0] += e.bytes
-            if let app = e.app, !app.isEmpty { snap.apps[e.outbound, default: []].insert(app) }
-        }
+        snap.bytes = closed
+        for e in open.values { snap.bytes[e.outbound, default: 0] += e.bytes }
+        snap.apps = apps
         return snap
     }
 }

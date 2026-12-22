@@ -36,6 +36,7 @@
 "Its address and password are removed from this Mac." = "Адрес и пароль будут стёрты с этого Мака.";
 "Delete" = "Удалить";
 "“%@” was not checked" = "«%@» не проверен";
+"In VPN mode everything goes through the VPN and the proxy is not used. Switch to Mixed or Proxy, then check again." = "В режиме VPN всё идёт через VPN, а прокси не используется. Переключись на «Смешанный» или «Прокси» и проверь ещё раз.";
 "A check goes out only through a working connection, so your real address is not shown. Make this proxy active and turn protection on, then check again." = "Проверка идёт только через рабочее подключение, чтобы не показать твой настоящий адрес. Выбери этот прокси, включи защиту и проверь ещё раз.";
 "Proxy" = "Прокси";
 "The subscription link and its servers are removed from this Mac." = "Ссылка подписки и её серверы будут стёрты с этого Мака.";
@@ -726,6 +727,7 @@
 "System Settings → General → Language & Region → Preferred Languages: put the language of the proxy’s country first. The whole Mac switches to it, so decide whether you need this. Then restart the browser." = "Системные настройки → Основные → Язык и регион → Предпочитаемые языки: поставь язык страны прокси первым. На него перейдёт весь Мак, поэтому реши, нужно ли тебе это. Потом перезапусти браузер.";
 "%@ %@ failed: %@" = "Ошибка %@ %@: %@";
 "cannot write %@" = "Не удалось записать %@";
+"cannot write %@ (%@)" = "Не удалось записать %@ (%@)";
 "rule database %@ is missing or has a bad name" = "База правил %@ не найдена или у неё неверное имя";
 "Xray rejected the XHTTP servers: %@" = "Xray не принял серверы XHTTP: %@";
 "sing-box rejected the config: %@" = "sing-box не принял настройки: %@";

@@ -91,6 +91,49 @@ import Testing
         #expect(Array(model.ipScores.keys) == [key(same.id)])
     }
 
+    @Test func vpnModeLeavesTheProxyAlone() async throws {
+        let (model, engine) = await model("demo")
+        defer { clean(engine) }
+        let proxy = try #require(model.data.activeProxyID)
+        await model.measureHealth()
+        #expect(model.latency[proxy.uuidString] != nil)
+        model.data.mode = .vpn
+        await model.applyNow()
+        await model.measureHealth()
+        #expect(model.latency[proxy.uuidString] == nil)
+        #expect(model.canCheckIPScore(.proxy(proxy)))   // on the side, with its own sing-box
+    }
+
+    @Test func theSameRuleDatabaseRestartsNothing() async throws {
+        let (model, engine) = await model("demo")
+        defer { clean(engine) }
+        let urls = ["geosite-test": "https://example.com/geosite-test.srs"]
+        try await model.ensureRuleFiles(urls, force: true)
+        #expect(model.appliedConfigHash == nil)   // new content: the service has to take it
+        await model.applyNow()
+        #expect(model.appliedConfigHash != nil)
+        engine.mutate { $0.actions = [] }
+        try await model.ensureRuleFiles(urls, force: true)
+        await model.applyNow()
+        #expect(!engine.load().actions.contains { $0.contains("config applied") })
+    }
+
+    @Test func settingsChangedWhileTheServiceIsDownAreApplied() async {
+        let (model, engine) = await model("demo")
+        defer { clean(engine) }
+        engine.mutate { $0.running = false }
+        await model.refresh()
+        let before = model.appliedConfigHash
+        model.data.routing.blockQUIC.toggle()
+        await model.applyNow()
+        #expect(model.appliedConfigHash == before)   // nothing was applied, nothing is claimed
+        engine.mutate { $0.running = true }          // launchd brought it back
+        await model.refresh()
+        await wait { engine.load().actions.contains { $0.contains("config applied") } }
+        #expect(engine.load().actions.contains { $0.contains("restarted") })
+        #expect(model.appliedConfigHash != before)
+    }
+
     @Test func aMissingWallIsShownAndRepaired() async {
         let (model, engine) = await model("proxy")
         defer { clean(engine) }

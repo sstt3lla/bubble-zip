@@ -130,7 +130,7 @@ final class AppModel {
     private var rereadSubscriptions: Set<UUID> = []
     private var lastStatus: ProtectionStatus?
 
-    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.7.1"
+    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.7.2"
     var rulesDirectory: URL { store.rulesDirectory }
 
     init(options: LaunchOptions = .current) {
@@ -267,6 +267,8 @@ final class AppModel {
             if let t = await engine.traffic() { traffic = t }
             currentVPNServer = await engine.currentServer(group: KitExporter.vpnFastestTag)
             await followSelection()
+            // It came back by itself, with the settings from before it stopped.
+            if serviceDownSince != nil, configPending { scheduleApply() }
             serviceDownSince = nil
         } else if data.mode != .off, snapshot.serviceInstalled, !transitioning {
             serviceDownSince = serviceDownSince ?? Date()
@@ -677,17 +679,20 @@ final class AppModel {
             let dst = rulesDirectory.appendingPathComponent("\(tag).srs")
             if !force, fm.fileExists(atPath: dst.path) { continue }
             // The app ships the databases of its default rules.
+            let bytes: Data
             if let bundled = bundledRulesDirectory?.appendingPathComponent("\(tag).srs"), fm.fileExists(atPath: bundled.path),
                !(force && linksActive) {
-                try? fm.removeItem(at: dst)
-                try fm.copyItem(at: bundled, to: dst)
-                continue
+                bytes = try Data(contentsOf: bundled)
+            } else {
+                guard linksActive || isSandbox else { throw LinkError.linksInactive(tag) }
+                guard let url = URL(string: urlString) else { continue }
+                bytes = try await engine.fetch(url)
+                guard !bytes.isEmpty else { throw LinkError.http(204) }
             }
-            guard linksActive || isSandbox else { throw LinkError.linksInactive(tag) }
-            guard let url = URL(string: urlString) else { continue }
-            let bytes = try await engine.fetch(url)
-            guard !bytes.isEmpty else { throw LinkError.http(204) }
+            guard fm.contents(atPath: dst.path) != bytes else { continue }
             try bytes.write(to: dst, options: .atomic)
+            // The config names the file but not what is in it: the service has to take it again.
+            appliedConfigHash = nil
         }
     }
 
@@ -707,19 +712,17 @@ final class AppModel {
                 config = try await buildConfig()
             } while built != data
             guard data.mode != .off else { return }
-            let hash = Self.hash(config)
             if snapshot.serviceRunning {
                 // A live config change restarts sing-box quietly; nothing to do if it is the same.
-                if hash != appliedConfigHash { try await engine.apply(config: config) }
-                if built == data { configPending = false }
+                if Self.hash(config) != appliedConfigHash { try await engine.apply(config: config) }
+                configApplied(config, from: built)
                 await followSelection()   // a server chosen while this was pending
             } else if startIfStopped {
                 // Only a real start shows "Connecting…" on Home.
                 transitioning = true
                 try await engine.start(config: config)
-                if built == data { configPending = false }
+                configApplied(config, from: built)
             }
-            appliedConfigHash = hash
             lastError = nil
         } catch let error as SecretError {
             lastError = error.localizedDescription
@@ -752,18 +755,28 @@ final class AppModel {
                 await self?.refreshIPScores()
             }
         }
-        if configChanged, snapshot.serviceRunning, data.mode != .off {
+        if configChanged {
             configPending = true
-            applyTask?.cancel()
-            applyTask = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(600))
-                guard !Task.isCancelled else { return }
-                // Its own task from here on: `applyNow` cancels the waiting one, and a
-                // cancelled task cannot download anything.
-                self?.applyTask = nil
-                await self?.applyNow()
-            }
+            if snapshot.serviceRunning, data.mode != .off { scheduleApply() }
         }
+    }
+
+    private func scheduleApply() {
+        applyTask?.cancel()
+        applyTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            // Its own task from here on: `applyNow` cancels the waiting one, and a
+            // cancelled task cannot download anything.
+            self?.applyTask = nil
+            await self?.applyNow()
+        }
+    }
+
+    /// The service runs with this config, built from `built`.
+    func configApplied(_ config: Data, from built: AppData) {
+        appliedConfigHash = Self.hash(config)
+        if built == data { configPending = false }
     }
 
     func persist() {
@@ -772,6 +785,9 @@ final class AppModel {
 
     // MARK: Health
 
+    /// VPN mode leaves the proxy out of the config, so nothing can fall back to it.
+    var proxyIsInConfig: Bool { data.mode != .vpn }
+
     func measureHealth() async {
         guard snapshot.serviceRunning, data.mode != .off else {
             latency = [:]; failures = [:]; outboundDown = false
@@ -779,13 +795,13 @@ final class AppModel {
         }
         // Only what sing-box uses is measured. The others read as “not checked”:
         // pinging them directly would show the real address.
-        for p in data.proxies where p.id != data.activeProxyID || data.pause != nil {
+        for p in data.proxies where p.id != data.activeProxyID || data.pause != nil || !proxyIsInConfig {
             latency[p.id.uuidString] = nil
             failures[p.id.uuidString] = 0
         }
         await withTaskGroup(of: (String, Int?).self) { group in
             // Right after a switch the service still answers for the old proxy.
-            if data.pause == nil, !transitioning, let p = data.activeProxy, p.isEnabled {
+            if data.pause == nil, !transitioning, proxyIsInConfig, let p = data.activeProxy, p.isEnabled {
                 group.addTask { [engine] in (p.id.uuidString, await engine.latency(tag: KitExporter.proxyTag, host: nil, port: nil)) }
             }
             if snapshot.serviceRunning, let vpn = data.activeVPN {

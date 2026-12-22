@@ -12,7 +12,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     private let updateRepository: String?
     private let workDirectory: URL
     private let lock = NSLock()
-    private var trafficMemory: [String: (outbound: String, bytes: Int64, app: String?)] = [:]
+    private var trafficMemory = TrafficMemory()
     private var offlineProbe: Process?
     private var offlineBridge: Process?
 
@@ -95,19 +95,12 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
 
     // MARK: Status
 
-    /// A sing-box other than this app's own short-lived check is running.
-    private func serviceProcessRuns() -> Bool {
-        let own = lock.withLock { offlineProbe?.processIdentifier }
-        return Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).output
-            .split(whereSeparator: \.isNewline).contains { Int32($0) != nil && Int32($0) != own }
-    }
-
     public func snapshot() async -> SystemSnapshot {
         var s = SystemSnapshot()
         s.singBoxAvailable = singBoxPath() != nil
         s.helperReady = Self.helperInstalledByPackage || Self.helperService.status == .enabled
         s.serviceInstalled = FileManager.default.fileExists(atPath: KitPaths.plist)
-        s.serviceRunning = serviceProcessRuns()
+        s.serviceRunning = ServiceProcess.isRunning()
         let ifaces = Interfaces.current()
         s.tunUp = ifaces.keys.contains(KitPaths.tunInterface)
         let pfConf = (try? String(contentsOfFile: KitPaths.pfConf, encoding: .utf8)) ?? ""
@@ -140,12 +133,12 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     public func install(config: Data) async throws {
         guard let path = singBoxPath() else { throw EngineError.singBoxMissing }
         try await helperCall { $0.install(config: config, singBoxPath: path, reply: $1) }
-        lock.withLock { trafficMemory = [:] }
+        lock.withLock { trafficMemory = TrafficMemory() }
     }
 
     public func start(config: Data) async throws {
         try await helperCall { $0.start(config: config, reply: $1) }
-        lock.withLock { trafficMemory = [:] }
+        lock.withLock { trafficMemory = TrafficMemory() }
     }
 
     public func stop() async throws { try await helperCall { $0.stop(reply: $1) } }
@@ -176,7 +169,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     public func latency(tag: String, host: String?, port: Int?) async -> Int? {
         // Only a real request through the connection counts: a direct TCP connect
         // would show the real address and measure the wrong thing.
-        guard serviceProcessRuns() else { return nil }
+        guard ServiceProcess.isRunning() else { return nil }
         return await clash.delay(tag)
     }
 
@@ -190,7 +183,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     public func currentServer(group: String) async -> String? { await clash.now(group) }
 
     public func liveConnections() async -> [LiveConnection] {
-        guard serviceProcessRuns() else { return [] }
+        guard ServiceProcess.isRunning() else { return [] }
         return await clash.connections()
     }
     public func selectServer(_ id: String, group: String) async throws { try await clash.select(id, group: group) }
@@ -408,18 +401,55 @@ final class OnceBox: @unchecked Sendable {
 }
 
 public enum Shell {
+    public struct Result: Sendable {
+        public var status: Int32
+        public var output: String
+        public var error: String = ""
+
+        /// What to show when the program failed. Most programs explain themselves in stderr.
+        public var reason: String {
+            let text = error.contains { !$0.isWhitespace } ? error : output
+            return text.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
     @discardableResult
-    public static func run(_ path: String, _ args: [String]) -> (status: Int32, output: String) {
+    public static func run(_ path: String, _ args: [String]) -> Result {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = Pipe()
-        do { try p.run() } catch { return (-1, "") }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        let out = Pipe(), err = Pipe()
+        p.standardOutput = out
+        p.standardError = err
+        do { try p.run() } catch { return Result(status: -1, output: "", error: error.localizedDescription) }
+        // Both at once: a program that fills one pipe while the other is being read would hang.
+        let errors = DataBox(), done = DispatchGroup()
+        DispatchQueue.global().async(group: done) { errors.value = err.fileHandleForReading.readDataToEndOfFile() }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        done.wait()
         p.waitUntilExit()
-        return (p.terminationStatus, String(decoding: data, as: UTF8.self))
+        return Result(status: p.terminationStatus, output: String(decoding: data, as: UTF8.self),
+                      error: String(decoding: errors.value, as: UTF8.self))
+    }
+}
+
+private final class DataBox: @unchecked Sendable { var value = Data() }
+
+/// The sing-box of our service, found by the path of its program: another program's
+/// sing-box, or this app's own short-lived check, is not it. No subprocess.
+enum ServiceProcess {
+    static func isRunning() -> Bool { !pids(path: KitPaths.libexec + "/sing-box").isEmpty }
+
+    static func pids(path: String) -> [pid_t] {
+        let count = proc_listallpids(nil, 0)
+        guard count > 0 else { return [] }
+        var all = [pid_t](repeating: 0, count: Int(count) + 64)   // room for the ones started meanwhile
+        let found = proc_listallpids(&all, Int32(all.count * MemoryLayout<pid_t>.size))
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        return all.prefix(Int(max(found, 0))).filter { pid in
+            proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 && String(cString: buffer) == path
+        }
     }
 }
 
@@ -521,7 +551,7 @@ extension SystemEngine {
             proxy = CompatibilityParsers.systemProxy(d)
         }
 
-        let running = serviceProcessRuns() && ours
+        let running = ServiceProcess.isRunning() && ours
         var busy: [(Int, String?, Int32?)] = []
         let checking = lock.withLock { offlineProbe != nil }
         for port in Self.ports where !(running && port != KitExporter.testPort) && !(checking && port == KitExporter.testPort) && Self.isListening(port) {

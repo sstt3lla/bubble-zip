@@ -71,7 +71,7 @@ extension AppModel {
     private func isLive(_ t: ScoreTarget) -> Bool {
         guard canMeasureIPScore else { return false }
         switch t {
-        case .proxy(let id): return id == data.activeProxyID
+        case .proxy(let id): return id == data.activeProxyID && proxyIsInConfig
         case .vpn: return t == vpnScoreTarget
         }
     }

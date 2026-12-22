@@ -32,6 +32,8 @@ public struct ParsedServer: Equatable, Sendable {
     public var name: String
     public var outbound: JSONValue?
     public var unsupportedReason: String?
+    /// The link itself is broken, unlike a good one with a transport that is not supported.
+    public var isMalformed = false
 }
 
 public enum LinkParser {
@@ -73,7 +75,7 @@ public enum LinkParser {
 
         if lower.hasPrefix("vless://") {
             let server = parseVLESS(s)
-            if server.outbound == nil, let reason = server.unsupportedReason, reason.hasPrefix("Invalid") {
+            if server.isMalformed, let reason = server.unsupportedReason {
                 return .invalid(reason)
             }
             return .vless(server)
@@ -216,14 +218,14 @@ public enum LinkParser {
     /// Port of `parse_vless` in the kit's update-vless.py.
     public static func parseVLESS(_ link: String) -> ParsedServer {
         guard let comps = URLComponents(string: link), comps.scheme?.lowercased() == "vless" else {
-            return ParsedServer(name: "server", outbound: nil, unsupportedReason: L("Invalid vless link"))
+            return ParsedServer(name: "server", outbound: nil, unsupportedReason: L("Invalid vless link"), isMalformed: true)
         }
         let name = (comps.fragment?.removingPercentEncoding).flatMap { $0.isEmpty ? nil : $0 } ?? "server"
         guard let uuid = comps.user, !uuid.isEmpty else {
-            return ParsedServer(name: name, outbound: nil, unsupportedReason: L("Invalid vless link: no uuid"))
+            return ParsedServer(name: name, outbound: nil, unsupportedReason: L("Invalid vless link: no uuid"), isMalformed: true)
         }
         guard let host = comps.host, !host.isEmpty, let port = comps.port else {
-            return ParsedServer(name: name, outbound: nil, unsupportedReason: L("Invalid vless link: no host or port"))
+            return ParsedServer(name: name, outbound: nil, unsupportedReason: L("Invalid vless link: no host or port"), isMalformed: true)
         }
         var q: [String: String] = [:]
         for item in comps.queryItems ?? [] where q[item.name] == nil {
