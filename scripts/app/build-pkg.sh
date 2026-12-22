@@ -16,6 +16,7 @@ fi
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${APP}/Contents/Info.plist")"
 [ -x "${APP}/Contents/Resources/xray" ] || { echo "the app has no Xray inside" >&2; exit 1; }
 [ -x "${APP}/Contents/Resources/sing-box" ] || { echo "the app has no sing-box inside" >&2; exit 1; }
+ls "${APP}/Contents/Resources/rules/"*.srs >/dev/null 2>&1 || { echo "the app has no rule databases inside" >&2; exit 1; }
 
 WORK="${OUT}/pkg-work"
 rm -rf "${WORK:?}"

@@ -96,12 +96,19 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
 
     // MARK: Status
 
+    /// A sing-box other than this app's own short-lived check is running.
+    private func serviceProcessRuns() -> Bool {
+        let own = lock.withLock { offlineProbe?.processIdentifier }
+        return Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).output
+            .split(whereSeparator: \.isNewline).contains { Int32($0) != nil && Int32($0) != own }
+    }
+
     public func snapshot() async -> SystemSnapshot {
         var s = SystemSnapshot()
         s.singBoxAvailable = singBoxPath() != nil
         s.helperReady = Self.helperInstalledByPackage || Self.helperService.status == .enabled
         s.serviceInstalled = FileManager.default.fileExists(atPath: KitPaths.plist)
-        s.serviceRunning = Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).status == 0
+        s.serviceRunning = serviceProcessRuns()
         let ifaces = Interfaces.current()
         s.tunUp = ifaces.keys.contains(KitPaths.tunInterface)
         let pfConf = (try? String(contentsOfFile: KitPaths.pfConf, encoding: .utf8)) ?? ""
@@ -165,7 +172,9 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     // MARK: Live data
 
     public func latency(tag: String, host: String?, port: Int?) async -> Int? {
-        if Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).status == 0, let d = await clash.delay(tag) { return d }
+        // While sing-box runs, only a real request through the connection counts:
+        // its TUN accepts any TCP connect itself, in a few milliseconds.
+        if serviceProcessRuns() { return await clash.delay(tag) }
         guard let host, let port else { return nil }
         return await Self.tcpConnectTime(host: host, port: port)
     }
@@ -207,7 +216,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     public func currentServer(group: String) async -> String? { await clash.now(group) }
 
     public func liveConnections() async -> [LiveConnection] {
-        guard Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).status == 0 else { return [] }
+        guard serviceProcessRuns() else { return [] }
         return await clash.connections()
     }
     public func selectServer(_ id: String, group: String) async throws { try await clash.select(id, group: group) }
@@ -537,9 +546,10 @@ extension SystemEngine {
             proxy = CompatibilityParsers.systemProxy(d)
         }
 
-        let running = Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).status == 0 && ours
+        let running = serviceProcessRuns() && ours
         var busy: [(Int, String?, Int32?)] = []
-        for port in Self.ports where !(running && port != KitExporter.testPort) && Self.isListening(port) {
+        let checking = lock.withLock { offlineProbe != nil }
+        for port in Self.ports where !(running && port != KitExporter.testPort) && !(checking && port == KitExporter.testPort) && Self.isListening(port) {
             let owner = CompatibilityParsers.lsofOwner(Shell.run("/usr/sbin/lsof", ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-Fpc"]).output)
             busy.append((port, owner?.command, owner?.pid))
         }

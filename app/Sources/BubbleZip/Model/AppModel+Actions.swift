@@ -38,10 +38,13 @@ extension AppModel {
 
     func testProxy(_ id: UUID) async {
         guard let p = data.proxies.first(where: { $0.id == id }) else { return }
+        let active = p.id == data.activeProxyID
+        // Not in use while sing-box runs: nothing honest to measure.
+        if snapshot.serviceRunning && !active { latency[id.uuidString] = nil; return }
         latency[id.uuidString] = .testing
-        let tag = (p.id == data.activeProxyID && snapshot.serviceRunning) ? KitExporter.proxyTag : p.id.uuidString
+        let tag = snapshot.serviceRunning ? KitExporter.proxyTag : p.id.uuidString
         let ms = await engine.latency(tag: tag, host: p.host, port: p.port)
-        latency[id.uuidString] = ms.map { .value($0) } ?? .timeout
+        latency[id.uuidString] = ms.map { active ? .value($0) : nil } ?? .timeout
     }
 
     @discardableResult
@@ -52,6 +55,7 @@ extension AppModel {
         p.country = nil
         data.proxies.append(p)
         if makeActive ?? (data.activeProxyID == nil) { data.activeProxyID = p.id }
+        connectionEdited(proxy: p.id)
         return p
     }
 
@@ -62,7 +66,12 @@ extension AppModel {
             if pw.isEmpty { try? secrets.delete(p.secretKey); updated.hasPassword = false }
             else { try? secrets.set(p.secretKey, pw); updated.hasPassword = true }
         }
+        let old = data.proxies[i]
         data.proxies[i] = updated
+        if newPassword != nil || old.host != updated.host || old.port != updated.port
+            || old.scheme != updated.scheme || old.username != updated.username {
+            connectionEdited(proxy: p.id)
+        }
     }
 
     /// The random id of this install for subscription providers (made once).
@@ -454,7 +463,9 @@ extension AppModel {
                     if data.settings.autoInstallUpdates, !userInitiated, !isSandbox, !NSApp.isActive {
                         if await installUpdate(quiet: true) { return }
                     }
-                    if data.settings.autoInstallUpdates && !userInitiated {
+                    // The window may be closed, so say it in a notification too, once.
+                    if !userInitiated && announcedVersion != r.version {
+                        announcedVersion = r.version
                         notifier?.updateAvailable(version: r.version)
                     }
                     showUpdateSheet = true

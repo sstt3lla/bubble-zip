@@ -82,8 +82,11 @@ enum Theme {
         static let railItem: CGFloat = 60
         static let railItemWidth: CGFloat = 56
         static let railWidth: CGFloat = 64
-        static let railHandleWidth: CGFloat = 4
-        static let railHandleHeight: CGFloat = 44
+        static let railHandleWidth: CGFloat = 14
+        /// Hidden rail: one dot per tab inside the glass pill, 4 pt from its sides.
+        static let railDot: CGFloat = 6
+        static let railDotGap: CGFloat = 6
+        static let railHandleHeight: CGFloat = 52
         static let railHotZone: CGFloat = 14
     }
 

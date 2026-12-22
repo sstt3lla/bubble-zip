@@ -48,7 +48,7 @@ public enum AgentTools {
                       "ip": str("IP address"),
                       "port": int("Destination port"),
                   ])),
-        AgentTool(name: "test_connection", description: "Measures the latency of one proxy.",
+        AgentTool(name: "test_connection", description: "Measures the latency of the proxy in use (others have no honest figure).",
                   level: .read, schema: schema(["proxy_id": str("Proxy id from list_connections")], required: ["proxy_id"])),
 
         AgentTool(name: "set_default_route", description: "Where traffic goes when no rule matches (Mixed mode).",

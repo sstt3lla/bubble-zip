@@ -28,9 +28,9 @@ The result is `build/Bubble Zip.app`. Options (environment):
 |---|---|---|
 | `CODESIGN_IDENTITY` | `-` (ad hoc) | `Developer ID Application: …` for a release; turns on the hardened runtime |
 | `SING_BOX_BIN` | — | a sing-box binary to ship inside the app (`Contents/Resources/sing-box`); without it the app uses Homebrew's |
-| `BZ_UPDATE_REPO` | — | GitHub `owner/repo` whose releases the app checks for updates |
-| `BZ_VERSION`, `BZ_BUILD` | `2.4.0`, `1` | marketing version and build number |
-| `BZ_LINKS_ACTIVE` | `false` | GitHub links for updates and presets; `false` = placeholders that explain they are not active yet |
+| `BZ_UPDATE_REPO` | `sstt3lla/bubble-zip` | GitHub `owner/repo` whose releases the app checks for updates |
+| `BZ_VERSION`, `BZ_BUILD` | `2.5.0`, `1` | marketing version and build number |
+| `BZ_LINKS_ACTIVE` | `true` | GitHub links for updates and presets; `false` = placeholders that explain they are not active yet |
 | `BZ_ARCHS` | `arm64 x86_64` | architectures of the app |
 
 `SDKROOT` must point at the Xcode SDK when the Command Line Tools SDK is missing (the script sets it).
@@ -109,6 +109,10 @@ The Support button (top right) reads `Sources/BubbleZip/Resources/Support/suppor
 ## How it maps to the kit
 
 The app drives the same service as the kit (`com.local.singbox`, `/Library/Application Support/singbox`, anchor `com.local.singbox`, group `_singbox`, `utun99`), so the kit's `sb` keeps working next to it. Config flow: app data → `routes.json` + proxies (kit formats) → `KitConfigBuilder` → sing-box config with a Clash API on `127.0.0.1:19090` → helper copies it and the rule databases into root-owned folders and restarts the service. Pause and Off always stop sing-box and drop the wall together; the wall always goes up before sing-box starts.
+
+## A release is a complete set
+
+The package carries everything the app runs: the app, the helper, `bubblezip-mcp`, sing-box, Xray and the rule databases. Users download nothing else. A release build and the package script fail when a part is missing: do not remove those checks. A new dependency goes into `fetch-vendor.sh`, `vendor.lock`, the bundle and these checks.
 
 ## Before a public release
 

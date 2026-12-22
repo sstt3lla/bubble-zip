@@ -4,21 +4,19 @@ import UniformTypeIdentifiers
 import BubbleZipCore
 
 /// Edit Rule / New Rule: what it matches (App, Website, IP, Port), where it
-/// goes, and which rule set it belongs to.
+/// goes. A new rule joins the rule set it was added from.
 struct RuleEditorSheet: View {
     @State var rule: Rule
     let setID: UUID
     let isNew: Bool
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var targetSet: UUID
     @State private var newValue = ""
 
     init(rule: Rule, setID: UUID, isNew: Bool) {
         _rule = State(initialValue: rule)
         self.setID = setID
         self.isNew = isNew
-        _targetSet = State(initialValue: setID)
     }
 
     var body: some View {
@@ -48,12 +46,19 @@ struct RuleEditorSheet: View {
                         }
                         RowDivider()
                         FormRow(title: "") {
-                            HStack(spacing: Theme.Gap.inlineMd) {
-                                TextField("", text: $newValue, prompt: Text(valuePrompt))
-                                    .textFieldStyle(.roundedBorder)
-                                    .font(rule.kind == .app ? Theme.Font.body : Theme.Font.mono)
-                                    .onSubmit(addValue)
-                                Button("Add", action: addValue).capsuleButton().disabled(!isValid(newValue))
+                            if rule.kind == .app {
+                                Button { chooseApp() } label: {
+                                    HStack(spacing: 4) { Icon("outline/plus", size: 12); Text("Add App…") }
+                                }
+                                .capsuleButton()
+                            } else {
+                                HStack(spacing: Theme.Gap.inlineMd) {
+                                    TextField("", text: $newValue, prompt: Text(valuePrompt))
+                                        .textFieldStyle(.roundedBorder)
+                                        .font(Theme.Font.mono)
+                                        .onSubmit(addValue)
+                                    Button("Add", action: addValue).capsuleButton().disabled(!isValid(newValue))
+                                }
                             }
                         }
                         if rule.kind == .app && !rule.sites.isEmpty {
@@ -68,26 +73,15 @@ struct RuleEditorSheet: View {
                             RowPicker(selection: $rule.route, options: RouteTarget.allCases.map { ($0, model.routeTitle($0)) })
                         }
                         RowDivider()
-                        FormRow(title: "Rule set") {
-                            RowPicker(selection: $targetSet, options: model.data.routing.ruleSets.filter(\.isOwn).map { ($0.id, $0.name) })
-                        }
-                        RowDivider()
                         FormRow(title: "On") { Toggle("", isOn: $rule.isEnabled).labelsHidden().toggleStyle(.switch) }
-                    }
-                    if rule.kind == .app {
-                        HStack {
-                            Button { chooseApp() } label: {
-                                HStack(spacing: 4) { Icon("outline/plus", size: 12); Text("Add App…") }
-                            }
-                            .capsuleButton()
-                            Spacer()
-                        }
                     }
                     if let warning { Text(warning).font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading) }
                 }
             }
             .frame(maxHeight: 420)
+            // Text typed for one kind of match must not be saved as another.
+            .onChange(of: rule.kind) { newValue = "" }
         } footer: {
             if !isNew {
                 Button("Delete") { model.deleteRule(rule.id, in: setID); dismiss() }
@@ -98,7 +92,7 @@ struct RuleEditorSheet: View {
             Button("Save") {
                 if isValid(newValue) { addValue() }
                 if rule.name.trimmingCharacters(in: .whitespaces).isEmpty { rule.name = placeholderName }
-                model.saveRule(rule, in: targetSet, originalSetID: setID)
+                model.saveRule(rule, in: setID, originalSetID: setID)
                 dismiss()
             }
             .capsuleButton(prominent: true)
@@ -113,7 +107,7 @@ struct RuleEditorSheet: View {
 
     private var valuePrompt: String {
         switch rule.kind {
-        case .app: "App name, for example Telegram"
+        case .app: ""
         case .website: "example.com or geosite:openai"
         case .ip: "149.154.160.0/20 or geoip:ru"
         case .port: "22"

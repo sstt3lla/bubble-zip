@@ -284,6 +284,8 @@ public enum IPPassport {
         public var rows: [Row]
         public var fraudScore: Int?
         public var warningDismissed = false
+        /// When the exit address was last seen unchanged.
+        public var confirmed: Date?
 
         public var isFresh: Bool { Date().timeIntervalSince(date) < IPPassport.fullCheckEvery }
     }

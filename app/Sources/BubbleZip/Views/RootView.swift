@@ -13,32 +13,24 @@ struct RootView: View {
             WindowGlow(mood: model.palette)
                 .ignoresSafeArea()
 
-            // All four tabs stay alive and switch at once: no rebuild of the
-            // whole tab on every click (the lag) and no fade-in from an empty
-            // window (the blink). Scroll positions are kept too.
+            // All four tabs stay alive: no rebuild of the whole tab on every
+            // click (the lag). A tab is back at its top the next time it is shown.
             ZStack {
                 ForEach(AppTab.allCases) { tab in
-                    let on = model.selectedTab == tab
-                    ScrollView {
-                        VStack(spacing: 0) {
+                    TabPage(isOn: model.selectedTab == tab,
+                            resetKey: tab == .rules ? model.openRuleSetID : nil,
+                            scrolled: { if tab == .rules { rulesScrolled = $0 } }) {
+                        // Every section but Home starts with its name; an opened
+                        // rule set has its own title.
+                        VStack(alignment: .leading, spacing: Theme.Gap.section) {
+                            if tab != .home && !(tab == .rules && model.openRuleSetID != nil) {
+                                PageHeader(title: tab.title)
+                            }
                             content(tab)
-                                .padding(.horizontal, Theme.Pad.contentX)
-                                .padding(.top, Theme.Pad.contentTop)
-                                .padding(.bottom, Theme.Pad.contentBottom)
                         }
-                        .frame(maxWidth: .infinity)
                     }
-                    .scrollIndicators(.never)
-                    .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 6 } action: { _, scrolled in
-                        if tab == .rules { rulesScrolled = scrolled }
-                    }
-                    .safeAreaPadding(.top, Theme.Size.titlebar - 28)
-                    .opacity(on ? 1 : 0)
-                    .allowsHitTesting(on)
-                    .accessibilityHidden(!on)
                 }
             }
-            .transaction { $0.animation = nil }
 
             TabRail(selection: $model.selectedTab)
 
@@ -99,6 +91,58 @@ struct RootView: View {
     }
 }
 
+/// The large title of a section, as macOS shows it at the top of a page.
+struct PageHeader: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(Theme.Font.largeTitle)
+            .foregroundStyle(Theme.labelPrimary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// One tab: its own scroll view. The one that leaves is gone at once (two pages
+/// never show on top of each other); the new one fades in and rises a little.
+struct TabPage<Content: View>: View {
+    let isOn: Bool
+    /// A change (another screen inside the tab) also goes back to the top.
+    let resetKey: UUID?
+    let scrolled: (Bool) -> Void
+    @ViewBuilder let content: Content
+    @State private var position = ScrollPosition(edge: .top)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                content
+                    .padding(.horizontal, Theme.Pad.contentX)
+                    .padding(.top, Theme.Pad.contentTop)
+                    .padding(.bottom, Theme.Pad.contentBottom)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .scrollPosition($position)
+        .scrollIndicators(.never)
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 6 } action: { _, value in
+            scrolled(value)
+        }
+        .safeAreaPadding(.top, Theme.Size.titlebar - 28)
+        .transaction { $0.animation = nil }
+        .opacity(isOn ? 1 : 0)
+        .offset(y: isOn || reduceMotion ? 0 : 10)
+        .animation(isOn ? .easeOut(duration: 0.18) : nil, value: isOn)
+        .allowsHitTesting(isOn)
+        .accessibilityHidden(!isOn)
+        // Reset while hidden, so the jump is never seen.
+        .onChange(of: isOn) { _, on in if !on { position.scrollTo(edge: .top) } }
+        .onChange(of: resetKey) { position.scrollTo(edge: .top) }
+    }
+}
+
 /// "‹ Rules" as it was (blue chevron and text), leaving an opened rule set.
 struct RulesBackLink: View {
     let backed: Bool
@@ -130,19 +174,28 @@ struct RulesBackLink: View {
 /// Navigation rail (Figma `TabBar`, HomeView/mixed 83:14090): a vertical
 /// Liquid Glass capsule with icons only.
 ///
-/// Hidden, it is a thin gray handle at the left edge. When the pointer reaches
-/// the edge the same glass capsule grows out of the handle into the full rail,
-/// like a drop of liquid: one shape whose size changes under a bouncy spring
-/// (it overshoots a little and settles), scaled evenly, never turned. The icons
-/// fade in once it is wide enough. It hides again shortly after the pointer leaves.
+/// Hidden, it is a small glass pill at the left edge with one dot per tab, in the
+/// colors of the icons, so it shows which tab is open. When the pointer reaches
+/// the edge the same glass capsule grows out of the pill into the full rail, like
+/// a drop of liquid: one shape whose size changes under a bouncy spring (it
+/// overshoots a little and settles). Each dot turns into its icon on the way,
+/// moving out from the middle under the same spring, so the icons spread evenly
+/// up and down. It hides again shortly after the pointer leaves.
 struct TabRail: View {
     @Binding var selection: AppTab
     @State private var shown = false
     @State private var hideTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var count: Int { AppTab.allCases.count }
     private var barHeight: CGFloat {
-        CGFloat(AppTab.allCases.count) * Theme.Size.railItem + CGFloat(AppTab.allCases.count - 1) * Theme.Gap.stackXxs + 8
+        CGFloat(count) * Theme.Size.railItem + CGFloat(count - 1) * Theme.Gap.stackXxs + 8
+    }
+
+    /// Distance of an item from the middle of the capsule: as a dot or as an icon.
+    private func offset(_ index: Int) -> CGFloat {
+        let step = shown ? Theme.Size.railItem + Theme.Gap.stackXxs : Theme.Size.railDot + Theme.Size.railDotGap
+        return (CGFloat(index) - CGFloat(count - 1) / 2) * step
     }
 
     var body: some View {
@@ -157,61 +210,69 @@ struct TabRail: View {
 
             GlassEffectContainer {
                 ZStack {
-                    // The handle: what the capsule is while hidden.
-                    Capsule().fill(Theme.labelTertiary).opacity(shown ? 0 : 1)
-                    bar
-                        .frame(width: Theme.Size.railWidth, height: barHeight)
-                        // The icons sit at their final places and are scaled with the
-                        // capsule (same spring as its size), so they grow and warp with
-                        // it instead of sliding in from an edge.
-                        .scaleEffect(x: shown ? 1 : Theme.Size.railHandleWidth / Theme.Size.railWidth,
-                                     y: shown ? 1 : Theme.Size.railHandleHeight / barHeight)
-                        .opacity(shown ? 1 : 0)
-                        .animation(.easeOut(duration: shown ? 0.2 : 0.1).delay(shown ? 0.03 : 0), value: shown)
-                        .allowsHitTesting(shown)
+                    indicator
+                    ForEach(Array(AppTab.allCases.enumerated()), id: \.element) { index, tab in
+                        item(tab).offset(y: offset(index))
+                    }
                 }
                 .frame(width: shown ? Theme.Size.railWidth : Theme.Size.railHandleWidth,
                        height: shown ? barHeight : Theme.Size.railHandleHeight)
                 .clipShape(Capsule())
                 .glassEffect(.regular, in: Capsule())
             }
-            .shadow(color: .black.opacity(shown ? 0.16 : 0), radius: 15, y: 8)
+            // The small pill needs a light shadow to be seen on a plain background.
+            .shadow(color: .black.opacity(shown ? 0.16 : 0.14), radius: shown ? 15 : 4, y: shown ? 8 : 1)
             .padding(.leading, shown ? Theme.Pad.railInset : Theme.Pad.railHandleInset)
             .onHover { inside in inside ? show() : scheduleHide() }
         }
         .frame(maxHeight: .infinity)
-        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.5, dampingFraction: 0.6), value: shown)
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.34, dampingFraction: 0.62), value: shown)
         // ⌘1–⌘4 flash the rail so the user sees where they are.
         .onChange(of: selection) { _, _ in if !shown { show(); scheduleHide(after: 0.9) } }
     }
 
-    private var bar: some View {
+    /// The white capsule behind the open tab's icon. It moves by index: nothing is
+    /// inserted or removed.
+    private var indicator: some View {
         let index = AppTab.allCases.firstIndex(of: selection) ?? 0
-        let step = Theme.Size.railItem + Theme.Gap.stackXxs
-        return VStack(spacing: Theme.Gap.stackXxs) {
-            ForEach(AppTab.allCases) { tab in
-                let on = selection == tab
-                Button { selection = tab } label: {
-                    Icon(tab.icon, size: 24)
-                        .foregroundStyle(on ? Theme.accent : Theme.labelSecondary)
-                        .frame(width: Theme.Size.railItemWidth, height: Theme.Size.railItem)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .help(tab.title)
-                .accessibilityLabel(tab.title)
-                .accessibilityAddTraits(on ? .isSelected : [])
+        return Capsule()
+            .fill(Theme.selectedSegment)
+            .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
+            .frame(width: Theme.Size.railItemWidth, height: Theme.Size.railItem)
+            .opacity(shown ? 1 : 0)
+            .scaleEffect(shown ? 1 : Theme.Size.railDot / Theme.Size.railItemWidth)
+            .offset(y: offset(index))
+            .animation(.spring(response: 0.28, dampingFraction: 0.86), value: index)
+    }
+
+    /// A dot and an icon in one place: one fades into the other while both grow
+    /// (or shrink) together.
+    private func item(_ tab: AppTab) -> some View {
+        let on = selection == tab
+        let color = on ? Theme.accent : Theme.labelSecondary
+        return Button { selection = tab } label: {
+            ZStack {
+                Circle()
+                    .fill(color)
+                    .frame(width: Theme.Size.railDot, height: Theme.Size.railDot)
+                    // Never grows: a fading dot stretched to icon size showed as
+                    // a gray disc behind every icon. It goes at once, and comes
+                    // back only when the capsule has nearly closed.
+                    .opacity(shown ? 0 : 1)
+                    .animation(shown ? .easeOut(duration: 0.05) : .easeIn(duration: 0.1).delay(0.14), value: shown)
+                Icon(tab.icon, size: 24)
+                    .foregroundStyle(color)
+                    .opacity(shown ? 1 : 0)
+                    .scaleEffect(shown ? 1 : Theme.Size.railDot / 24)
             }
+            .frame(width: Theme.Size.railItemWidth, height: Theme.Size.railItem)
+            .contentShape(Capsule())
         }
-        // One indicator that moves by index: nothing is inserted or removed.
-        .background(alignment: .top) {
-            Capsule()
-                .fill(Theme.selectedSegment)
-                .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
-                .frame(width: Theme.Size.railItemWidth, height: Theme.Size.railItem)
-                .offset(y: CGFloat(index) * step)
-                .animation(.spring(response: 0.28, dampingFraction: 0.86), value: index)
-        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(shown)
+        .help(tab.title)
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func show() {
