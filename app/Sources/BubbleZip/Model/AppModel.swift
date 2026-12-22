@@ -115,7 +115,7 @@ final class AppModel {
     private var rereadSubscriptions: Set<UUID> = []
     private var lastStatus: ProtectionStatus?
 
-    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.6.2"
+    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.6.3"
     var rulesDirectory: URL { store.rulesDirectory }
 
     init(options: LaunchOptions = .current) {

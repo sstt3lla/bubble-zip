@@ -1,8 +1,7 @@
-## What's new in 2.6.2
+## What's new in 2.6.3
 
-- Fixed: sites could stop opening or open slowly when the network blocked the encrypted name lookup added in 2.5.0
-- A proxy or VPN server saved by name is found with a regular lookup again, as in 2.4.0. The names of the sites you open stay encrypted
-- Sites that go direct ask for their address through the proxy when the direct lookup does not answer in half a second
+- Fixed: all connections on the Mac were dropped every few seconds while protection was on (2.5.0–2.6.2). Sites stopped opening with the status “Connected”, or the app showed “No Connection”
+- The wall now drops old connections only when it was not standing before
 
 ### Package
 - Universal installer for macOS 26 and later (Apple Silicon and Intel)
