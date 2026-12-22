@@ -22,16 +22,16 @@ struct RuleEditorSheet: View {
     }
 
     var body: some View {
-        SheetScaffold(title: isNew ? "New Rule" : "Edit Rule") {
+        SheetScaffold(title: isNew ? L("New Rule") : L("Edit Rule")) {
             ScrollView {
                 VStack(spacing: Theme.Gap.stackMd) {
                     FormSection {
-                        FormRow(title: "Name") {
+                        FormRow(title: L("Name")) {
                             TextField("", text: $rule.name, prompt: Text(placeholderName))
                                 .textFieldStyle(.roundedBorder).frame(maxWidth: 270)
                         }
                         RowDivider()
-                        FormRow(title: "Match") {
+                        FormRow(title: L("Match")) {
                             Picker("", selection: $rule.kind) {
                                 ForEach(MatchKind.allCases, id: \.self) { Text($0.title).tag($0) }
                             }
@@ -42,7 +42,7 @@ struct RuleEditorSheet: View {
                         ForEach(Array(rule.values.enumerated()), id: \.offset) { i, value in
                             RowDivider()
                             FormRow(title: display(value)) {
-                                Button("Remove") { rule.values.remove(at: i) }
+                                Button(L("Remove")) { rule.values.remove(at: i) }
                                     .buttonStyle(.plain).foregroundStyle(Theme.link).font(Theme.Font.body)
                             }
                         }
@@ -53,31 +53,31 @@ struct RuleEditorSheet: View {
                                     .textFieldStyle(.roundedBorder)
                                     .font(rule.kind == .app ? Theme.Font.body : Theme.Font.mono)
                                     .onSubmit(addValue)
-                                Button("Add", action: addValue).capsuleButton().disabled(!isValid(newValue))
+                                Button(L("Add"), action: addValue).capsuleButton().disabled(!isValid(newValue))
                             }
                         }
                         if rule.kind == .app && !rule.sites.isEmpty {
                             RowDivider()
-                            FormRow(title: "Only on", subtitle: rule.sites.map(display).joined(separator: ", ")) {
-                                Button("Remove") { rule.sites = [] }
+                            FormRow(title: L("Only on"), subtitle: rule.sites.map(display).joined(separator: ", ")) {
+                                Button(L("Remove")) { rule.sites = [] }
                                     .buttonStyle(.plain).foregroundStyle(Theme.link)
                             }
                         }
                         RowDivider()
-                        FormRow(title: "Route") {
+                        FormRow(title: L("Route")) {
                             RowPicker(selection: $rule.route, options: RouteTarget.allCases.map { ($0, model.routeTitle($0)) })
                         }
                         RowDivider()
-                        FormRow(title: "Rule set") {
+                        FormRow(title: L("Rule set")) {
                             RowPicker(selection: $targetSet, options: model.data.routing.visibleRuleSets.filter(\.isOwn).map { ($0.id, $0.name) })
                         }
                         RowDivider()
-                        FormRow(title: "On") { Toggle("", isOn: $rule.isEnabled).labelsHidden().toggleStyle(.switch) }
+                        FormRow(title: L("On")) { Toggle("", isOn: $rule.isEnabled).labelsHidden().toggleStyle(.switch) }
                     }
                     if rule.kind == .app {
                         HStack {
                             Button { chooseApp() } label: {
-                                HStack(spacing: 4) { Icon("outline/plus", size: 12); Text("Add App…") }
+                                HStack(spacing: 4) { Icon("outline/plus", size: 12); Text(L("Add App…")) }
                             }
                             .capsuleButton()
                             Spacer()
@@ -90,12 +90,12 @@ struct RuleEditorSheet: View {
             .frame(maxHeight: 420)
         } footer: {
             if !isNew {
-                Button("Delete") { model.deleteRule(rule.id, in: setID); dismiss() }
+                Button(L("Delete")) { model.deleteRule(rule.id, in: setID); dismiss() }
                     .buttonStyle(.plain).foregroundStyle(Theme.red).font(Theme.Font.bodyMedium)
             }
             Spacer()
-            Button("Cancel") { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
-            Button("Save") {
+            Button(L("Cancel")) { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
+            Button(L("Save")) {
                 if isValid(newValue) { addValue() }
                 if rule.name.trimmingCharacters(in: .whitespaces).isEmpty { rule.name = placeholderName }
                 model.saveRule(rule, in: targetSet, originalSetID: setID)
@@ -108,24 +108,24 @@ struct RuleEditorSheet: View {
     }
 
     private var placeholderName: String {
-        rule.values.first.map(display) ?? "New rule"
+        rule.values.first.map(display) ?? L("New rule")
     }
 
     private var valuePrompt: String {
         switch rule.kind {
-        case .app: "App name, for example Telegram"
-        case .website: "example.com or geosite:openai"
-        case .ip: "149.154.160.0/20 or geoip:ru"
+        case .app: L("App name, for example Telegram")
+        case .website: L("example.com or geosite:openai")
+        case .ip: L("149.154.160.0/20 or geoip:ru")
         case .port: "22"
         }
     }
 
     private var warning: String? {
         switch rule.kind {
-        case .app: "App rules match the process name. Apps that use Safari’s engine share Safari’s network process."
-        case .website: "A domain also matches its subdomains. geosite:name uses a database from GitHub."
-        case .ip: "Use a single address or a range. geoip:country uses a database from GitHub."
-        case .port: "Ports match any app; combine with care."
+        case .app: L("App rules match the process name. Apps that use Safari’s engine share Safari’s network process.")
+        case .website: L("A domain also matches its subdomains. geosite:name uses a database from GitHub.")
+        case .ip: L("Use a single address or a range. geoip:country uses a database from GitHub.")
+        case .port: L("Ports match any app; combine with care.")
         }
     }
 

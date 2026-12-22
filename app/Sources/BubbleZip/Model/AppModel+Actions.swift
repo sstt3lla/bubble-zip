@@ -31,9 +31,9 @@ extension AppModel {
     }
 
     func confirmDeleteProxy(_ p: ProxyConnection) {
-        alert = AppAlert(title: "Delete “\(p.name)”?",
-                         message: "Its address and password are removed from this Mac.",
-                         confirmTitle: "Delete", destructive: true) { [weak self] in self?.deleteProxy(p.id) }
+        alert = AppAlert(title: L("Delete “\(p.name)”?"),
+                         message: L("Its address and password are removed from this Mac."),
+                         confirmTitle: L("Delete"), destructive: true) { [weak self] in self?.deleteProxy(p.id) }
     }
 
     func testProxy(_ id: UUID) async {
@@ -51,7 +51,7 @@ extension AppModel {
 
     @discardableResult
     func addProxy(_ draft: ProxyDraft, name: String, makeActive: Bool? = nil) throws -> ProxyConnection {
-        var p = ProxyConnection(name: name.isEmpty ? (draft.name ?? "Proxy") : name, scheme: draft.scheme, host: draft.host,
+        var p = ProxyConnection(name: name.isEmpty ? (draft.name ?? L("Proxy")) : name, scheme: draft.scheme, host: draft.host,
                                 port: draft.port, username: draft.username, hasPassword: !(draft.password ?? "").isEmpty)
         if p.hasPassword { try secrets.set(p.secretKey, draft.password ?? "") }
         p.country = nil
@@ -167,8 +167,8 @@ extension AppModel {
     }
 
     func confirmDeleteSubscription(_ s: VPNSubscription) {
-        alert = AppAlert(title: "Delete “\(s.name)”?", message: "The subscription link and its servers are removed from this Mac.",
-                         confirmTitle: "Delete", destructive: true) { [weak self] in self?.deleteSubscription(s.id) }
+        alert = AppAlert(title: L("Delete “\(s.name)”?"), message: L("The subscription link and its servers are removed from this Mac."),
+                         confirmTitle: L("Delete"), destructive: true) { [weak self] in self?.deleteSubscription(s.id) }
     }
 
     /// Server choice: switched live through the Clash API when the selector is
@@ -191,8 +191,8 @@ extension AppModel {
         if sub.setAutomatic(allowed, server: server) {
             data.subscriptions[i] = sub
         } else if !allowed, sub.isAutomatic(server) {
-            alert = AppAlert(title: "At least one server must stay",
-                             message: "“\(server.name)” is the last server the automatic choice can use. Allow another one first.")
+            alert = AppAlert(title: L("At least one server must stay"),
+                             message: L("“\(server.name)” is the last server the automatic choice can use. Allow another one first."))
         }
     }
 
@@ -214,7 +214,7 @@ extension AppModel {
     }
 
     func addRemotePreset(name: String, tags: [String], route: RouteTarget) async {
-        guard linksActive else { showLinksPlaceholder("Adding presets from GitHub"); return }
+        guard linksActive else { showLinksPlaceholder(L("Adding presets from GitHub")); return }
         let set = RuleSet(name: name, remote: RemotePreset(tags: tags, sourceName: "GitHub", route: route))
         data.routing.ruleSets.append(set)
         await run("presets") {
@@ -229,9 +229,9 @@ extension AppModel {
     }
 
     func confirmDeleteRuleSet(_ set: RuleSet) {
-        alert = AppAlert(title: "Delete “\(set.name)”?",
-                         message: set.isOwn ? "Its \(set.rules.count) rules are removed too." : "The preset is removed from your rule sets.",
-                         confirmTitle: "Delete", destructive: true) { [weak self] in self?.deleteRuleSet(set.id) }
+        alert = AppAlert(title: L("Delete “\(set.name)”?"),
+                         message: set.isOwn ? L("Its \(set.rules.count) rules are removed too.") : L("The preset is removed from your rule sets."),
+                         confirmTitle: L("Delete"), destructive: true) { [weak self] in self?.deleteRuleSet(set.id) }
     }
 
     func moveRuleSet(_ id: UUID, before target: UUID?) {
@@ -256,7 +256,7 @@ extension AppModel {
         guard let i = data.routing.ruleSets.firstIndex(where: { $0.id == id }) else { return }
         var copy = data.routing.ruleSets[i]
         copy.id = UUID()
-        copy.name += " Copy"
+        copy.name += L(" Copy")
         copy.rules = copy.rules.map { var r = $0; r.id = UUID(); return r }
         data.routing.ruleSets.insert(copy, at: i + 1)
     }
@@ -288,7 +288,7 @@ extension AppModel {
     }
 
     func updatePresets() async {
-        guard linksActive else { showLinksPlaceholder("Updating presets from GitHub"); return }
+        guard linksActive else { showLinksPlaceholder(L("Updating presets from GitHub")); return }
         var urls: [String: String] = [:]
         for set in data.routing.ruleSets { for t in set.remote?.tags ?? [] { urls[t] = KitExporter.ruleSetURL(t) } }
         for set in data.routing.ruleSets {
@@ -323,7 +323,7 @@ extension AppModel {
             var copy = set
             copy.lastUpdated = nil
             try enc.encode(copy).write(to: url, options: .atomic)
-        } catch { lastError = "Export failed: \(error.localizedDescription)" }
+        } catch { lastError = L("Export failed: \(error.localizedDescription)") }
     }
 
     func importRuleSet() {
@@ -335,17 +335,17 @@ extension AppModel {
             set.id = UUID()
             set.rules = set.rules.map { var r = $0; r.id = UUID(); return r }
             data.routing.ruleSets.append(set)
-        } catch { lastError = "This file is not a Bubble Zip preset." }
+        } catch { lastError = L("This file is not a Bubble Zip preset.") }
     }
 
     // MARK: Names for routes
 
     func routeTitle(_ r: RouteTarget) -> String {
         switch r {
-        case .proxy: data.activeProxy?.name ?? "Proxy"
+        case .proxy: data.activeProxy?.name ?? L("Proxy")
         case .vpn: data.activeVPN?.name ?? "VPN"
-        case .direct: "Direct"
-        case .block: "Block"
+        case .direct: L("Direct")
+        case .block: L("Block")
         }
     }
 
@@ -357,7 +357,7 @@ extension AppModel {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
-            lastError = "Open at login: \(error.localizedDescription)"
+            lastError = L("Open at login: \(error.localizedDescription)")
         }
     }
 
@@ -365,7 +365,7 @@ extension AppModel {
     func open(_ url: URL) {
         if let sandbox = engine as? SandboxEngine {
             sandbox.mutate { $0.actions.append("[sandbox] would open \(url.absoluteString)") }
-            alert = AppAlert(title: "Sandbox", message: "Bubble Zip would open \(url.absoluteString) in your browser.")
+            alert = AppAlert(title: L("Sandbox"), message: L("Bubble Zip would open \(url.absoluteString) in your browser."))
         } else {
             NSWorkspace.shared.open(url)
         }
@@ -374,9 +374,9 @@ extension AppModel {
     // MARK: Service
 
     func reinstall() {
-        alert = AppAlert(title: "Reinstall the service?",
-                         message: "macOS asks for your password. Your internet drops for a few seconds while Leak Protection is checked.",
-                         confirmTitle: "Reinstall") { [weak self] in
+        alert = AppAlert(title: L("Reinstall the service?"),
+                         message: L("macOS asks for your password. Your internet drops for a few seconds while Leak Protection is checked."),
+                         confirmTitle: L("Reinstall")) { [weak self] in
             Task { await self?.installService() }
         }
     }
@@ -475,10 +475,10 @@ extension AppModel {
                     showUpdateSheet = true
                 }
             } else if userInitiated {
-                alert = AppAlert(title: "Bubble Zip is up to date", message: "You have the latest version, \(appVersion).")
+                alert = AppAlert(title: L("Bubble Zip is up to date"), message: L("You have the latest version, \(appVersion)."))
             }
         } catch {
-            if userInitiated { alert = AppAlert(title: "Couldn’t check for updates", message: error.localizedDescription) }
+            if userInitiated { alert = AppAlert(title: L("Couldn’t check for updates"), message: error.localizedDescription) }
         }
     }
 
@@ -491,23 +491,23 @@ extension AppModel {
     func installUpdate(quiet: Bool = false) async -> Bool {
         guard let release, updateProgress == nil else { return false }
         if isSandbox {
-            updateProgress = "Downloading…"
+            updateProgress = L("Downloading…")
             try? await Task.sleep(for: .seconds(1))
-            updateProgress = "Installing…"
+            updateProgress = L("Installing…")
             try? await Task.sleep(for: .seconds(1))
             updateProgress = nil
             showUpdateSheet = false
-            alert = AppAlert(title: "Sandbox", message: "Bubble Zip \(release.version) would be installed now and the app restarted. Your connections, rules and settings are kept.")
+            alert = AppAlert(title: L("Sandbox"), message: L("Bubble Zip \(release.version) would be installed now and the app restarted. Your connections, rules and settings are kept."))
             return true
         }
         defer { updateProgress = nil }
         do {
-            updateProgress = "Downloading…"
+            updateProgress = L("Downloading…")
             try await Updater.install(release, engine: engine as? SystemEngine, current: appVersion, quiet: quiet,
                                       progress: { [weak self] s in Task { @MainActor in self?.updateProgress = s } })
             return true
         } catch {
-            if !quiet { alert = AppAlert(title: "The update failed", message: error.localizedDescription) }
+            if !quiet { alert = AppAlert(title: L("The update failed"), message: error.localizedDescription) }
             return false
         }
     }

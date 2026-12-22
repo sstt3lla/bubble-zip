@@ -33,9 +33,9 @@ public struct KitExporter {
 
         public var errorDescription: String? {
             switch self {
-            case .noProxy: "There is no active proxy. Add one in Connections."
-            case .noVPN: "There is no active VPN. Add a subscription in Connections."
-            case .noServers: "The active VPN has no working servers."
+            case .noProxy: L("There is no active proxy. Add one in Connections.")
+            case .noVPN: L("There is no active VPN. Add a subscription in Connections.")
+            case .noServers: L("The active VPN has no working servers.")
             }
         }
     }

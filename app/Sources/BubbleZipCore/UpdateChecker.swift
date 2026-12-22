@@ -77,11 +77,11 @@ public enum GitHubCLI {
 
     public static func download(_ url: URL, to directory: URL) async throws -> URL {
         try await Task.detached {
-            guard let gh = path, let p = parts(of: url) else { throw EngineError.failed("The update could not be downloaded.") }
+            guard let gh = path, let p = parts(of: url) else { throw EngineError.failed(L("The update could not be downloaded.")) }
             let r = Shell.run(gh, ["release", "download", p.tag, "--repo", p.repository, "--pattern", p.file, "--dir", directory.path, "--clobber"])
             let file = directory.appendingPathComponent(p.file)
             guard r.status == 0, FileManager.default.fileExists(atPath: file.path) else {
-                throw EngineError.failed("The update could not be downloaded.")
+                throw EngineError.failed(L("The update could not be downloaded."))
             }
             return file
         }.value

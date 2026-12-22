@@ -1,3 +1,4 @@
+import BubbleZipCore
 import Foundation
 import CoreGraphics
 
@@ -53,10 +54,10 @@ enum AppTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .home: "Home"
-        case .connections: "Connections"
-        case .rules: "Rules"
-        case .settings: "Settings"
+        case .home: L("Home")
+        case .connections: L("Connections")
+        case .rules: L("Rules")
+        case .settings: L("Settings")
         }
     }
 

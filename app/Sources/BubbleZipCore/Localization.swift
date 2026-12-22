@@ -42,10 +42,53 @@ public enum Localizer {
     static var bundle: Bundle { current.1 }
 }
 
-/// The text in the app’s language.
-public func L(_ text: String.LocalizationValue) -> String {
-    String(localized: text, bundle: Localizer.bundle, locale: Localizer.language.locale)
+/// A text of the interface with its inserted values. Every `\(…)` is `%@` in the pattern,
+/// so the patterns can be read from the sources and checked against the dictionary.
+public struct LText: ExpressibleByStringInterpolation, Sendable {
+    public let pattern: String
+    public let values: [String]
+
+    public init(stringLiteral value: String) { pattern = value; values = [] }
+    public init(stringInterpolation i: Interpolation) { pattern = i.pattern; values = i.values }
+
+    public struct Interpolation: StringInterpolationProtocol {
+        var pattern = ""
+        var values: [String] = []
+        public init(literalCapacity: Int, interpolationCount: Int) {}
+        public mutating func appendLiteral(_ literal: String) { pattern += literal }
+        public mutating func appendInterpolation<T>(_ value: T) {
+            pattern += "%@"
+            values.append(String(describing: value))
+        }
+    }
+
+    /// Puts the values into a template: `%@` in order, `%1$@` by number. Nothing else is
+    /// special, so a percent sign in a text is safe.
+    static func fill(_ template: String, _ values: [String]) -> String {
+        guard !values.isEmpty else { return template }
+        var out = "", rest = Substring(template), next = 0
+        while let i = rest.firstIndex(of: "%") {
+            out += rest[..<i]
+            let tail = rest[i...]
+            if tail.hasPrefix("%@") {
+                if next < values.count { out += values[next] }
+                next += 1
+                rest = tail.dropFirst(2)
+            } else if let n = tail.dropFirst().first?.wholeNumberValue, tail.dropFirst(2).hasPrefix("$@"),
+                      (1...values.count).contains(n) {
+                out += values[n - 1]
+                rest = tail.dropFirst(4)
+            } else {
+                out += "%"
+                rest = tail.dropFirst()
+            }
+        }
+        return out + rest
+    }
 }
+
+/// The text in the app’s language.
+public func L(_ text: LText) -> String { LText.fill(LKey(text.pattern), text.values) }
 
 /// The same for a text that is not a literal (a name kept in a table).
 public func LKey(_ text: String) -> String {

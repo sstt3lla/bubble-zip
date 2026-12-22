@@ -48,7 +48,7 @@ extension AppModel {
     func importKit(_ k: KitInstall) async {
         func known(_ d: ProxyDraft) -> Bool { data.proxies.contains { $0.host == d.host && $0.port == d.port } }
         var first = data.proxies.isEmpty
-        let proxies = [(k.proxyURL, "Main Proxy")].compactMap { url, name in url.map { ($0, name) } } + k.extraProxies.map { ($0.url, $0.name) }
+        let proxies = [(k.proxyURL, L("Main Proxy"))].compactMap { url, name in url.map { ($0, name) } } + k.extraProxies.map { ($0.url, $0.name) }
         for (url, name) in proxies {
             guard case .proxy(let d) = LinkParser.detect(url), !known(d) else { continue }
             _ = try? addProxy(d, name: name, makeActive: first)
@@ -63,7 +63,7 @@ extension AppModel {
                         data.subscriptions[i].name = "Kit VPN"
                     }
                 } catch {
-                    lastError = "The kit's VPN subscription could not be loaded: \(error.localizedDescription)"
+                    lastError = L("The kit's VPN subscription could not be loaded: \(error.localizedDescription)")
                 }
             }
         }
@@ -83,7 +83,7 @@ extension AppModel {
             switch f.kind {
             case .foreignSingBox, .systemVPN, .vpnApp, .foreignTunnel, .systemProxy, .portBusy:
                 return Issue(id: "compat-\(f.id)", severity: f.severity == .blocker ? .danger : .warning,
-                             title: f.title, message: f.message, actionTitle: f.fixTitle == nil ? nil : "Review…",
+                             title: f.title, message: f.message, actionTitle: f.fixTitle == nil ? nil : L("Review…"),
                              action: .reviewCompatibility)
             case .tailscale:
                 return Issue(id: "note-tailscale", severity: .info, title: f.title, message: f.message, canDismiss: true)

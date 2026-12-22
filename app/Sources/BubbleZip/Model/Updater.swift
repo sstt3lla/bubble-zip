@@ -11,12 +11,12 @@ enum Updater {
         case noAsset, noApp, noSignature, stalled, signature(String), replace(String)
         var errorDescription: String? {
             switch self {
-            case .noAsset: "The release has no app archive."
-            case .noSignature: "The release has no signature, so it was not installed."
-            case .stalled: "The installer did not finish. Its log is \(KitPaths.updateLog)."
-            case .noApp: "The archive has no Bubble Zip.app."
-            case .signature(let s): "The new version is not signed by the same developer: \(s)"
-            case .replace(let s): "The app could not be replaced: \(s)"
+            case .noAsset: L("The release has no app archive.")
+            case .noSignature: L("The release has no signature, so it was not installed.")
+            case .stalled: L("The installer did not finish. Its log is \(KitPaths.updateLog).")
+            case .noApp: L("The archive has no Bubble Zip.app.")
+            case .signature(let s): L("The new version is not signed by the same developer: \(s)")
+            case .replace(let s): L("The app could not be replaced: \(s)")
             }
         }
     }
@@ -54,16 +54,16 @@ enum Updater {
         defer { if !keep { try? FileManager.default.removeItem(at: dir) } }
         let signature = try String(contentsOf: try await fetch(sigURL, of: release, to: dir), encoding: .utf8)
         let pkg = try await fetch(url, of: release, to: dir)
-        progress("Checking…")
+        progress(L("Checking…"))
         try UpdateSignature.verify(package: pkg.path, version: release.version, signature: signature, installed: current)
         if let engine, SystemEngine.helperInstalledByPackage {
-            progress("Installing…")
+            progress(L("Installing…"))
             do {
                 try await engine.installUpdate(package: pkg, version: release.version, signature: signature)
             } catch {
                 if quiet { throw error }
                 keep = true
-                progress("Opening the installer…")
+                progress(L("Opening the installer…"))
                 await MainActor.run { _ = NSWorkspace.shared.open(pkg) }
                 return
             }
@@ -73,7 +73,7 @@ enum Updater {
         }
         if quiet { throw EngineError.helperUnavailable }
         keep = true
-        progress("Opening the installer…")
+        progress(L("Opening the installer…"))
         await MainActor.run { _ = NSWorkspace.shared.open(pkg) }
     }
 
@@ -84,7 +84,7 @@ enum Updater {
             return
         }
         let (tmpZip, _) = try await TunnelSession.download(from: url)
-        progress("Checking…")
+        progress(L("Checking…"))
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("bz-update-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         guard Shell.run("/usr/bin/ditto", ["-x", "-k", tmpZip.path, work.path]).status == 0 else { throw UpdateError.noApp }
@@ -96,10 +96,10 @@ enum Updater {
         let current = Bundle.main.bundlePath
         let ourTeam = teamID(current)
         guard let ourTeam, teamID(newApp.path) == ourTeam else {
-            throw UpdateError.signature(ourTeam == nil ? "this build is not signed with a Developer ID" : "different team")
+            throw UpdateError.signature(ourTeam == nil ? L("this build is not signed with a Developer ID") : L("different team"))
         }
 
-        progress("Installing…")
+        progress(L("Installing…"))
         let backup = current + ".previous"
         try? FileManager.default.removeItem(atPath: backup)
         do {

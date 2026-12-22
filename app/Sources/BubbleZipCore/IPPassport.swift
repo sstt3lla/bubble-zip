@@ -178,15 +178,15 @@ public enum IPPassport {
                 guard let r = html.range(of: "\"\(key)\":\"", options: .caseInsensitive) else { return nil }
                 return String(html[r.upperBound...].prefix { $0 != "\"" })
             }
-            guard let score = grab("score").flatMap(Int.init) else { return skip("No score on the page") }
-            if let shown = grab("ip"), !sameIP(shown, ip) { return skip("Answered for another address") }
+            guard let score = grab("score").flatMap(Int.init) else { return skip(L("No score on the page")) }
+            if let shown = grab("ip"), !sameIP(shown, ip) { return skip(L("Answered for another address")) }
             f.fraud = score
             f.fraudWholeCompany = html.localizedCaseInsensitiveContains("visibility")
-            row.networkType = "fraud score \(score)" + (grab("risk").map { " · \($0.lowercased()) risk" } ?? "")
+            row.networkType = L("fraud score \(score)") + (grab("risk").map { L(" · \($0.lowercased()) risk") } ?? "")
             if grab("is_blacklisted_external") == "true" || html.contains("\"is_blacklisted_external\":true") { row.flags.append("blacklisted"); f.blacklisted.append(source) }
             return row
         }
-        guard let v = json(data) else { return skip("Not a JSON answer") }
+        guard let v = json(data) else { return skip(L("Not a JSON answer")) }
         func mark(_ value: JSONValue?, _ flag: String, _ path: WritableKeyPath<Facts, [Source]>) {
             guard value?.boolValue == true else { return }
             row.flags.append(flag)
@@ -194,17 +194,17 @@ public enum IPPassport {
         }
         switch source {
         case .ripeNetwork:
-            guard let d = v["data"] else { return skip("Empty answer") }
+            guard let d = v["data"] else { return skip(L("Empty answer")) }
             f.prefix = d["prefix"]?.stringValue
             row.asn = d["asns"]?.arrayValue?.first?.stringValue ?? d["asns"]?.arrayValue?.first?.intValue.map(String.init)
             row.networkType = f.prefix.map { "prefix \($0)" }
         case .ripePrefix:
-            guard let d = v["data"] else { return skip("Empty answer") }
+            guard let d = v["data"] else { return skip(L("Empty answer")) }
             let first = d["asns"]?.arrayValue?.first
             row.asn = first?["asn"]?.intValue.map(String.init) ?? first?["asn"]?.stringValue
             row.org = first?["holder"]?.stringValue
         case .ripeWhois:
-            guard let records = v["data"]?["records"]?.arrayValue else { return skip("Empty answer") }
+            guard let records = v["data"]?["records"]?.arrayValue else { return skip(L("Empty answer")) }
             for rec in records {
                 for item in rec.arrayValue ?? [] {
                     let key = (item["key"]?.stringValue ?? "").lowercased(), value = item["value"]?.stringValue ?? ""
@@ -216,9 +216,9 @@ public enum IPPassport {
                     }
                 }
             }
-            if f.leased { row.flags.append("leased range") }
+            if f.leased { row.flags.append(L("leased range")) }
         case .ipapiIs:
-            guard sameIP(v["ip"]?.stringValue, ip) else { return skip("Answered for another address") }
+            guard sameIP(v["ip"]?.stringValue, ip) else { return skip(L("Answered for another address")) }
             // Two forms of the answer: nested, and a flat one (seen 2026-12-22)
             // with "asn": "AS16276 OVH SAS" and the country as a full name.
             row.country = v["location"]?["country_code"]?.stringValue?.uppercased()
@@ -231,14 +231,14 @@ public enum IPPassport {
             if v["is_proxy"]?.boolValue == true { row.flags.append("proxy"); f.proxyFlags.append(source) }
             if v["is_vpn"]?.boolValue == true { row.flags.append("VPN"); f.vpnFlags.append(source) }
         case .ip2location:
-            guard sameIP(v["ip"]?.stringValue, ip) else { return skip(v["error"] != nil ? "Limit or error" : "Answered for another address") }
+            guard sameIP(v["ip"]?.stringValue, ip) else { return skip(v["error"] != nil ? L("Limit or error") : L("Answered for another address")) }
             row.country = v["country_code"]?.stringValue?.uppercased()
             row.city = v["city_name"]?.stringValue
             row.asn = asnDigits(v["asn"]?.stringValue) ?? v["asn"]?.intValue.map(String.init)
             row.org = v["as"]?.stringValue
             if v["is_proxy"]?.boolValue == true { row.flags.append("proxy"); f.proxyFlags.append(source) }
         case .proxycheck:
-            guard let d = v[ip], let marks = d["detections"] else { return skip("Limit or error") }
+            guard let d = v[ip], let marks = d["detections"] else { return skip(L("Limit or error")) }
             row.country = d["location"]?["country_code"]?.stringValue?.uppercased()
             row.city = d["location"]?["city_name"]?.stringValue
             row.asn = asnDigits(d["network"]?["asn"]?.stringValue)
@@ -252,7 +252,7 @@ public enum IPPassport {
             mark(marks["compromised"], "compromised", \.compromised)
             mark(marks["hosting"], "hosting", \.hostingFlags)
         case .ipquery:
-            guard sameIP(v["ip"]?.stringValue, ip) else { return skip("Answered for another address") }
+            guard sameIP(v["ip"]?.stringValue, ip) else { return skip(L("Answered for another address")) }
             row.country = v["location"]?["country_code"]?.stringValue?.uppercased()
             row.city = v["location"]?["city"]?.stringValue
             row.asn = asnDigits(v["isp"]?["asn"]?.stringValue)
@@ -265,12 +265,12 @@ public enum IPPassport {
             mark(risk?["is_datacenter"], "hosting", \.hostingFlags)
             if risk?["is_mobile"]?.boolValue == true { f.mobile = true; row.networkType = "mobile" }
         case .stopForumSpam:
-            guard v["success"]?.intValue == 1, sameIP(v["ip"]?["value"]?.stringValue, ip) else { return skip("Limit or error") }
+            guard v["success"]?.intValue == 1, sameIP(v["ip"]?["value"]?.stringValue, ip) else { return skip(L("Limit or error")) }
             row.country = v["ip"]?["country"]?.stringValue?.uppercased()
             row.asn = v["ip"]?["asn"]?.intValue.map(String.init)
             if (v["ip"]?["appears"]?.intValue ?? 0) > 0 { row.flags.append("spam"); f.blacklisted.append(source) }
         case .ipinfo:
-            guard sameIP(v["ip"]?.stringValue, ip) else { return skip("Answered for another address") }
+            guard sameIP(v["ip"]?.stringValue, ip) else { return skip(L("Answered for another address")) }
             row.country = v["country"]?.stringValue?.uppercased()
             row.city = v["city"]?.stringValue
             row.asn = asnDigits(v["org"]?.stringValue)
@@ -439,7 +439,7 @@ public enum IPPassport {
                 rows.append(read(source, d, ip: ip, facts: &f))
             } else {
                 var r = Row(source: source)
-                r.skipped = failures[source] ?? "No answer"
+                r.skipped = failures[source] ?? L("No answer")
                 rows.append(r)
             }
         }

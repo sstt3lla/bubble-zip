@@ -19,10 +19,10 @@ public struct KitConfigBuilder {
         public var errorDescription: String? {
             switch self {
             case .unknownDefaultOutbound(let ob, let tags):
-                "The default route '\(ob)' is not among the active connections: \(tags.joined(separator: ", "))"
+                L("The default route '\(ob)' is not among the active connections: \(tags.joined(separator: ", "))")
             case .missingRuleSet(let path):
-                "Rule database \(path) is missing. Update presets first."
-            case .badProxyURL(let tag): "The address of \(tag) cannot be read"
+                L("Rule database \(path) is missing. Update presets first.")
+            case .badProxyURL(let tag): L("The address of \(tag) cannot be read")
             }
         }
     }

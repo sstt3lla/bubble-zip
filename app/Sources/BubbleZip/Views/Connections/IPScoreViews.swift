@@ -98,7 +98,7 @@ struct IPPassportView: View {
                                     rowView(row)
                                 }
                             }
-                        } label: { Text("What each service answered").font(Theme.Font.subheadlineSemibold) }
+                        } label: { Text(L("What each service answered")).font(Theme.Font.subheadlineSemibold) }
                     }
                 }
                 .frame(height: 380)
@@ -114,12 +114,12 @@ struct IPPassportView: View {
             }
             HStack {
                 if report?.level == .flagged, report?.warningDismissed == false {
-                    Button("Don’t Warn for This Address") { model.dismissIPWarning(key) }
+                    Button(L("Don’t Warn for This Address")) { model.dismissIPWarning(key) }
                         .buttonStyle(.plain).foregroundStyle(Theme.link).font(Theme.Font.bodyMedium)
                 }
                 Spacer()
                 if let recheck {
-                    Button("Check Again", action: recheck).capsuleButton()
+                    Button(L("Check Again"), action: recheck).capsuleButton()
                         .disabled(checking || !model.canCheckIPScore)
                 }
             }
@@ -139,17 +139,17 @@ struct IPPassportView: View {
     @ViewBuilder private func facts(_ r: IPPassport.Report) -> some View {
         let place = [r.country.map(DeviceRegion.countryName), r.city].compactMap { $0 }.joined(separator: ", ")
         FormSection {
-            row("Location", place.isEmpty ? L("Could Not Check") : place)
+            row(L("Location"), place.isEmpty ? L("Could Not Check") : place)
             RowDivider()
-            row("Provider", r.provider ?? L("Could Not Check"))
+            row(L("Provider"), r.provider ?? L("Could Not Check"))
             RowDivider()
-            row("Address Type", addressType(r))
+            row(L("Address Type"), addressType(r))
             RowDivider()
             if let zone = r.timezone.flatMap(TimeZone.init(identifier:)) {
                 let same = zone.secondsFromGMT() == TimeZone.current.secondsFromGMT()
-                row("Mac Time Zone", same ? L("Matches the address") : L("Differs: \(DeviceRegion.zoneName(.current)), the address is in \(DeviceRegion.zoneName(zone))"),
+                row(L("Mac Time Zone"), same ? L("Matches the address") : L("Differs: \(DeviceRegion.zoneName(.current)), the address is in \(DeviceRegion.zoneName(zone))"),
                     color: same ? Theme.labelSecondary : Theme.orange)
-            } else { row("Mac Time Zone", L("Could Not Check")) }
+            } else { row(L("Mac Time Zone"), L("Could Not Check")) }
         }
     }
 
@@ -164,7 +164,7 @@ struct IPPassportView: View {
     /// Every lost point with its reason.
     @ViewBuilder private func findings(_ r: IPPassport.Report) -> some View {
         if !r.findings.isEmpty {
-            FormSection(title: "Why This Score") {
+            FormSection(title: L("Why This Score")) {
                 ForEach(Array(r.findings.enumerated()), id: \.offset) { i, f in
                     if i > 0 { RowDivider() }
                     HStack(alignment: .top, spacing: Theme.Gap.inlineMd) {
@@ -187,7 +187,7 @@ struct IPPassportView: View {
 
     @ViewBuilder private func sites(_ r: IPPassport.Report) -> some View {
         if !r.sites.isEmpty {
-            FormSection(title: "Do Sites Open") {
+            FormSection(title: L("Do Sites Open")) {
                 ForEach(Array(r.sites.enumerated()), id: \.offset) { i, s in
                     if i > 0 { RowDivider() }
                     if let ms = s.ms, let code = s.httpError {

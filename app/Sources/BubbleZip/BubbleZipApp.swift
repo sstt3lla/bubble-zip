@@ -19,11 +19,11 @@ struct BubbleZipApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .appInfo) {
-                Button("Check for Updates…") { Task { await delegate.model.checkForUpdates(userInitiated: true) } }
+                Button(L("Check for Updates…")) { Task { await delegate.model.checkForUpdates(userInitiated: true) } }
             }
         }
 
-        Window("Setup Assistant", id: "setup") {
+        Window(L("Setup Assistant"), id: "setup") {
             SetupAssistantView()
                 .environment(delegate.model)
         }

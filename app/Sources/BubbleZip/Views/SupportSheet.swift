@@ -1,5 +1,6 @@
 import AppKit
 import CoreImage
+import BubbleZipCore
 import SwiftUI
 
 /// What the Support popup offers; read from `Resources/Support/support.json`.
@@ -26,8 +27,8 @@ struct SupportConfig: Decodable {
     var defaultAmountUSD: Int?
     var currencies: [Currency]
 
-    static let fallback = SupportConfig(title: "Support Bubble Zip", message: "", amountsUSD: [5, 10, 20, 50],
-                                        defaultAmountUSD: 10, currencies: [])
+    static var fallback: SupportConfig { SupportConfig(title: L("Support Bubble Zip"), message: "", amountsUSD: [5, 10, 20, 50],
+                                        defaultAmountUSD: 10, currencies: []) }
 
     static func load() -> SupportConfig {
         guard let url = IconCache.bundle.url(forResource: "support", withExtension: "json", subdirectory: "Support"),
@@ -48,7 +49,7 @@ struct SupportButton: View {
     @State private var open = false
 
     var body: some View {
-        Button("Support project") { open = true }
+        Button(L("Support project")) { open = true }
             .capsuleButton()
             .controlSize(.small)
             .sheet(isPresented: $open) { SupportSheet() }
@@ -68,7 +69,7 @@ struct SupportSheet: View {
     var body: some View {
         SheetScaffold(title: config.title, message: config.message.isEmpty ? nil : config.message) {
             VStack(spacing: Theme.Gap.stackLg) {
-                Picker("Amount", selection: $amount) {
+                Picker(L("Amount"), selection: $amount) {
                     ForEach(config.amountsUSD, id: \.self) { Text(verbatim: "$\($0)").tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -79,16 +80,16 @@ struct SupportSheet: View {
                     .frame(maxWidth: .infinity)
 
                 FormSection {
-                    FormRow(title: "Currency") {
+                    FormRow(title: L("Currency")) {
                         if config.currencies.isEmpty {
-                            Text("None yet").foregroundStyle(Theme.labelTertiary)
+                            Text(L("None yet")).foregroundStyle(Theme.labelTertiary)
                         } else {
                             RowPicker(selection: $currencyID, options: config.currencies.map { ($0.id, $0.title) })
                         }
                     }
                     RowDivider()
-                    FormRow(title: "Address") {
-                        Text(verbatim: currency?.address.isEmpty == false ? currency!.address : "Coming soon")
+                    FormRow(title: L("Address")) {
+                        Text(verbatim: currency?.address.isEmpty == false ? currency!.address : L("Coming soon"))
                             .font(Theme.Font.mono)
                             .foregroundStyle(currency?.address.isEmpty == false ? Theme.labelSecondary : Theme.labelTertiary)
                             .lineLimit(1).truncationMode(.middle)
@@ -97,7 +98,7 @@ struct SupportSheet: View {
                 }
             }
         } footer: {
-            Button("Copy Address") {
+            Button(L("Copy Address")) {
                 guard let a = currency?.address, !a.isEmpty else { return }
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(a, forType: .string)
@@ -105,7 +106,7 @@ struct SupportSheet: View {
             .buttonStyle(.plain).foregroundStyle(Theme.link).font(Theme.Font.bodyMedium)
             .disabled(currency?.address.isEmpty != false)
             Spacer()
-            Button("Done") { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
+            Button(L("Done")) { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
         }
         .onAppear {
             amount = config.defaultAmountUSD.flatMap { config.amountsUSD.contains($0) ? $0 : nil } ?? config.amountsUSD.first ?? 10
@@ -124,7 +125,7 @@ struct SupportSheet: View {
             // Placeholder until the final build gets real addresses.
             VStack(spacing: Theme.Gap.stackSm) {
                 Icon("outline/qrcode", size: 40).foregroundStyle(Theme.labelTertiary)
-                Text("QR code coming soon").font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
+                Text(L("QR code coming soon")).font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.fillQuaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.section, style: .continuous))

@@ -33,10 +33,10 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func registerCategories(alternative: String?) {
-        let open = UNNotificationAction(identifier: "OPEN", title: "Open", options: [.foreground])
-        let later = UNNotificationAction(identifier: "LATER", title: "Later", options: [])
-        let repair = UNNotificationAction(identifier: "REPAIR", title: "Repair", options: [])
-        let install = UNNotificationAction(identifier: "INSTALL", title: "Install", options: [.foreground])
+        let open = UNNotificationAction(identifier: "OPEN", title: L("Open"), options: [.foreground])
+        let later = UNNotificationAction(identifier: "LATER", title: L("Later"), options: [])
+        let repair = UNNotificationAction(identifier: "REPAIR", title: L("Repair"), options: [])
+        let install = UNNotificationAction(identifier: "INSTALL", title: L("Install"), options: [.foreground])
         var cats: Set<UNNotificationCategory> = [
             UNNotificationCategory(identifier: Category.leak, actions: [repair, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.update, actions: [install, later], intentIdentifiers: []),
@@ -61,14 +61,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func leakReset() {
-        post(id: "leak", title: "Leak Protection Was Reset",
-             body: "A macOS update replaced the firewall settings. If the proxy drops, traffic could leak.", category: Category.leak)
+        post(id: "leak", title: L("Leak Protection Was Reset"),
+             body: L("A macOS update replaced the firewall settings. If the proxy drops, traffic could leak."), category: Category.leak)
     }
 
     func connectionLost(reason: String, alternative: String?) {
         registerCategories(alternative: alternative)
-        post(id: "connection", title: "No Connection",
-             body: "\(reason.replacingOccurrences(of: " isn’t responding.", with: " stopped responding.")) Traffic is blocked so nothing leaks.",
+        post(id: "connection", title: L("No Connection"),
+             body: L("\(reason) Traffic is blocked so nothing leaks."),
              category: Category.connection(alternative))
     }
 

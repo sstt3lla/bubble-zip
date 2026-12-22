@@ -55,7 +55,7 @@ public enum KitPaths {
     public static let rescueScript = "/usr/local/libexec/singbox/off.sh"
     /// sing-box's own default address for connection tests: an empty answer, code 204.
     public static let liveCheckURL = "https://www.gstatic.com/generate_204"
-    public static let noInternetMessage = "There is no internet through the proxy or VPN. The wall is up and your real address is hidden."
+    public static var noInternetMessage: String { L("There is no internet through the proxy or VPN. The wall is up and your real address is hidden.") }
     /// The service log is emptied when it grows past this.
     public static let logLimit: UInt64 = 20_000_000
     public static let kitUpdaterLabel = "com.local.singbox.vless-refresh"

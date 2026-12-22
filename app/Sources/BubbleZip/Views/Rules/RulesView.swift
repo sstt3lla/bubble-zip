@@ -37,50 +37,50 @@ struct RulesView: View {
         VStack(spacing: Theme.Gap.section) {
             AppRoutesView()
 
-            FormSection(title: "Everything Else") {
-                FormRow(title: "Everything else goes through",
-                        subtitle: "Apps and sites without a choice of their own") {
+            FormSection(title: L("Everything Else")) {
+                FormRow(title: L("Everything else goes through"),
+                        subtitle: L("Apps and sites without a choice of their own")) {
                     RowPicker(selection: $model.data.routing.defaultRoute, options: [
-                        (.proxy, model.routeTitle(.proxy)), (.vpn, model.routeTitle(.vpn)), (.direct, "Direct"),
+                        (.proxy, model.routeTitle(.proxy)), (.vpn, model.routeTitle(.vpn)), (.direct, L("Direct")),
                     ])
                 }
                 RowDivider()
-                FormRow(title: "Local network goes direct") {
+                FormRow(title: L("Local network goes direct")) {
                     Toggle("", isOn: $model.data.routing.localNetworkDirect).labelsHidden().toggleStyle(.switch)
                 }
                 RowDivider()
-                FormRow(title: "Apple services go direct",
-                        subtitle: "macOS updates, iCloud and the App Store. Apple sees your real address, other apps stay behind the proxy") {
+                FormRow(title: L("Apple services go direct"),
+                        subtitle: L("macOS updates, iCloud and the App Store. Apple sees your real address, other apps stay behind the proxy")) {
                     Toggle("", isOn: $model.data.routing.appleDirect).labelsHidden().toggleStyle(.switch)
                 }
                 RowDivider()
-                FormRow(title: "Block QUIC", subtitle: "Recommended: browsers fall back to HTTPS through the proxy") {
+                FormRow(title: L("Block QUIC"), subtitle: L("Recommended: browsers fall back to HTTPS through the proxy")) {
                     Toggle("", isOn: $model.data.routing.blockQUIC).labelsHidden().toggleStyle(.switch)
                 }
             }
 
-            FormSection(title: "Rule Sets", footer: "For fine tuning. Your choices above come first, then rule sets from top to bottom: the first match wins. Drag to reorder.") {
+            FormSection(title: L("Rule Sets"), footer: L("For fine tuning. Your choices above come first, then rule sets from top to bottom: the first match wins. Drag to reorder.")) {
                 ForEach(Array(model.data.routing.visibleRuleSets.enumerated()), id: \.element.id) { i, set in
                     if i > 0 { RowDivider() }
                     row(set)
                 }
                 if !model.data.routing.visibleRuleSets.isEmpty { RowDivider() }
-                FormRow(title: "Update presets", subtitle: "Daily from GitHub") {
+                FormRow(title: L("Update presets"), subtitle: L("Daily from GitHub")) {
                     if model.busy.contains("presets") {
                         ProgressView().controlSize(.small)
                     } else {
-                        Button("Update Now") { Task { await model.updatePresets() } }.capsuleButton()
+                        Button(L("Update Now")) { Task { await model.updatePresets() } }.capsuleButton()
                     }
                 }
             }
             .overlay(alignment: .topTrailing) {
-                Menu("Add…") {
-                    Button("New Preset…") { newPreset = true }
-                    Button("Preset from GitHub…") {
-                        if model.linksActive { githubPreset = true } else { model.showLinksPlaceholder("Adding presets from GitHub") }
+                Menu(L("Add…")) {
+                    Button(L("New Preset…")) { newPreset = true }
+                    Button(L("Preset from GitHub…")) {
+                        if model.linksActive { githubPreset = true } else { model.showLinksPlaceholder(L("Adding presets from GitHub")) }
                     }
                     Divider()
-                    Button("Import from File…") { model.importRuleSet() }
+                    Button(L("Import from File…")) { model.importRuleSet() }
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -93,14 +93,14 @@ struct RulesView: View {
             }
         }
         .sheet(isPresented: $newPreset) {
-            NameSheet(title: "New Preset", placeholder: "Work, Messengers…", confirm: "Create") { name in
+            NameSheet(title: L("New Preset"), placeholder: L("Work, Messengers…"), confirm: L("Create")) { name in
                 let set = model.addRuleSet(name: name)
                 model.openRuleSetID = set.id
             }
         }
         .sheet(isPresented: $githubPreset) { GitHubPresetSheet() }
         .sheet(item: $renaming) { set in
-            NameSheet(title: "Rename Preset", placeholder: set.name, confirm: "Rename", initial: set.name) { name in
+            NameSheet(title: L("Rename Preset"), placeholder: set.name, confirm: L("Rename"), initial: set.name) { name in
                 var s = set; s.name = name; model.updateRuleSet(s)
             }
         }
@@ -110,12 +110,12 @@ struct RulesView: View {
         var parts: [String] = []
         if let r = set.remote {
             parts.append(r.sourceName)
-            if let d = set.lastUpdated { parts.append("updated \(ConnectionsView.relative(d))") }
+            if let d = set.lastUpdated { parts.append(L("updated \(ConnectionsView.relative(d))")) }
         } else {
-            parts.append("Your preset")
-            parts.append("\(set.rules.count) rule\(set.rules.count == 1 ? "" : "s")")
+            parts.append(L("Your preset"))
+            parts.append(L("Rules: \(set.rules.count)"))
         }
-        if !set.isEnabled { parts.append("turned off") }
+        if !set.isEnabled { parts.append(L("turned off")) }
         return parts.joined(separator: " · ")
     }
 
@@ -124,7 +124,7 @@ struct RulesView: View {
             FormRow(title: set.name, subtitle: subtitle(set), dimmed: !set.isEnabled) {
                 HStack(spacing: Theme.Gap.inlineMd) {
                     if !set.isEnabled {
-                        RouteTag(title: "Off", color: Theme.labelTertiary)
+                        RouteTag(title: L("Off"), color: Theme.labelTertiary)
                     } else if let r = set.remote {
                         RouteTag(title: model.routeTitle(r.route), color: Theme.routeColor(r.route))
                     }
@@ -143,16 +143,16 @@ struct RulesView: View {
             return true
         } isTargeted: { _ in }
         .contextMenu {
-            Button("Open \(set.name)") { model.openRuleSetID = set.id }
-            Button(set.isEnabled ? "Turn Off" : "Turn On") {
+            Button(L("Open \(set.name)")) { model.openRuleSetID = set.id }
+            Button(set.isEnabled ? L("Turn Off") : L("Turn On")) {
                 var s = set; s.isEnabled.toggle(); model.updateRuleSet(s)
             }
-            if set.isOwn { Button("Rename…") { renaming = set } }
-            Button("Duplicate") { model.duplicateRuleSet(set.id) }
+            if set.isOwn { Button(L("Rename…")) { renaming = set } }
+            Button(L("Duplicate")) { model.duplicateRuleSet(set.id) }
             Divider()
-            Button("Delete…", role: .destructive) { model.confirmDeleteRuleSet(set) }
+            Button(L("Delete…"), role: .destructive) { model.confirmDeleteRuleSet(set) }
         }
-        .accessibilityHint("Opens the rule set")
+        .accessibilityHint(L("Opens the rule set"))
     }
 }
 
@@ -184,7 +184,7 @@ struct RuleSetView: View {
     private func position(_ set: RuleSet) -> String {
         guard let i = sets.firstIndex(where: { $0.id == set.id }) else { return "" }
         let ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"]
-        return i < ordinals.count ? "checked \(ordinals[i])" : "checked #\(i + 1)"
+        return i < ordinals.count ? L("checked \(ordinals[i])") : L("checked #\(i + 1)")
     }
 
     @ViewBuilder
@@ -197,52 +197,52 @@ struct RuleSetView: View {
                 // the title-bar zone stays visible but stops taking clicks.
                 Color.clear.frame(height: 18).padding(.bottom, 6)
                 Text(set.name).font(Theme.Font.title).foregroundStyle(Theme.labelPrimary)
-                Text(set.isOwn ? "Your preset · \(set.rules.count) rules · \(position(set))"
-                               : "\(set.remote?.sourceName ?? "GitHub") preset · \(position(set))")
+                Text(set.isOwn ? L("Your preset · \(set.rules.count) rules · \(position(set))")
+                               : L("\(set.remote?.sourceName ?? "GitHub") preset · \(position(set))"))
                     .font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
             }
             .padding(.horizontal, Theme.Pad.sectionHeaderX)
 
-            FormSection(title: "Preset") {
-                FormRow(title: "On", subtitle: "Turns all rules of this preset on or off") {
+            FormSection(title: L("Preset")) {
+                FormRow(title: L("On"), subtitle: L("Turns all rules of this preset on or off")) {
                     Toggle("", isOn: binding.isEnabled).labelsHidden().toggleStyle(.switch)
                 }
                 RowDivider()
-                FormRow(title: "Name") {
+                FormRow(title: L("Name")) {
                     TextField("", text: binding.name).textFieldStyle(.plain).multilineTextAlignment(.trailing)
                         .foregroundStyle(Theme.labelSecondary).frame(maxWidth: 220)
                 }
                 RowDivider()
-                FormRow(title: "Priority", subtitle: "Rule sets are checked from top to bottom") {
+                FormRow(title: L("Priority"), subtitle: L("Rule sets are checked from top to bottom")) {
                     RowPicker(selection: Binding(get: { sets.firstIndex { $0.id == setID } ?? 0 },
                                                  set: { model.setPriority(setID, index: $0) }),
                               options: sets.indices.map { i in
-                                  let after = i == 0 ? "first" : "after \(sets.filter { $0.id != setID }[safe: i - 1]?.name ?? "")"
-                                  return (i, "\(i + 1) of \(sets.count) · \(after)")
+                                  let after = i == 0 ? L("first") : L("after \(sets.filter { $0.id != setID }[safe: i - 1]?.name ?? "")")
+                                  return (i, L("\(i + 1) of \(sets.count) · \(after)"))
                               })
                 }
                 if let remote = set.remote {
                     RowDivider()
-                    FormRow(title: "Route") {
+                    FormRow(title: L("Route")) {
                         RowPicker(selection: Binding(get: { remote.route }, set: { r in
                             var s = model.ruleSet(setID) ?? set; s.remote?.route = r; model.updateRuleSet(s)
                         }), options: RouteTarget.allCases.map { ($0, model.routeTitle($0)) })
                     }
                     RowDivider()
-                    FormRow(title: "Rule databases", subtitle: remote.tags.joined(separator: ", "))
+                    FormRow(title: L("Rule databases"), subtitle: remote.tags.joined(separator: ", "))
                     RowDivider()
-                    FormRow(title: "Updated", subtitle: set.lastUpdated.map { ConnectionsView.relative($0) } ?? "Never") {
+                    FormRow(title: L("Updated"), subtitle: set.lastUpdated.map { ConnectionsView.relative($0) } ?? L("Never")) {
                         if model.busy.contains("presets") { ProgressView().controlSize(.small) }
-                        else { Button("Update Now") { Task { await model.updatePresets() } }.capsuleButton() }
+                        else { Button(L("Update Now")) { Task { await model.updatePresets() } }.capsuleButton() }
                     }
                 }
             }
 
             if set.isOwn {
-                FormSection(title: "Rules", actionTitle: "Add Rule…",
+                FormSection(title: L("Rules"), actionTitle: L("Add Rule…"),
                             action: { editing = EditingRule(rule: Rule(name: "", kind: .app, values: [], route: .vpn), isNew: true) },
-                            footer: "Click a rule to see what it matches and edit it. Drag to change the order inside the preset.") {
-                    if set.rules.isEmpty { FormRow(title: "No rules yet", subtitle: "Add an app, a website or an address") }
+                            footer: L("Click a rule to see what it matches and edit it. Drag to change the order inside the preset.")) {
+                    if set.rules.isEmpty { FormRow(title: L("No rules yet"), subtitle: L("Add an app, a website or an address")) }
                     ForEach(Array(set.rules.enumerated()), id: \.element.id) { i, rule in
                         if i > 0 { RowDivider() }
                         ruleRow(rule)
@@ -250,17 +250,17 @@ struct RuleSetView: View {
                 }
             }
 
-            FormSection(title: "Share") {
-                FormRow(title: "Duplicate preset") {
-                    Button("Duplicate") { model.duplicateRuleSet(setID) }.capsuleButton()
+            FormSection(title: L("Share")) {
+                FormRow(title: L("Duplicate preset")) {
+                    Button(L("Duplicate")) { model.duplicateRuleSet(setID) }.capsuleButton()
                 }
                 RowDivider()
-                FormRow(title: "Export as a file", subtitle: "Share the preset or keep a backup") {
-                    Button("Export…") { model.exportRuleSet(set) }.capsuleButton()
+                FormRow(title: L("Export as a file"), subtitle: L("Share the preset or keep a backup")) {
+                    Button(L("Export…")) { model.exportRuleSet(set) }.capsuleButton()
                 }
                 RowDivider()
-                FormRow(title: "Delete preset", subtitle: set.isOwn ? "Its rules are removed too" : "Only this preset is removed") {
-                    Button("Delete…") { model.confirmDeleteRuleSet(set) }.capsuleButton(destructive: true)
+                FormRow(title: L("Delete preset"), subtitle: set.isOwn ? L("Its rules are removed too") : L("Only this preset is removed")) {
+                    Button(L("Delete…")) { model.confirmDeleteRuleSet(set) }.capsuleButton(destructive: true)
                 }
             }
         }
@@ -272,7 +272,7 @@ struct RuleSetView: View {
                 if rule.isEnabled {
                     RouteTag(title: model.routeTitle(rule.route), color: Theme.routeColor(rule.route))
                 } else {
-                    RouteTag(title: "Off", color: Theme.labelTertiary)
+                    RouteTag(title: L("Off"), color: Theme.labelTertiary)
                 }
             }
         }
@@ -284,12 +284,12 @@ struct RuleSetView: View {
             return true
         }
         .contextMenu {
-            Button("Edit…") { editing = EditingRule(rule: rule, isNew: false) }
-            Button(rule.isEnabled ? "Turn Off" : "Turn On") {
+            Button(L("Edit…")) { editing = EditingRule(rule: rule, isNew: false) }
+            Button(rule.isEnabled ? L("Turn Off") : L("Turn On")) {
                 var r = rule; r.isEnabled.toggle(); model.saveRule(r, in: setID, originalSetID: setID)
             }
             Divider()
-            Button("Delete", role: .destructive) { model.deleteRule(rule.id, in: setID) }
+            Button(L("Delete"), role: .destructive) { model.deleteRule(rule.id, in: setID) }
         }
     }
 }
@@ -316,7 +316,7 @@ struct NameSheet: View {
                 .onSubmit(done)
         } footer: {
             Spacer()
-            Button("Cancel") { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
+            Button(L("Cancel")) { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
             Button(confirm, action: done).capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
         }
@@ -345,28 +345,28 @@ struct GitHubPresetSheet: View {
     }
 
     var body: some View {
-        SheetScaffold(title: "Preset from GitHub",
-                      message: "Rule databases from SagerNet/sing-geosite and sing-geoip, for example geosite-netflix or geoip-ru. They update daily.") {
+        SheetScaffold(title: L("Preset from GitHub"),
+                      message: L("Rule databases from SagerNet/sing-geosite and sing-geoip, for example geosite-netflix or geoip-ru. They update daily.")) {
             FormSection {
-                FormRow(title: "Name") {
-                    TextField("", text: $name, prompt: Text("Streaming")).textFieldStyle(.plain)
+                FormRow(title: L("Name")) {
+                    TextField("", text: $name, prompt: Text(L("Streaming"))).textFieldStyle(.plain)
                         .multilineTextAlignment(.trailing).frame(maxWidth: 220)
                 }
                 RowDivider()
-                FormRow(title: "Databases") {
-                    TextField("", text: $tags, prompt: Text("geosite-netflix, geoip-ru")).textFieldStyle(.plain)
+                FormRow(title: L("Databases")) {
+                    TextField("", text: $tags, prompt: Text(L("geosite-netflix, geoip-ru"))).textFieldStyle(.plain)
                         .font(Theme.Font.mono).multilineTextAlignment(.trailing).frame(maxWidth: 240)
                 }
                 RowDivider()
-                FormRow(title: "Route") {
+                FormRow(title: L("Route")) {
                     RowPicker(selection: $route, options: RouteTarget.allCases.map { ($0, model.routeTitle($0)) })
                 }
             }
         } footer: {
             Spacer()
-            Button("Cancel") { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
-            Button("Add") {
-                let n = name.isEmpty ? (parsedTags.first ?? "Preset") : name
+            Button(L("Cancel")) { dismiss() }.capsuleButton().keyboardShortcut(.cancelAction)
+            Button(L("Add")) {
+                let n = name.isEmpty ? (parsedTags.first ?? L("Preset")) : name
                 let t = parsedTags
                 dismiss()
                 Task { await model.addRemotePreset(name: n, tags: t, route: route) }

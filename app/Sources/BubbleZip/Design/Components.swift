@@ -162,10 +162,10 @@ struct LatencyLabel: View {
 
     var text: String {
         switch state {
-        case .value(let ms): "\(ms) ms"
-        case .notInUse: "Not in use"
-        case .timeout: "Timeout"
-        case .testing: "Testing"
+        case .value(let ms): L("\(ms) ms")
+        case .notInUse: L("Not in use")
+        case .timeout: L("Timeout")
+        case .testing: L("Testing")
         case .custom(let s, _): s
         }
     }
@@ -344,7 +344,7 @@ struct LinkField: View {
                 }
             }
             if !text.isEmpty {
-                RevealButton(title: "Link") { text }
+                RevealButton(title: L("Link")) { text }
             }
         }
         .padding(.horizontal, Theme.Pad.fieldX)

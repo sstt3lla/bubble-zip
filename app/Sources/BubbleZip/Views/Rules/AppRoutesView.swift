@@ -67,7 +67,7 @@ struct AppRoutesView: View {
             }
             VStack(spacing: 0) {
                 if shown.isEmpty {
-                    FormRow(title: apps.isEmpty ? "Looking for apps…" : "No app with this name")
+                    FormRow(title: apps.isEmpty ? L("Looking for apps…") : L("No app with this name"))
                 }
                 LazyVStack(spacing: 0) {
                     ForEach(shown) { app in
@@ -170,7 +170,7 @@ struct AppRoutesView: View {
     private var siteList: some View {
         FormSection(footer: L("Works in every app and covers subdomains too. A site sent Direct sees your real IP address.")) {
             ForEach(routing.chosenSites) { rule in
-                FormRow(title: rule.name, subtitle: rule.route == .direct ? "This site sees your real IP address" : nil) {
+                FormRow(title: rule.name, subtitle: rule.route == .direct ? L("This site sees your real IP address") : nil) {
                     HStack(spacing: Theme.Gap.inlineMd) {
                         RowPicker(selection: Binding(get: { rule.route }, set: { model.data.routing.setRoute($0, forSite: rule.name) }),
                                   options: options(including: rule.route))
