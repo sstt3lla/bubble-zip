@@ -57,7 +57,7 @@ public struct SandboxWorld: Codable, Equatable, Sendable {
             "Poland 2": 140,
             "Latvia 1": 230,
         ]
-        w.latestVersion = "2.1"
+        w.latestVersion = "9.0"
         w.latestNotes = [
             "Manual server choice inside a subscription",
             "Presets update in the background",

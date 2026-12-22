@@ -538,7 +538,7 @@ extension AppModel {
         case "leak-reset": world.anchorInPFConf = false
         case "dns-reset": world.systemDNS = ["192.168.1.1"]
         case "other-vpn": world.otherVPN = "Another VPN is active (utun5)"
-        case "update": world.latestVersion = "2.1"; world.latestNotes = SandboxWorld.demo.latestNotes
+        case "update": world.latestVersion = "9.0"; world.latestNotes = SandboxWorld.demo.latestNotes
         case "service-stopped": world.running = false; world.wallLoaded = false
         case "not-installed":
             world.installed = false; world.running = false; world.wallLoaded = false
@@ -561,7 +561,7 @@ extension AppModel {
         default: break
         }
         if scenario != "update" { world.latestVersion = nil }
-        if scenario == "update" || scenario == "demo" { world.latestVersion = "2.1" }
+        if scenario == "update" || scenario == "demo" { world.latestVersion = "9.0" }
         if scenario == "demo" { data.settings.lastUpdateCheck = Date() }
         engine.save(world)
     }
