@@ -14,6 +14,10 @@ public protocol SecretStore: AnyObject, Sendable {
 public enum SecretError: LocalizedError {
     case keychain(OSStatus)
     case damaged
+    /// macOS did not let the app read what it saved.
+    case unreadable
+    /// The settings name a connection whose saved address, password or servers are gone.
+    case missing(String)
 
     public var errorDescription: String? {
         switch self {
@@ -22,6 +26,10 @@ public enum SecretError: LocalizedError {
             return L("Keychain: \(msg)")
         case .damaged:
             return L("Keychain: the saved Bubble Zip passwords cannot be read")
+        case .unreadable:
+            return L("Bubble Zip could not read its saved passwords in the Keychain, so nothing was changed. Quit Bubble Zip and open it again from Applications. If macOS asks, choose Always Allow. Don’t press Reset To Defaults.")
+        case .missing(let name):
+            return L("The saved address or password of \(name) is not in the Keychain, so nothing was changed. Open Connections and enter it again.")
         }
     }
 }
@@ -55,7 +63,14 @@ struct LoginKeychainItems: KeychainItems {
                                 kSecMatchLimit as String: kSecMatchLimitAll]
         var out: CFTypeRef?
         let status = SecItemCopyMatching(q as CFDictionary, &out)
-        if status == errSecItemNotFound { return [] }
+        if status == errSecItemNotFound {
+            // No keychain at all also reads as "not found". It must not pass for
+            // "nothing saved yet": a write would then make macOS offer to reset the keychain.
+            var keychain: SecKeychain?
+            let found = SecKeychainCopyDefault(&keychain)
+            guard found == errSecSuccess else { throw SecretError.keychain(found) }
+            return []
+        }
         guard status == errSecSuccess, let items = out as? [[String: Any]] else { throw SecretError.keychain(status) }
         return items.compactMap { $0[kSecAttrAccount as String] as? String }
     }
@@ -326,6 +341,22 @@ public final class DataStore: @unchecked Sendable {
 /// `state.json`: they go to the secret store, and the file gets empty values.
 /// So no program that can read the user's files — an AI agent included —
 /// learns them from disk.
+/// The keychain is looked up through HOME. An app opened by the installer can
+/// inherit root's HOME, and then the user's login keychain is not found.
+public enum UserHome {
+    /// Points HOME at the home folder of the user the app runs as. Call before the first keychain access.
+    public static func repair() {
+        guard let home = getpwuid(getuid())?.pointee.pw_dir.map({ String(cString: $0) }),
+              let value = corrected(current: getenv("HOME").map { String(cString: $0) }, account: home) else { return }
+        setenv("HOME", value, 1)
+    }
+
+    /// The value HOME must get, nil when it is right already.
+    static func corrected(current: String?, account: String) -> String? {
+        account.isEmpty || current == account ? nil : account
+    }
+}
+
 public enum SecretFields {
     struct Endpoint: Codable, Equatable { var host: String; var username: String? }
 
@@ -353,6 +384,23 @@ public enum SecretFields {
             data.proxies[i].host = e.host
             data.proxies[i].username = e.username
         }
+    }
+
+    /// Throws when a connection this mode uses has lost its saved part. A config
+    /// built without it has an empty address and takes the internet down.
+    public static func check(_ data: AppData, mode: RoutingMode, secrets: SecretStore) throws {
+        func saved(_ key: String) throws -> Bool {
+            do { return try secrets.get(key) != nil } catch { throw SecretError.unreadable }
+        }
+        if mode != .vpn, let p = data.activeProxy {
+            if p.host.isEmpty {
+                _ = try saved(key(p))
+                throw SecretError.missing(p.name)
+            }
+            if p.hasPassword, try !saved(p.secretKey) { throw SecretError.missing(p.name) }
+        }
+        if mode != .proxy, let vpn = data.activeVPN, !vpn.supportedServers.isEmpty,
+           try !saved(vpn.outboundsSecretKey) { throw SecretError.missing(vpn.name) }
     }
 
     public static func remove(_ p: ProxyConnection, secrets: SecretStore) {

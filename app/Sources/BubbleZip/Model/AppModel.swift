@@ -53,7 +53,9 @@ final class AppModel {
     var currentVPNServer: String?
     var traffic = TrafficSnapshot()
     var busy: Set<String> = []
-    var lastError: String?
+    var lastError: String? { didSet { secretsFailed = false } }
+    /// The last config could not be built because saved secrets were unreadable or missing.
+    private(set) var secretsFailed = false
     var transitioning = false
     var outboundDown = false
     var serviceDownSince: Date?
@@ -113,11 +115,12 @@ final class AppModel {
     private var rereadSubscriptions: Set<UUID> = []
     private var lastStatus: ProtectionStatus?
 
-    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.6.0"
+    let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.6.1"
     var rulesDirectory: URL { store.rulesDirectory }
 
     init(options: LaunchOptions = .current) {
         self.options = options
+        var refused = false
         if options.sandbox {
             let dir = options.sandboxDirectory ?? DataStore.defaultDirectory.deletingLastPathComponent()
                 .appendingPathComponent("Bubble Zip Sandbox", isDirectory: true)
@@ -130,6 +133,8 @@ final class AppModel {
             self.data = loaded ?? (try? SampleData.make(secrets: secrets)) ?? AppData()
             if let s = options.scenario { Self.apply(scenario: s, to: engine, data: &data, secrets: secrets) }
         } else {
+            // An app opened by the installer can carry root's HOME and miss the login keychain.
+            UserHome.repair()
             let secrets = KeychainSecretStore()
             self.secrets = secrets
             self.store = DataStore(directory: DataStore.defaultDirectory)
@@ -137,7 +142,6 @@ final class AppModel {
             KeychainNotice.showIfNeeded(secrets)
             // Reads the keychain once. If macOS refused access, the saved secret stays as it is.
             var clash: String?
-            var refused = false
             do { clash = try secrets.get("clash-api-secret") } catch { refused = true }
             if clash == nil {
                 clash = UUID().uuidString + UUID().uuidString
@@ -156,6 +160,10 @@ final class AppModel {
         }
         // Proxy addresses and user names live in the secret store, not in state.json.
         SecretFields.hydrate(&data, secrets: secrets)
+        if refused {
+            lastError = SecretError.unreadable.localizedDescription
+            secretsFailed = true
+        }
         data.moveDirectRulesToProxy()
         if let tab = options.tab { selectedTab = tab }
         if let name = options.ruleSet { openRuleSetID = data.routing.ruleSets.first { $0.name.lowercased() == name.lowercased() }?.id }
@@ -384,8 +392,11 @@ final class AppModel {
                              actionTitle: L("Open Settings"), action: .openLoginItems))
         }
         if let err = lastError {
-            out.append(Issue(id: "error", severity: .warning, title: L("The last action didn’t work"), message: err,
-                             actionTitle: L("Dismiss"), action: .dismissError))
+            // Without the saved secrets the other checks fail too, so their cause goes first.
+            out.insert(Issue(id: "error", severity: secretsFailed ? .danger : .warning,
+                             title: secretsFailed ? L("Saved passwords are not available") : L("The last action didn’t work"),
+                             message: err, actionTitle: L("Dismiss"), action: .dismissError),
+                       at: secretsFailed ? 0 : out.count)
         }
         let closed = Set(data.settings.dismissedNotes ?? [])
         return out.filter { !($0.canDismiss && closed.contains($0.id)) }
@@ -542,8 +553,9 @@ final class AppModel {
         var source = data
         // A check of another proxy: a config with that proxy alone.
         if let proxy { source.activeProxyID = proxy; source.activeVPNID = nil }
-        let exporter = KitExporter(data: source, secrets: secrets, clashSecret: clashSecret)
         let effective = mode ?? (data.mode == .off ? data.lastActiveMode : data.mode)
+        try SecretFields.check(source, mode: effective == .off ? .mixed : effective, secrets: secrets)
+        let exporter = KitExporter(data: source, secrets: secrets, clashSecret: clashSecret)
         let out = try exporter.export(mode: effective == .off ? .mixed : effective, testMode: test)
         try await ensureRuleFiles(out.ruleSetURLs)
         return try exporter.buildService(mode: effective == .off ? .mixed : effective,
@@ -603,6 +615,9 @@ final class AppModel {
             }
             appliedConfigHash = hash
             lastError = nil
+        } catch let error as SecretError {
+            lastError = error.localizedDescription
+            secretsFailed = true
         } catch {
             lastError = error.localizedDescription
         }
