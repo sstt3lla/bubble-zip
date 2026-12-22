@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// The "IP passport" of a connection's exit address, after the author's
-/// ip-passport skill: eight open lookups without keys, compared field by
+/// ip-passport skill: open lookups without keys, compared field by
 /// field, then a plain verdict. Every request goes through the connection
 /// itself, so the user's real address is never tied to the proxy's.
 ///
@@ -10,7 +10,7 @@ import Foundation
 /// see the account, card, age or behaviour.
 public enum IPPassport {
     public enum Source: String, Codable, CaseIterable, Sendable {
-        case ripeNetwork, ripePrefix, ripeWhois, ipapiIs, ip2location, ipApi, ipinfo, scamalytics
+        case ripeNetwork, ripePrefix, ripeWhois, ipapiIs, ip2location, proxycheck, ipquery, ipinfo, scamalytics, stopForumSpam
 
         public var title: String {
             switch self {
@@ -19,9 +19,11 @@ public enum IPPassport {
             case .ripeWhois: "RIPEstat · WHOIS"
             case .ipapiIs: "ipapi.is"
             case .ip2location: "IP2Location"
-            case .ipApi: "ip-api.com"
+            case .proxycheck: "proxycheck.io"
+            case .ipquery: "ipquery.io"
             case .ipinfo: "ipinfo.io"
             case .scamalytics: "Scamalytics"
+            case .stopForumSpam: "StopForumSpam"
             }
         }
 
@@ -33,10 +35,12 @@ public enum IPPassport {
             case .ripeWhois: "https://stat.ripe.net/data/whois/data.json?resource=\(ip)"
             case .ipapiIs: "https://api.ipapi.is/?q=\(ip)"
             case .ip2location: "https://api.ip2location.io/?ip=\(ip)"
-            // Free access is HTTP only; the request still goes through the connection.
-            case .ipApi: "http://ip-api.com/json/\(ip)?fields=status,query,country,countryCode,city,isp,org,as,hosting,proxy,mobile"
+            // No key: 100 lookups a day, more than the daily check needs.
+            case .proxycheck: "https://proxycheck.io/v3/\(ip)"
+            case .ipquery: "https://api.ipquery.io/\(ip)"
             case .ipinfo: "https://ipinfo.io/\(ip)/json"
             case .scamalytics: "https://scamalytics.com/ip/\(ip)"
+            case .stopForumSpam: "https://api.stopforumspam.org/api?ip=\(ip)&json"
             }
             return URL(string: s)!
         }
@@ -130,7 +134,11 @@ public enum IPPassport {
     }
 
     struct Facts {
+        var vpnFlags: [Source] = []
         var proxyFlags: [Source] = []
+        var torFlags: [Source] = []
+        var compromised: [Source] = []
+        var blacklisted: [Source] = []
         var hostingFlags: [Source] = []
         var mobile = false
         var fraud: Int?
@@ -140,6 +148,8 @@ public enum IPPassport {
         var countries: [Source: String] = [:]
         var asns: [Source: String] = [:]
         var cities: [Source: String] = [:]
+        var timezones: [Source: String] = [:]
+        var orgs: [Source: String] = [:]
     }
 
     static func json(_ d: Data) -> JSONValue? {
@@ -173,10 +183,15 @@ public enum IPPassport {
             f.fraud = score
             f.fraudWholeCompany = html.localizedCaseInsensitiveContains("visibility")
             row.networkType = "fraud score \(score)" + (grab("risk").map { " · \($0.lowercased()) risk" } ?? "")
-            if grab("is_blacklisted_external") == "true" || html.contains("\"is_blacklisted_external\":true") { row.flags.append("blacklisted") }
+            if grab("is_blacklisted_external") == "true" || html.contains("\"is_blacklisted_external\":true") { row.flags.append("blacklisted"); f.blacklisted.append(source) }
             return row
         }
         guard let v = json(data) else { return skip("Not a JSON answer") }
+        func mark(_ value: JSONValue?, _ flag: String, _ path: WritableKeyPath<Facts, [Source]>) {
+            guard value?.boolValue == true else { return }
+            row.flags.append(flag)
+            f[keyPath: path].append(source)
+        }
         switch source {
         case .ripeNetwork:
             guard let d = v["data"] else { return skip("Empty answer") }
@@ -204,14 +219,17 @@ public enum IPPassport {
             if f.leased { row.flags.append("leased range") }
         case .ipapiIs:
             guard sameIP(v["ip"]?.stringValue, ip) else { return skip("Answered for another address") }
+            // Two forms of the answer: nested, and a flat one (seen 2026-12-22)
+            // with "asn": "AS16276 OVH SAS" and the country as a full name.
             row.country = v["location"]?["country_code"]?.stringValue?.uppercased()
-            row.city = v["location"]?["city"]?.stringValue
-            row.asn = v["asn"]?["asn"]?.intValue.map(String.init) ?? v["asn"]?["asn"]?.stringValue
-            row.org = v["company"]?["name"]?.stringValue ?? v["asn"]?["org"]?.stringValue
+            row.city = v["location"]?["city"]?.stringValue ?? v["city"]?.stringValue
+            row.asn = v["asn"]?["asn"]?.intValue.map(String.init) ?? asnDigits(v["asn"]?["asn"]?.stringValue) ?? asnDigits(v["asn"]?.stringValue)
+            row.org = v["company"]?["name"]?.stringValue ?? v["asn"]?["org"]?.stringValue ?? v["company"]?.stringValue
             row.networkType = v["company"]?["type"]?.stringValue
-            // Not in the free answer (checked 2026-12-14); used when present.
-            if v["is_datacenter"]?.boolValue == true { row.flags.append("datacenter"); f.hostingFlags.append(source) }
-            if v["is_proxy"]?.boolValue == true || v["is_vpn"]?.boolValue == true { row.flags.append("proxy"); f.proxyFlags.append(source) }
+            f.timezones[source] = v["location"]?["timezone"]?.stringValue ?? v["timezone"]?.stringValue
+            if v["is_datacenter"]?.boolValue == true { row.flags.append("hosting"); f.hostingFlags.append(source) }
+            if v["is_proxy"]?.boolValue == true { row.flags.append("proxy"); f.proxyFlags.append(source) }
+            if v["is_vpn"]?.boolValue == true { row.flags.append("VPN"); f.vpnFlags.append(source) }
         case .ip2location:
             guard sameIP(v["ip"]?.stringValue, ip) else { return skip(v["error"] != nil ? "Limit or error" : "Answered for another address") }
             row.country = v["country_code"]?.stringValue?.uppercased()
@@ -219,23 +237,45 @@ public enum IPPassport {
             row.asn = asnDigits(v["asn"]?.stringValue) ?? v["asn"]?.intValue.map(String.init)
             row.org = v["as"]?.stringValue
             if v["is_proxy"]?.boolValue == true { row.flags.append("proxy"); f.proxyFlags.append(source) }
-        case .ipApi:
-            guard v["status"]?.stringValue == "success", sameIP(v["query"]?.stringValue, ip) else { return skip("Error or another address") }
-            row.country = v["countryCode"]?.stringValue?.uppercased()
-            row.city = v["city"]?.stringValue
-            row.asn = asnDigits(v["as"]?.stringValue)
-            row.org = v["isp"]?.stringValue
-            var type: [String] = []
-            if v["hosting"]?.boolValue == true { row.flags.append("hosting"); f.hostingFlags.append(source); type.append("hosting") }
-            if v["proxy"]?.boolValue == true { row.flags.append("proxy"); f.proxyFlags.append(source) }
-            if v["mobile"]?.boolValue == true { f.mobile = true; type.append("mobile") }
-            if !type.isEmpty { row.networkType = type.joined(separator: ", ") }
+        case .proxycheck:
+            guard let d = v[ip], let marks = d["detections"] else { return skip("Limit or error") }
+            row.country = d["location"]?["country_code"]?.stringValue?.uppercased()
+            row.city = d["location"]?["city_name"]?.stringValue
+            row.asn = asnDigits(d["network"]?["asn"]?.stringValue)
+            row.org = d["network"]?["provider"]?.stringValue ?? d["network"]?["organisation"]?.stringValue
+            row.networkType = d["network"]?["type"]?.stringValue?.lowercased()
+            if row.networkType == "wireless" || row.networkType == "mobile" { f.mobile = true }
+            f.timezones[source] = d["location"]?["timezone"]?.stringValue
+            mark(marks["vpn"], "VPN", \.vpnFlags)
+            mark(marks["proxy"], "proxy", \.proxyFlags)
+            mark(marks["tor"], "Tor", \.torFlags)
+            mark(marks["compromised"], "compromised", \.compromised)
+            mark(marks["hosting"], "hosting", \.hostingFlags)
+        case .ipquery:
+            guard sameIP(v["ip"]?.stringValue, ip) else { return skip("Answered for another address") }
+            row.country = v["location"]?["country_code"]?.stringValue?.uppercased()
+            row.city = v["location"]?["city"]?.stringValue
+            row.asn = asnDigits(v["isp"]?["asn"]?.stringValue)
+            row.org = v["isp"]?["org"]?.stringValue ?? v["isp"]?["isp"]?.stringValue
+            f.timezones[source] = v["location"]?["timezone"]?.stringValue
+            let risk = v["risk"]
+            mark(risk?["is_vpn"], "VPN", \.vpnFlags)
+            mark(risk?["is_proxy"], "proxy", \.proxyFlags)
+            mark(risk?["is_tor"], "Tor", \.torFlags)
+            mark(risk?["is_datacenter"], "hosting", \.hostingFlags)
+            if risk?["is_mobile"]?.boolValue == true { f.mobile = true; row.networkType = "mobile" }
+        case .stopForumSpam:
+            guard v["success"]?.intValue == 1, sameIP(v["ip"]?["value"]?.stringValue, ip) else { return skip("Limit or error") }
+            row.country = v["ip"]?["country"]?.stringValue?.uppercased()
+            row.asn = v["ip"]?["asn"]?.intValue.map(String.init)
+            if (v["ip"]?["appears"]?.intValue ?? 0) > 0 { row.flags.append("spam"); f.blacklisted.append(source) }
         case .ipinfo:
             guard sameIP(v["ip"]?.stringValue, ip) else { return skip("Answered for another address") }
             row.country = v["country"]?.stringValue?.uppercased()
             row.city = v["city"]?.stringValue
             row.asn = asnDigits(v["org"]?.stringValue)
             row.org = v["org"]?.stringValue.map { $0.split(separator: " ", maxSplits: 1).dropFirst().joined() }
+            f.timezones[source] = v["timezone"]?.stringValue
             if v["anycast"]?.boolValue == true { row.flags.append("anycast") }
         case .scamalytics:
             break
@@ -243,34 +283,111 @@ public enum IPPassport {
         if let c = row.country, !c.isEmpty { f.countries[source] = c }
         if let a = row.asn { f.asns[source] = a }
         if let c = row.city, !c.isEmpty { f.cities[source] = c }
+        if let o = row.org, !o.isEmpty, source != .ripeWhois { f.orgs[source] = o }
         return row
     }
 
-    // MARK: Verdict (skill, steps 5–6)
+    // MARK: Verdict
 
-    /// clean → green, good → blue, borderline → yellow, flagged → red, unknown → gray.
+    /// Three answers for the person: good (clean and good), with remarks, bad.
     public enum Level: String, Codable, Sendable, CaseIterable {
         case clean, good, borderline, flagged, unknown
 
         public var title: String {
             switch self {
-            case .clean: "Clean"
-            case .good: "Good"
-            case .borderline: "Borderline"
-            case .flagged: "Flagged"
-            case .unknown: "Not checked"
+            case .clean, .good: L("Good")
+            case .borderline: L("Has Remarks")
+            case .flagged: L("Bad")
+            case .unknown: L("Could Not Check")
             }
         }
-        var band: ClosedRange<Int> {
-            switch self {
-            case .clean: 90...100
-            case .good: 75...89
-            case .borderline: 50...74
-            case .flagged: 0...49
-            case .unknown: 0...100
+
+        static func of(score: Int) -> Level {
+            switch score {
+            case 90...: .clean
+            case 75..<90: .good
+            case 50..<75: .borderline
+            default: .flagged
             }
         }
     }
+
+    /// One thing the check found: what it is, what it means and how many
+    /// points it took. The texts are made when shown, so they follow the language.
+    public struct Finding: Codable, Hashable, Sendable, Identifiable {
+        public enum Kind: String, Codable, Sendable {
+            case vpnMark, proxyMark, torMark, compromised, blacklisted, fraud, noFraud, fraudLow
+            case hosting, hostingExpected, home, mobile, leased, country, network, city, noMarks
+        }
+        public var kind: Kind
+        public var detail: String = ""
+        public var cost: Int = 0
+        public var id: String { kind.rawValue }
+
+        public var title: String {
+            switch kind {
+            case .vpnMark: L("Marked as VPN: \(detail)")
+            case .proxyMark: L("Marked as proxy: \(detail)")
+            case .torMark: L("Marked as Tor: \(detail)")
+            case .compromised: L("Marked as a hacked device: \(detail)")
+            case .blacklisted: L("On a blacklist: \(detail)")
+            case .fraud: L("Fraud risk \(detail) of 100")
+            case .fraudLow: L("Low fraud risk: \(detail) of 100")
+            case .noFraud: L("Fraud risk is unknown")
+            case .hosting: L("Server address, not a home one")
+            case .hostingExpected: L("Server address")
+            case .home: L("No signs of a server address")
+            case .mobile: L("Mobile network")
+            case .leased: L("Rented address range")
+            case .country: L("Country differs: \(detail)")
+            case .network: L("Provider differs between databases")
+            case .city: L("City differs between databases")
+            case .noMarks: L("Not marked as proxy or VPN")
+            }
+        }
+
+        public var meaning: String {
+            switch kind {
+            case .vpnMark: L("Sites can see that this is a VPN. Some ask for a captcha or a code, some refuse to work.")
+            case .proxyMark: L("Sites can see that this is a proxy. Banks, shops and ad services may ask for more checks.")
+            case .torMark: L("Many sites block such addresses completely.")
+            case .compromised: L("The address was seen in attacks. Better ask the seller for another one.")
+            case .blacklisted: L("Spam or abuse came from this address before. Sign-ups and mail may be refused.")
+            case .fraud: L("Anti-fraud services distrust this address: payments and new accounts may be declined.")
+            case .fraudLow: L("Anti-fraud services have no complaints.")
+            case .noFraud: L("Scamalytics did not answer. Check again later.")
+            case .hosting: L("Ordinary people do not go online from data centres, so some sites are stricter with it.")
+            case .hostingExpected: L("Normal for a VPN: its servers are always in data centres.")
+            case .home: L("The databases do not list it as a data centre.")
+            case .mobile: L("Sites usually trust mobile addresses.")
+            case .leased: L("The provider rents these addresses from another one. Databases may describe them in different ways.")
+            case .country: L("Sites may show another country’s language, prices or restrictions.")
+            case .network: L("Usually the address changed hands recently and not every database knows it yet.")
+            case .city: L("This is common and hurts nothing.")
+            case .noMarks: L("The databases that answered see an ordinary address.")
+            }
+        }
+    }
+
+    /// Whether a well-known site opens through the connection.
+    public struct SiteCheck: Codable, Hashable, Sendable, Identifiable {
+        public var name: String
+        /// Milliseconds to the answer; nil when the site did not answer.
+        public var ms: Int?
+        /// An HTTP error the site answered with (403: it refuses a robot or the address).
+        public var httpError: Int?
+        public var id: String { name }
+        public init(name: String, ms: Int?, httpError: Int? = nil) { self.name = name; self.ms = ms; self.httpError = httpError }
+    }
+
+    public static let sites: [(name: String, url: URL)] = [
+        ("Google", URL(string: "https://www.google.com/generate_204")!),
+        ("YouTube", URL(string: "https://www.youtube.com/generate_204")!),
+        ("Telegram", URL(string: "https://telegram.org/")!),
+        ("ChatGPT", URL(string: "https://chatgpt.com/")!),
+        ("Claude", URL(string: "https://claude.ai/")!),
+        ("Instagram", URL(string: "https://www.instagram.com/")!),
+    ]
 
     public struct Report: Codable, Hashable, Sendable {
         public var date: Date
@@ -279,26 +396,42 @@ public enum IPPassport {
         public var ipHash: String
         public var level: Level
         public var score: Int?
-        public var summary: String
-        public var notes: [String]
+        /// Worst first.
+        public var findings: [Finding]
         public var rows: [Row]
         public var fraudScore: Int?
+        public var country: String?
+        public var city: String?
+        public var provider: String?
+        /// The time zone of the address ("Europe/Paris").
+        public var timezone: String?
+        public var sites: [SiteCheck] = []
         public var warningDismissed = false
 
         public var isFresh: Bool { Date().timeIntervalSince(date) < IPPassport.fullCheckEvery }
+
+        public var summary: String {
+            switch level {
+            case .clean, .good: L("The address is good: sites see an ordinary visitor.")
+            case .borderline: L("The address works, but some sites may ask for extra checks. The reasons are below.")
+            case .flagged: L("Sites distrust this address: expect captchas, codes and refusals. Better replace it.")
+            case .unknown: L("Too few services answered, so there is no verdict. This does not mean the address is good. Check again later.")
+            }
+        }
     }
 
-    /// Full lookup at most once a day per address (the skill: re-check after a
-    /// day and after any change; ip2location's free limit is 1 000 a day).
+    /// Full lookup at most once a day per address (re-check after a day and
+    /// after any change; the free limits are 100 to 1 000 a day).
     public static let fullCheckEvery: TimeInterval = 24 * 3600
     /// The exit address itself is re-read every 30 minutes (one request), so a
     /// rotating proxy gets a new passport as soon as its address changes.
     public static let exitCheckEvery: TimeInterval = 30 * 60
 
-    /// `expectHosting`: VPN servers live in data centres, so a hosting flag is
-    /// normal for them and is not held against the address.
+    /// The score is 100 minus the cost of every finding, so each lost point has
+    /// a reason on screen. `expectHosting`: VPN servers live in data centres,
+    /// so that alone costs nothing; a VPN mark still does.
     public static func evaluate(ip: String, answers: [Source: Data], failures: [Source: String] = [:],
-                               expectHosting: Bool = false, now: Date = Date()) -> Report {
+                                expectHosting: Bool = false, now: Date = Date()) -> Report {
         var f = Facts()
         var rows: [Row] = []
         for source in Source.allCases {
@@ -310,67 +443,47 @@ public enum IPPassport {
                 rows.append(r)
             }
         }
-        let answered = rows.filter { $0.skipped == nil }.count
-        var notes: [String] = []
+        let answered = Set(rows.filter { $0.skipped == nil }.map(\.source))
+        // The services that can tell a proxy, a VPN or a data centre at all.
+        let judges = answered.intersection([.ip2location, .proxycheck, .ipquery])
 
         func majority(_ m: [Source: String]) -> (value: String?, outliers: Int) {
             let counts = Dictionary(grouping: m.values, by: { $0 }).mapValues(\.count)
-            guard let top = counts.max(by: { $0.value < $1.value }) else { return (nil, 0) }
+            guard let top = counts.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }) else { return (nil, 0) }
             return (top.key, m.count - top.value)
         }
+        func names(_ s: [Source]) -> String { s.map(\.title).joined(separator: ", ") }
         let country = majority(f.countries), asn = majority(f.asns), city = majority(f.cities)
 
-        let hostingCounts = !expectHosting && !f.hostingFlags.isEmpty
-        // A leased range is often marked hosting by fresh databases only (skill note).
-        let hostingIsLeaseOnly = hostingCounts && f.leased && f.hostingFlags == [.ipApi]
+        var out: [Finding] = []
+        func add(_ kind: Finding.Kind, _ detail: String = "", cost: Int = 0) { out.append(Finding(kind: kind, detail: detail, cost: cost)) }
+        if !f.vpnFlags.isEmpty { add(.vpnMark, names(f.vpnFlags), cost: f.vpnFlags.count > 1 ? 45 : 30) }
+        if !f.proxyFlags.isEmpty { add(.proxyMark, names(f.proxyFlags), cost: f.proxyFlags.count > 1 ? 55 : 30) }
+        if !f.torFlags.isEmpty { add(.torMark, names(f.torFlags), cost: 60) }
+        if !f.compromised.isEmpty { add(.compromised, names(f.compromised), cost: 40) }
+        if !f.blacklisted.isEmpty { add(.blacklisted, names(f.blacklisted), cost: 30) }
+        if let s = f.fraud {
+            if s >= 11 { add(.fraud, String(s), cost: s < 26 ? 26 : min(s + 10, 60)) } else { add(.fraudLow, String(s)) }
+        } else { add(.noFraud, cost: 5) }
+        if !f.hostingFlags.isEmpty {
+            // A rented range is often marked by fresh databases only.
+            if expectHosting { add(.hostingExpected) } else { add(.hosting, cost: f.leased && f.hostingFlags.count == 1 ? 10 : 26) }
+        } else if f.mobile { add(.mobile) } else if !judges.isEmpty { add(.home) }
+        if f.leased { add(.leased, cost: 5) }
+        if country.outliers > 0 { add(.country, Set(f.countries.values).sorted().joined(separator: ", "), cost: country.outliers > 1 ? 40 : 26) }
+        if asn.outliers > 0 { add(.network, cost: 10) }
+        if city.outliers > 0 { add(.city, cost: 3) }
+        if f.vpnFlags.isEmpty && f.proxyFlags.isEmpty && f.torFlags.isEmpty && !judges.isEmpty { add(.noMarks) }
+        // Stable order: the heaviest first, then as added.
+        out = out.enumerated().sorted { ($1.element.cost, $0.offset) < ($0.element.cost, $1.offset) }.map(\.element)
 
-        if !f.proxyFlags.isEmpty { notes.append("Marked as proxy or VPN by \(f.proxyFlags.map(\.title).joined(separator: ", ")).") }
-        if hostingCounts { notes.append("Marked as hosting by \(f.hostingFlags.map(\.title).joined(separator: ", "))\(hostingIsLeaseOnly ? " (a leased range: fresh databases often do this)" : "").") }
-        if expectHosting && !f.hostingFlags.isEmpty { notes.append("Hosting network, as expected for a VPN server.") }
-        if f.leased && !hostingIsLeaseOnly { notes.append("The range is leased from another provider.") }
-        if country.outliers > 0 { notes.append("Country differs between sources (\(Set(f.countries.values).sorted().joined(separator: ", ")))." ) }
-        if asn.outliers > 0 { notes.append("Network (ASN) differs between sources.") }
-        if city.outliers > 0 { notes.append("City differs between sources: databases drift.") }
-        if let s = f.fraud { notes.append("Scamalytics fraud score \(s)\(f.fraudWholeCompany ? " (may be for the whole provider)" : "").") }
-        else { notes.append("No fraud score: Scamalytics did not answer.") }
-        if f.mobile { notes.append("Mobile network.") }
-
-        var score = 100
-        score -= min(f.proxyFlags.count * 30, 45)
-        if hostingCounts { score -= hostingIsLeaseOnly ? 10 : 25 }
-        score -= Int((Double(f.fraud ?? 0) * 0.5).rounded())
-        if country.outliers > 0 { score -= 15 }
-        if asn.outliers > 0 { score -= 10 }
-        if city.outliers > 0 { score -= 3 }
-        if f.fraud == nil { score -= 5 }
-
-        let level: Level
-        let fraud = f.fraud ?? 0
-        let wideCountryMismatch = country.outliers > 1 || (country.outliers == 1 && f.countries.count <= 2)
-        let wideASNMismatch = asn.outliers > 1 || (asn.outliers == 1 && f.asns.count <= 2)
-        if answered < 3 {
-            level = .unknown
-        } else if !f.proxyFlags.isEmpty || (hostingCounts && !hostingIsLeaseOnly) || fraud >= 35
-                    || wideCountryMismatch || wideASNMismatch {
-            level = .flagged
-        } else if fraud >= 11 || country.outliers > 0 || asn.outliers > 0 || hostingIsLeaseOnly {
-            level = .borderline
-        } else if city.outliers > 0 || f.fraud == nil || f.leased {
-            level = .good
-        } else {
-            level = .clean
-        }
-        let band = level.band
-        let finalScore: Int? = level == .unknown ? nil : min(max(score, band.lowerBound), band.upperBound)
-
-        let summary: String = switch level {
-        case .clean: "Clean: no proxy or hosting flags, the sources agree on country and network, fraud score is low."
-        case .good: "Good: no flags, with small differences between the databases."
-        case .borderline: "Borderline: some sources disagree or the fraud score is medium. Databases drift; check again tomorrow."
-        case .flagged: "Flagged: the address is marked as proxy or hosting, or has a high fraud score. Sites may treat it with suspicion."
-        case .unknown: "Not enough sources answered to judge this address."
-        }
-        return Report(date: now, maskedIP: masked(ip), ipHash: hash(ip), level: level, score: finalScore,
-                      summary: summary, notes: notes, rows: rows, fraudScore: f.fraud)
+        let score = max(0, 100 - out.map(\.cost).reduce(0, +))
+        let known = answered.count >= 4 && !judges.isEmpty
+        return Report(date: now, maskedIP: masked(ip), ipHash: hash(ip),
+                      level: known ? Level.of(score: score) : .unknown, score: known ? score : nil,
+                      findings: known ? out : [], rows: rows, fraudScore: f.fraud,
+                      country: country.value, city: city.value,
+                      provider: f.orgs[.ipinfo] ?? f.orgs[.proxycheck] ?? f.orgs.sorted { $0.key.rawValue < $1.key.rawValue }.first?.value,
+                      timezone: majority(f.timezones).value)
     }
 }

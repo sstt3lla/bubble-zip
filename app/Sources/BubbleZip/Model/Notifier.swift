@@ -1,4 +1,5 @@
 import AppKit
+import BubbleZipCore
 import Foundation
 import UserNotifications
 
@@ -72,24 +73,24 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func updateAvailable(version: String) {
-        post(id: "update", title: "Bubble Zip \(version) Is Available",
-             body: "Your connections, rules and settings are kept.", category: Category.update)
+        post(id: "update", title: L("Bubble Zip \(version) Is Available"),
+             body: L("Your connections, rules and settings are kept."), category: Category.update)
     }
 
     func newServers(subscription: String, count: Int) {
-        post(id: "servers-\(subscription)", title: "New VPN Servers",
-             body: "\(subscription) has \(count) new server\(count == 1 ? "" : "s"). Open Connections to use them.", category: Category.servers)
+        post(id: "servers-\(subscription)", title: L("New VPN Servers"),
+             body: L("New servers in \(subscription): \(count). Open Connections to use them."), category: Category.servers)
     }
 
     func ipFlagged(name: String, score: Int?) {
-        post(id: "ipscore-\(name)", title: "\(name): Address Looks Flagged",
-             body: "IP score \(score.map(String.init) ?? "—"). Sites may treat this address with suspicion. Open Connections for details.",
+        post(id: "ipscore-\(name)", title: L("\(name): bad address"),
+             body: L("Sites distrust this address. Open Connections to see why."),
              category: Category.servers)
     }
 
     /// Only "Open": an agent's request is approved in the window, never from a banner.
     func agentAsks(_ title: String, reason: String) {
-        post(id: "agent-request", title: "An AI Agent Asks: \(title)", body: reason, category: Category.servers)
+        post(id: "agent-request", title: L("An AI Agent Asks: \(title)"), body: reason, category: Category.servers)
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {

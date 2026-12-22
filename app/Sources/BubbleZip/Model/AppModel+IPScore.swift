@@ -108,11 +108,11 @@ extension AppModel {
         let selfAnswer: Data
         do { selfAnswer = try await engine.probe(IPPassport.selfLookup, via: route) }
         catch {
-            scoreErrors[target.key] = "No answer through this connection (\(error.localizedDescription)). Check that the proxy or VPN works."
+            scoreErrors[target.key] = L("No answer through this connection (\(error.localizedDescription)). Check that the proxy or VPN works.")
             return
         }
         guard let ip = IPPassport.exitIP(from: selfAnswer) else {
-            scoreErrors[target.key] = "The connection answered, but the exit address could not be read."
+            scoreErrors[target.key] = L("The connection answered, but the exit address could not be read.")
             return
         }
         let old = ipScores[target.key]
@@ -136,6 +136,7 @@ extension AppModel {
             }
         }
         var report = IPPassport.evaluate(ip: ip, answers: answers, failures: failures, expectHosting: route == .vpn)
+        report.sites = await checkSites(via: route)
         // A warning the user hid stays hidden for the same address.
         if let old, old.ipHash == report.ipHash { report.warningDismissed = old.warningDismissed }
         ipScores[target.key] = report
@@ -145,9 +146,31 @@ extension AppModel {
         }
     }
 
+    /// Opens a few well-known sites through the connection. Any HTTP answer
+    /// means the site is reachable; the score does not depend on it.
+    private func checkSites(via route: RouteTarget) async -> [IPPassport.SiteCheck] {
+        var out: [String: IPPassport.SiteCheck] = [:]
+        await withTaskGroup(of: IPPassport.SiteCheck.self) { group in
+            for site in IPPassport.sites {
+                group.addTask { [engine] in
+                    let clock = ContinuousClock(), start = clock.now
+                    func ms() -> Int { Int((clock.now - start) / .milliseconds(1)) }
+                    do {
+                        _ = try await engine.probe(site.url, via: route)
+                        return .init(name: site.name, ms: ms())
+                    } catch LinkError.http(let code) {
+                        return .init(name: site.name, ms: ms(), httpError: code)
+                    } catch { return .init(name: site.name, ms: nil) }
+                }
+            }
+            for await r in group { out[r.name] = r }
+        }
+        return IPPassport.sites.compactMap { out[$0.name] }
+    }
+
     func scoreName(_ t: ScoreTarget) -> String {
         switch t {
-        case .proxy(let id): return data.proxies.first { $0.id == id }?.name ?? "Proxy"
+        case .proxy(let id): return data.proxies.first { $0.id == id }?.name ?? L("The proxy")
         case .vpn(let id, let server):
             let s = data.subscriptions.first { $0.id == id }
             return [s?.name, s?.servers.first { $0.id == server }?.name].compactMap { $0 }.joined(separator: " · ")
@@ -165,9 +188,9 @@ extension AppModel {
         for t in [proxyScoreTarget, vpnScoreTarget].compactMap({ $0 }) {
             guard let r = ipScores[t.key], r.level == .flagged, !r.warningDismissed else { continue }
             out.append(Issue(id: "ipscore-\(t.key)", severity: .warning,
-                             title: "\(scoreName(t)): the address looks flagged\(r.score.map { " (score \($0))" } ?? "")",
-                             message: r.notes.first ?? r.summary,
-                             actionTitle: "Details", action: .showConnections))
+                             title: L("\(scoreName(t)): bad address"),
+                             message: r.findings.first.map { "\($0.title). \($0.meaning)" } ?? r.summary,
+                             actionTitle: L("Details"), action: .showConnections, canDismiss: true))
         }
         return out
     }

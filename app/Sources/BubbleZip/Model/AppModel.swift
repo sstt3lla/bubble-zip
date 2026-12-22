@@ -154,6 +154,7 @@ final class AppModel {
     static func newUserData() -> AppData {
         var d = AppData()
         d.routing.ruleSets = SampleData.defaultRuleSets()
+        d.settings.directRulesMovedToProxy = true
         return d
     }
 
@@ -379,6 +380,8 @@ final class AppModel {
     }
 
     func dismissNote(_ id: String) {
+        // An address warning comes back with a new address, a note never does.
+        if id.hasPrefix("ipscore-") { return dismissIPWarning(String(id.dropFirst("ipscore-".count))) }
         data.settings.dismissedNotes = Array(Set((data.settings.dismissedNotes ?? []) + [id])).sorted()
     }
 
