@@ -38,6 +38,9 @@ final class AppModel {
     let engine: ProtectionEngine
     let store: DataStore
     let secrets: SecretStore
+
+    /// Interface language. The windows are rebuilt when it changes (BubbleZipApp).
+    var language: AppLanguage = Localizer.language { didSet { Localizer.language = language } }
     let options: LaunchOptions
     var isSandbox: Bool { engine.isSandbox }
 

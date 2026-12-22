@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var showLog = false
     @State private var showTips = false
+    @State private var showHelp = false
 
     var body: some View {
         @Bindable var model = model
@@ -19,6 +20,10 @@ struct SettingsView: View {
                 RowDivider()
                 FormRow(title: L("Show in menu bar")) {
                     Toggle("", isOn: $model.data.settings.showInMenuBar).labelsHidden().toggleStyle(.switch)
+                }
+                RowDivider()
+                FormRow(title: L("Language"), subtitle: L("Also at the top right of the window")) {
+                    RowPicker(selection: $model.language, options: AppLanguage.allCases.map { ($0, $0.title) })
                 }
                 RowDivider()
                 FormRow(title: L("Default pause length"), subtitle: L("Used by ⌘P in the window and the menu bar menu")) {
@@ -63,6 +68,10 @@ struct SettingsView: View {
             }
 
             FormSection(title: L("Help")) {
+                FormRow(title: L("How to use Bubble Zip"), subtitle: L("What to press, how to get the internet back, a text for an AI")) {
+                    Button(L("Open…")) { showHelp = true }.capsuleButton()
+                }
+                RowDivider()
                 FormRow(title: L("Setup Assistant"), subtitle: L("Proxy, VPN and installation again")) {
                     Button(L("Open…")) { model.openSetupWindow?() }.capsuleButton()
                 }
@@ -96,9 +105,17 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showLog) { LogSheet() }
         .sheet(isPresented: $showTips) { TipsSheet() }
+        .sheet(isPresented: $showHelp) { HelpSheet() }
         .task { logSize = await model.engine.logSize() }
         .onChange(of: showLog) { _, open in if !open { Task { logSize = await model.engine.logSize() } } }
-        .onAppear { if model.options.sheet == "log" { showLog = true } }
+        .onAppear {
+            switch model.options.sheet {
+            case "log": showLog = true
+            case "tips": showTips = true
+            case "help": showHelp = true
+            default: break
+            }
+        }
     }
 
     @State private var logSize: Int64?
@@ -115,7 +132,8 @@ struct SettingsView: View {
         guard let d = model.data.settings.lastUpdateCheck else { return L("Not checked yet") }
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
-        let day = Calendar.current.isDateInToday(d) ? "today" : (Calendar.current.isDateInYesterday(d) ? "yesterday" : d.formatted(date: .abbreviated, time: .omitted))
+        let day = Calendar.current.isDateInToday(d) ? L("today") : (Calendar.current.isDateInYesterday(d) ? L("yesterday")
+            : d.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: Localizer.language.locale)))
         return L("Up to date · checked \(day) at \(f.string(from: d))")
     }
 
@@ -267,33 +285,3 @@ struct LogSheet: View {
 }
 
 // MARK: - Tips (from the kit's docs/05)
-
-struct TipsSheet: View {
-    @Environment(\.dismiss) private var dismiss
-
-    // Summary of the kit's docs/05 (time zone, region and language).
-    private let tips: [(String, String)] = [
-        (L("Time zone"), L("System Settings → General → Date & Time: turn off automatic time zone and choose a city in the proxy’s country. Otherwise the Mac sets the zone from your location again. The menu bar clock then shows that country’s time.")),
-        (L("Region and language"), L("System Settings → General → Language & Region: set the region of the proxy’s country. It decides date formats, currency and the first day of the week. Log out and in after changing the language.")),
-        (L("Location Services"), L("Privacy & Security → Location Services: turn it off, or off for single apps. The Mac finds its place from nearby Wi-Fi networks; the proxy does not change that. Find My and local weather stop working without it.")),
-        (L("AI agents"), L("Agents can get TZ, LANG and LC_ALL in their own settings (Claude Code: env in ~/.claude/settings.json; Codex: shell_environment_policy) as a fallback if the system zone is changed back.")),
-    ]
-
-    var body: some View {
-        SheetScaffold(title: L("Time zone and region tips"),
-                      message: L("A proxy changes only your address. Apps read the time zone, region and language from the Mac, and sites see them through the browser. Match them to the proxy’s country; service rules about countries still apply.")) {
-            VStack(alignment: .leading, spacing: Theme.Gap.stackMd) {
-                ForEach(tips, id: \.0) { t in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(t.0).font(Theme.Font.headline)
-                        Text(t.1).font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-        } footer: {
-            Spacer()
-            Button(L("Done")) { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
-        }
-    }
-}

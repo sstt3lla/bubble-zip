@@ -143,7 +143,7 @@ struct AgentActivitySheet: View {
                     if model.agentActivity.isEmpty { FormRow(title: L("No changes yet")) }
                     ForEach(Array(model.agentActivity.enumerated()), id: \.element.id) { i, e in
                         if i > 0 { RowDivider() }
-                        FormRow(title: e.summary, subtitle: "\(e.tool) · \(e.date.formatted(date: .abbreviated, time: .shortened))",
+                        FormRow(title: e.summary, subtitle: "\(e.tool) · \(e.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Localizer.language.locale)))",
                                 dimmed: e.undone) {
                             if e.routingBefore != nil && !e.undone {
                                 Button(L("Undo")) { model.undoAgent(e) }.capsuleButton()

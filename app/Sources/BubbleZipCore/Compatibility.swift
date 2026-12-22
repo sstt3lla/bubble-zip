@@ -118,6 +118,13 @@ public enum CompatibilityParsers {
         procs.filter { ($0.path as NSString).lastPathComponent == "sing-box" && !ownPaths.contains($0.path) }.map(\.pid)
     }
 
+    /// 100.64.0.0/10, the addresses Tailscale gives out. Other 100.x addresses are ordinary ones.
+    static func isTailscaleRange(_ ip: String) -> Bool {
+        let p = ip.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        guard p.count == 4, !p.contains(nil), p[0] == 100, let b = p[1] else { return false }
+        return (64...127).contains(b)
+    }
+
     /// `scutil --nc list` → names of connected VPN configurations. Tailscale is compatible and reported apart.
     public static func connectedVPNs(_ out: String) -> [String] {
         out.split(whereSeparator: \.isNewline).compactMap { line in

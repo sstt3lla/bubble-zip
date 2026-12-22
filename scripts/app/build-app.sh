@@ -44,6 +44,7 @@ cp "${BIN}/bubblezip-mcp" "${APP}/Contents/MacOS/bubblezip-mcp"
 RES_BUNDLE="$(find "${BIN}" -maxdepth 1 -name 'BubbleZip_BubbleZip.bundle' | head -1)"
 [ -n "${RES_BUNDLE}" ] || { echo "resource bundle not found" >&2; exit 1; }
 cp -R "${RES_BUNDLE}" "${APP}/Contents/Resources/"
+cp -R "${ROOT}/app/Sources/BubbleZip/Localization/"*.lproj "${APP}/Contents/Resources/"
 if [ -x "${SING_BOX_BIN}" ]; then
     install -m 755 "${SING_BOX_BIN}" "${APP}/Contents/Resources/sing-box"
     mkdir -p "${APP}/Contents/Resources/ThirdParty"
@@ -83,6 +84,8 @@ cat > "${APP}/Contents/Info.plist" <<PLIST
 <dict>
     <key>CFBundleIdentifier</key><string>com.bubblezip.app</string>
     <key>CFBundleName</key><string>Bubble Zip</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>ru</string></array>
     <key>CFBundleDisplayName</key><string>Bubble Zip</string>
     <key>CFBundleExecutable</key><string>BubbleZip</string>
     <key>CFBundlePackageType</key><string>APPL</string>

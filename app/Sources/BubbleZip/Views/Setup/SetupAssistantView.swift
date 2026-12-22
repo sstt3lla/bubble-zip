@@ -120,6 +120,7 @@ struct SetupAssistantView: View {
                 } action: { mascotCenter = $0 }
             title(L("Welcome to Bubble Zip"),
                   L("Send your Mac’s traffic through your own proxy — and make sure nothing leaks if it drops."))
+            LanguageSwitch()
             FormSection {
                 FormRow(title: L("Everything through your proxy"), subtitle: L("No per-app setup: browsers, apps and Terminal all follow"),
                         icon: "filled/server", tint: Theme.blue)

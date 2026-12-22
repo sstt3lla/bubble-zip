@@ -55,6 +55,8 @@ struct RootView: View {
 
             HStack(spacing: Theme.Gap.inlineMd) {
                 if model.isSandbox { SandboxBadge() }
+                LanguageSwitch()
+                HelpButton()
                 SupportButton()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)

@@ -6,9 +6,15 @@ import BubbleZipCore
 struct BubbleZipApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+    // Reading the language makes the scene follow the switch.
+    private var menuTitle: String { _ = delegate.model.language; return L("Check for Updates…") }
+    private var setupTitle: String { _ = delegate.model.language; return L("Setup Assistant") }
+
     var body: some Scene {
         Window("Bubble Zip", id: "main") {
             RootView()
+                .id(delegate.model.language)
+                .environment(\.locale, delegate.model.language.locale)
                 .environment(delegate.model)
                 .modifier(WindowOpenerAttach())
                 .onAppear { delegate.mainWindowAppeared() }
@@ -19,12 +25,14 @@ struct BubbleZipApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .appInfo) {
-                Button(L("Check for Updates…")) { Task { await delegate.model.checkForUpdates(userInitiated: true) } }
+                Button(menuTitle) { Task { await delegate.model.checkForUpdates(userInitiated: true) } }
             }
         }
 
-        Window(L("Setup Assistant"), id: "setup") {
+        Window(setupTitle, id: "setup") {
             SetupAssistantView()
+                .id(delegate.model.language)
+                .environment(\.locale, delegate.model.language.locale)
                 .environment(delegate.model)
         }
         .windowStyle(.hiddenTitleBar)

@@ -38,6 +38,9 @@ jobs:
           swift --version
           xcrun --show-sdk-path
 
+      - name: Check the translations
+        run: python3 scripts/app/l10n-keys.py
+
       - name: Run unit tests
         run: |
           cd app

@@ -41,7 +41,16 @@ def keys():
             if line.lstrip().startswith("//"):
                 continue
             found.setdefault(literal(s, m.end())[0], []).append(os.path.basename(f)[:-6])
+    # The root helper answers in English; the app translates its errors by the same patterns.
+    s = open(ROOT + "/Sources/BubbleZipHelper/main.swift", encoding="utf-8").read()
+    for m in re.finditer(r'HelperError\.step\((?=")', s):
+        found.setdefault(literal(s, m.end())[0], []).append("Helper")
     return found
+
+
+def helper_patterns():
+    s = open(ROOT + "/Sources/BubbleZipCore/HelperText.swift", encoding="utf-8").read()
+    return {literal(s, m.start(1))[0] for m in re.finditer(r'^\s+(")', s, re.M)}
 
 
 def table(path=TABLE):
@@ -63,5 +72,6 @@ if __name__ == "__main__":
     t = table()
     bad = [f"no translation: {x!r} ({k[x][0]})" for x in k if not t.get(x)]
     bad += [f"values do not match: {x!r}" for x in t if x in k and holes(x) != holes(t[x])]
+    bad += [f"not in HelperText.patterns: {x!r}" for x in k if "Helper" in k[x] and "%@" in x and x not in helper_patterns()]
     print("\n".join(bad)); print(f"{len(k)} texts, {len(t)} translated, {len(bad)} problems")
     sys.exit(bool(bad))

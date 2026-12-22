@@ -86,7 +86,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
 
     private func helperCall(_ body: @escaping (BubbleZipHelperProtocol, @escaping (String?) -> Void) -> Void) async throws {
         let _: Void = try await withHelper { helper, done in
-            body(helper) { err in done(err.map { .failure(EngineError.failed($0)) } ?? .success(())) }
+            body(helper) { err in done(err.map { .failure(EngineError.failed(HelperText.localized($0))) } ?? .success(())) }
         }
     }
 
@@ -493,7 +493,7 @@ extension SystemEngine {
         let tailscale = procs.contains { ["tailscaled", "Tailscale", "io.tailscale.ipn.macsys.network-extension"].contains(($0.path as NSString).lastPathComponent) }
         let tunnels = Interfaces.current().filter { name, addrs in
             (name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp")) && name != KitPaths.tunInterface
-                && addrs.contains { !$0.contains(":") && !(tailscale && $0.hasPrefix("100.")) }
+                && addrs.contains { !$0.contains(":") && !CompatibilityParsers.isTailscaleRange($0) }
         }.keys.sorted()
 
         var proxy: String?
