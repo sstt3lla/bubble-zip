@@ -47,7 +47,7 @@ struct HomeHeader: View {
 
     var body: some View {
         VStack(spacing: Theme.Gap.homeHeader) {
-            BubbleMascot(mood: model.palette)
+            BubbleMascot(mood: model.palette, lively: model.selectedTab == .home)
             VStack(spacing: Theme.Gap.stackXs) {
                 SwapText(text: model.headerTitle, font: Theme.Font.title, color: Theme.labelPrimary)
                 SwapText(text: model.headerSubtitle, font: Theme.Font.callout, color: Theme.labelSecondary, delay: 0.04)

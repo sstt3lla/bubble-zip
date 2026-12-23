@@ -151,6 +151,22 @@ import Testing
         #expect(!model.wallIsDown)
     }
 
+    // MARK: The mascot at rest
+
+    @Test func theMascotNeverRepeatsAnActAndSleepsWhenOff() {
+        var rng = SystemRandomNumberGenerator()
+        for mood in [MoodPalette.split, .proxy, .vpn, .paused, .error, .neutral] {
+            var last: MascotEvent.Kind?
+            for _ in 0..<200 {
+                let act = MascotIdle.next(mood, after: last, using: &rng)
+                #expect(act != last)
+                #expect(MascotIdle.acts(mood).contains { $0.kind == act })
+                if mood == .neutral || mood == .paused { #expect(act != .hop && act != .blink) }
+                last = act
+            }
+        }
+    }
+
     // MARK: IP score
 
     /// Every press ends with a score or a reason, never with nothing.

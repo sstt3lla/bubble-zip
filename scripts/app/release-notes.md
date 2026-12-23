@@ -6,6 +6,7 @@
 - Passwords, addresses and links are shown right in their field. Screenshots and screen sharing still do not see them
 - The mode “Mixed” is now called “Split”: the rules decide what goes through the proxy and what through the VPN
 - Setup Assistant is one step shorter and also fits those who have only a VPN
+- The bubble on Home blinks, looks around and breathes now and then
 - Settings are tidier, the window is taller (540 × 720), “Auto” instead of “Automatic”
 
 ### Package
