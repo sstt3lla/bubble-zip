@@ -39,11 +39,13 @@ extension AppModel {
     /// `quiet`: the app checks by itself after an edit, nothing to explain.
     func testProxy(_ id: UUID, quiet: Bool = false) async {
         guard let p = data.proxies.first(where: { $0.id == id }) else { return }
-        guard p.id == data.activeProxyID, mayUseNetwork else {
+        guard p.id == data.activeProxyID, mayUseNetwork, proxyIsInConfig else {
             latency[id.uuidString] = nil
             guard !quiet else { return }
             alert = AppAlert(title: L("“\(p.name)” was not checked"),
-                             message: L("A check goes out only through a working connection, so your real address is not shown. Make this proxy active and turn protection on, then check again."))
+                             message: p.id == data.activeProxyID && !proxyIsInConfig
+                                 ? L("In VPN mode everything goes through the VPN and the proxy is not used. Switch to Mixed or Proxy, then check again.")
+                                 : L("A check goes out only through a working connection, so your real address is not shown. Make this proxy active and turn protection on, then check again."))
             return
         }
         latency[id.uuidString] = .testing
@@ -258,14 +260,12 @@ extension AppModel {
         data.routing.ruleSets = sets
     }
 
-    /// `index` counts the sets the user sees, without the per-app choices.
     func setPriority(_ id: UUID, index: Int) {
-        let routing = data.routing
-        var sets = routing.visibleRuleSets
+        var sets = data.routing.ruleSets
         guard let from = sets.firstIndex(where: { $0.id == id }) else { return }
         let item = sets.remove(at: from)
         sets.insert(item, at: min(max(index, 0), sets.count))
-        data.routing.ruleSets = routing.ruleSets.filter(\.isChoices) + sets
+        data.routing.ruleSets = sets
     }
 
     func duplicateRuleSet(_ id: UUID) {
@@ -323,7 +323,6 @@ extension AppModel {
             for i in data.routing.ruleSets.indices where data.routing.ruleSets[i].remote != nil {
                 data.routing.ruleSets[i].lastUpdated = Date()
             }
-            appliedConfigHash = nil
             await applyNow()
         }
     }
@@ -408,13 +407,14 @@ extension AppModel {
         do {
             if snapshot.dnsIsLocal { try await engine.setSystemDNS(["1.1.1.1"]) }
             let mode = data.mode == .off ? (data.lastActiveMode == .off ? .mixed : data.lastActiveMode) : data.mode
+            let built = data
             let config = try await buildConfig(mode: mode)
             try await engine.install(config: config)
+            configApplied(config, from: built)
             data.mode = mode
             data.lastActiveMode = mode
             data.pause = nil
             data.setupCompleted = true
-            appliedConfigHash = Self.hash(config)
             lastError = nil
         } catch {
             lastError = error.localizedDescription

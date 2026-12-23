@@ -1,6 +1,4 @@
-import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 import BubbleZipCore
 
 /// Edit Rule / New Rule: what it matches (App, Website, IP, Port), where it
@@ -12,6 +10,7 @@ struct RuleEditorSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var newValue = ""
+    @State private var pickingApps = false
 
     init(rule: Rule, setID: UUID, isNew: Bool) {
         _rule = State(initialValue: rule)
@@ -43,7 +42,7 @@ struct RuleEditorSheet: View {
                         RowDivider()
                         FormRow(title: "") {
                             if rule.kind == .app {
-                                Button { chooseApp() } label: {
+                                Button { pickingApps = true } label: {
                                     HStack(spacing: 4) { Icon("outline/plus", size: 12); Text(L("Add App…")) }
                                 }
                                 .capsuleButton()
@@ -71,6 +70,10 @@ struct RuleEditorSheet: View {
                         RowDivider()
                         FormRow(title: L("On")) { Toggle("", isOn: $rule.isEnabled).labelsHidden().toggleStyle(.switch) }
                     }
+                    if rule.route == .direct {
+                        Text(L("Direct shows your real IP address")).font(Theme.Font.subheadline).foregroundStyle(Theme.orange)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     if let warning { Text(warning).font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading) }
                 }
@@ -78,6 +81,8 @@ struct RuleEditorSheet: View {
             .frame(maxHeight: 420)
             // Text typed for one kind of match must not be saved as another.
             .onChange(of: rule.kind) { newValue = "" }
+            .sheet(isPresented: $pickingApps) { AppPickerSheet(existing: rule.values, onAdd: add) }
+            .onAppear { if model.options.sheet == "rule-apps" { pickingApps = true } }
         } footer: {
             if !isNew {
                 Button(L("Delete")) { model.deleteRule(rule.id, in: setID); dismiss() }
@@ -112,7 +117,7 @@ struct RuleEditorSheet: View {
 
     private var warning: String? {
         switch rule.kind {
-        case .app: L("App rules match the process name. Apps that use Safari’s engine share Safari’s network process.")
+        case .app: L("A rule covers every program inside the app. A rule for Safari also covers web pages shown inside other apps, because macOS loads them with the same system process.")
         case .website: L("A domain also matches its subdomains. geosite:name uses a database from GitHub.")
         case .ip: L("Use a single address or a range. geoip:country uses a database from GitHub.")
         case .port: L("Ports match any app; combine with care.")
@@ -123,30 +128,26 @@ struct RuleEditorSheet: View {
         rule.kind == .app ? AppTarget.displayName(ofValue: v) : v
     }
 
-    private func isValid(_ raw: String) -> Bool {
+    /// A pasted link becomes the name of its site.
+    private func normalized(_ raw: String) -> String {
         let v = raw.trimmingCharacters(in: .whitespaces)
+        return rule.kind == .website ? RuleValidation.siteName(v) ?? v : v
+    }
+
+    private func isValid(_ raw: String) -> Bool {
+        let v = normalized(raw)
         return !rule.values.contains(v) && RuleValidation.isValid(v, kind: rule.kind)
     }
 
     private func addValue() {
-        let v = newValue.trimmingCharacters(in: .whitespaces)
+        let v = normalized(newValue)
         guard isValid(v) else { return }
         rule.values.append(v)
         newValue = ""
     }
 
-    /// Picks an app and adds its process name (and its Helper, as the kit does).
-    private func chooseApp() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.allowsMultipleSelection = true
-        guard panel.runModal() == .OK else { return }
-        for url in panel.urls {
-            let bundle = Bundle(url: url)
-            let exe = bundle?.object(forInfoDictionaryKey: "CFBundleExecutable") as? String ?? url.deletingPathExtension().lastPathComponent
-            for name in [exe, "\(exe) Helper"] where !rule.values.contains(name) { rule.values.append(name) }
-            if rule.name.isEmpty { rule.name = url.deletingPathExtension().lastPathComponent }
-        }
+    private func add(_ apps: [AppTarget]) {
+        for value in apps.flatMap(\.ruleValues) where !rule.values.contains(value) { rule.values.append(value) }
+        if rule.name.isEmpty, let first = apps.first { rule.name = first.name }
     }
 }

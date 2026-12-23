@@ -152,7 +152,7 @@ public struct KitExporter {
     /// The kit's rule list for the Mixed mode: rule sets from top to bottom.
     public static func kitRules(_ routing: RoutingSettings) -> [JSONValue] {
         var out: [JSONValue] = []
-        for set in routing.orderedRuleSets where set.isEnabled {
+        for set in routing.ruleSets where set.isEnabled {
             if let remote = set.remote {
                 guard !remote.tags.isEmpty else { continue }
                 out.append([
@@ -216,17 +216,17 @@ public struct KitExporter {
                     "url": "https://web.telegram.org/",
                     "interval": "2m",
                     "tolerance": 150,
-                    "interrupt_exist_connections": true,
                 ]))
                 var preferred = Self.vpnFastestTag
                 if case .server(let id) = vpn.selection, tags.contains(id) { preferred = id }
                 // A selector on top lets the app switch servers live through the Clash API.
+                // Neither group drops open connections: a switch nobody asked for must not break
+                // a download. When the user picks a server, the app closes them itself.
                 proxies.append((Self.vpnTag, [
                     "enabled": true,
                     "type": "selector",
                     "outbounds": .array(([Self.vpnFastestTag] + tags).map(JSONValue.string)),
                     "default": .string(preferred),
-                    "interrupt_exist_connections": true,
                 ]))
             } else if mode == .vpn {
                 throw ExportError.noServers

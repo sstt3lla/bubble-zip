@@ -22,7 +22,7 @@ public enum TunnelSession {
     }
 
     private static func attempt<T>(_ body: (URLSession) async throws -> T) async throws -> T {
-        let running = Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).status == 0
+        let running = ServiceProcess.isRunning()
         var last: Error = URLError(.cannotConnectToHost)
         for port in ports(serviceRunning: running) {
             let session = URLSession(configuration: configuration(port: port))

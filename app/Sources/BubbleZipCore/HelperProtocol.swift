@@ -170,28 +170,47 @@ public enum KitPaths {
 
     """
 
-    public static func wallDaemonPlist() -> String {
+    /// A launchd job of the system domain. The text is compared with the installed file, so
+    /// any change here makes the job load again once.
+    private static func daemon(_ label: String, group: String = "wheel", run: [String], keys: String) -> String {
         """
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
         <plist version="1.0">
         <dict>
-            <key>Label</key><string>\(wallLabel)</string>
+            <key>Label</key><string>\(label)</string>
             <key>UserName</key><string>root</string>
-            <key>GroupName</key><string>wheel</string>
+            <key>GroupName</key><string>\(group)</string>
             <key>ProgramArguments</key>
             <array>
-                <string>/bin/bash</string>
-                <string>\(libexec)/wall.sh</string>
+        \((["/bin/bash"] + run).map { "        <string>\($0)</string>" }.joined(separator: "\n"))
             </array>
-            <key>RunAtLoad</key><true/>
-            <key>KeepAlive</key>
-            <dict><key>SuccessfulExit</key><false/></dict>
-            <key>ThrottleInterval</key><integer>5</integer>
+        \(keys)
         </dict>
         </plist>
 
         """
+    }
+
+    /// Always running, with its output in `log`.
+    private static func keptAlive(log: String) -> String {
+        """
+            <key>RunAtLoad</key><true/>
+            <key>KeepAlive</key><true/>
+            <key>ThrottleInterval</key><integer>10</integer>
+            <key>StandardOutPath</key><string>\(log)</string>
+            <key>StandardErrorPath</key><string>\(log)</string>
+        """
+    }
+
+    /// Runs until it succeeds once.
+    public static func wallDaemonPlist() -> String {
+        daemon(wallLabel, run: ["\(libexec)/wall.sh"], keys: """
+            <key>RunAtLoad</key><true/>
+            <key>KeepAlive</key>
+            <dict><key>SuccessfulExit</key><false/></dict>
+            <key>ThrottleInterval</key><integer>5</integer>
+        """)
     }
 
     /// The kit's run-daemon.sh plus a limit on the log size.
@@ -229,29 +248,7 @@ public enum KitPaths {
     """
 
     public static func xrayDaemonPlist() -> String {
-        """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-        <plist version="1.0">
-        <dict>
-            <key>Label</key><string>\(xrayLabel)</string>
-            <key>UserName</key><string>root</string>
-            <key>GroupName</key><string>wheel</string>
-            <key>ProgramArguments</key>
-            <array>
-                <string>/bin/bash</string>
-                <string>\(libexec)/run-xray.sh</string>
-                <string>\(xrayConfig)</string>
-            </array>
-            <key>RunAtLoad</key><true/>
-            <key>KeepAlive</key><true/>
-            <key>ThrottleInterval</key><integer>10</integer>
-            <key>StandardOutPath</key><string>\(xrayLog)</string>
-            <key>StandardErrorPath</key><string>\(xrayLog)</string>
-        </dict>
-        </plist>
-
-        """
+        daemon(xrayLabel, run: ["\(libexec)/run-xray.sh", xrayConfig], keys: keptAlive(log: xrayLog))
     }
 
     /// Xray ships inside the app and is taken only from there.
@@ -262,31 +259,8 @@ public enum KitPaths {
     }
 
     public static func daemonPlist() -> String {
-        """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-        <plist version="1.0">
-        <dict>
-            <key>Label</key><string>\(label)</string>
-            <key>UserName</key><string>root</string>
-            <key>GroupName</key><string>\(group)</string>
-            <key>ProgramArguments</key>
-            <array>
-                <string>/bin/bash</string>
-                <string>\(libexec)/run-daemon.sh</string>
-                <string>\(support)/config.json</string>
-                <string>\(support)</string>
-            </array>
-            <key>WorkingDirectory</key><string>\(support)</string>
-            <key>RunAtLoad</key><true/>
-            <key>KeepAlive</key><true/>
-            <key>ThrottleInterval</key><integer>10</integer>
-            <key>StandardOutPath</key><string>\(logFile)</string>
-            <key>StandardErrorPath</key><string>\(logFile)</string>
-        </dict>
-        </plist>
-
-        """
+        daemon(label, group: group, run: ["\(libexec)/run-daemon.sh", "\(support)/config.json", support],
+               keys: "    <key>WorkingDirectory</key><string>\(support)</string>\n" + keptAlive(log: logFile))
     }
 
     /// sing-box candidates: inside the app first, then Homebrew.

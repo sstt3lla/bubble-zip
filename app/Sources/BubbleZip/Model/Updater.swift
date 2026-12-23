@@ -22,12 +22,8 @@ enum Updater {
     }
 
     static func teamID(_ appPath: String) -> String? {
-        let out = Shell.run("/usr/bin/codesign", ["-dv", "--verbose=2", appPath])
-        // codesign prints to stderr; Shell captures stdout only, so ask again via a shell redirect.
-        let text = out.output.isEmpty
-            ? Shell.run("/bin/sh", ["-c", "/usr/bin/codesign -dv --verbose=2 \"$0\" 2>&1", appPath]).output
-            : out.output
-        return text.split(whereSeparator: \.isNewline)
+        // codesign prints to stderr.
+        return Shell.run("/usr/bin/codesign", ["-dv", "--verbose=2", appPath]).error.split(whereSeparator: \.isNewline)
             .first { $0.hasPrefix("TeamIdentifier=") }
             .map { String($0.dropFirst("TeamIdentifier=".count)) }
             .flatMap { $0 == "not set" ? nil : $0 }
@@ -91,8 +87,8 @@ enum Updater {
         guard let newApp = try FileManager.default.contentsOfDirectory(at: work, includingPropertiesForKeys: nil)
             .first(where: { $0.pathExtension == "app" }) else { throw UpdateError.noApp }
 
-        let verify = Shell.run("/bin/sh", ["-c", "/usr/bin/codesign --verify --deep --strict \"$0\" 2>&1", newApp.path])
-        guard verify.status == 0 else { throw UpdateError.signature(verify.output) }
+        let verify = Shell.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path])
+        guard verify.status == 0 else { throw UpdateError.signature(verify.reason) }
         let current = Bundle.main.bundlePath
         let ourTeam = teamID(current)
         guard let ourTeam, teamID(newApp.path) == ourTeam else {

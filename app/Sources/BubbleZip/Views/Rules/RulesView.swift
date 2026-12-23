@@ -35,11 +35,18 @@ struct RulesView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: Theme.Gap.section) {
-            AppRoutesView()
+            if model.data.mode == .proxy || model.data.mode == .vpn {
+                Text(model.data.mode == .proxy
+                     ? L("Proxy mode is on: everything goes through the proxy. The choices below work in Mixed mode.")
+                     : L("VPN mode is on: everything goes through the VPN. The choices below work in Mixed mode."))
+                    .font(Theme.Font.subheadline).foregroundStyle(Theme.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.Pad.sectionHeaderX)
+            }
 
-            FormSection(title: L("Everything Else")) {
-                FormRow(title: L("Everything else goes through"),
-                        subtitle: L("Apps and sites without a choice of their own")) {
+            FormSection(title: L("Default Route")) {
+                FormRow(title: L("Everything else goes through")) {
                     RowPicker(selection: $model.data.routing.defaultRoute, options: [
                         (.proxy, model.routeTitle(.proxy)), (.vpn, model.routeTitle(.vpn)), (.direct, L("Direct")),
                     ])
@@ -59,12 +66,12 @@ struct RulesView: View {
                 }
             }
 
-            FormSection(title: L("Rule Sets"), footer: L("For fine tuning. Your choices above come first, then rule sets from top to bottom: the first match wins. Drag to reorder.")) {
-                ForEach(Array(model.data.routing.visibleRuleSets.enumerated()), id: \.element.id) { i, set in
+            FormSection(title: L("Rule Sets"), footer: L("Checked from top to bottom: the first match wins. Drag to reorder.")) {
+                ForEach(Array(model.data.routing.ruleSets.enumerated()), id: \.element.id) { i, set in
                     if i > 0 { RowDivider() }
                     row(set)
                 }
-                if !model.data.routing.visibleRuleSets.isEmpty { RowDivider() }
+                if !model.data.routing.ruleSets.isEmpty { RowDivider() }
                 FormRow(title: L("Update presets"), subtitle: L("Daily from GitHub")) {
                     if model.busy.contains("presets") {
                         ProgressView().controlSize(.small)
@@ -174,12 +181,12 @@ struct RuleSetView: View {
             content(set)
                 .sheet(item: $editing) { e in RuleEditorSheet(rule: e.rule, setID: setID, isNew: e.isNew) }
                 .onAppear {
-                    if model.options.sheet == "rule", let r = set.rules.first { editing = EditingRule(rule: r, isNew: false) }
+                    if ["rule", "rule-apps"].contains(model.options.sheet), let r = set.rules.first { editing = EditingRule(rule: r, isNew: false) }
                 }
         }
     }
 
-    private var sets: [RuleSet] { model.data.routing.visibleRuleSets }
+    private var sets: [RuleSet] { model.data.routing.ruleSets }
 
     private func position(_ set: RuleSet) -> String {
         guard let i = sets.firstIndex(where: { $0.id == set.id }) else { return "" }

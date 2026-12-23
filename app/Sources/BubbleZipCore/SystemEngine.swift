@@ -12,9 +12,8 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     private let updateRepository: String?
     private let workDirectory: URL
     private let lock = NSLock()
-    private var trafficMemory: [String: (outbound: String, bytes: Int64, app: String?)] = [:]
-    private var offlineProbe: Process?
-    private var offlineBridge: Process?
+    private var trafficMemory = TrafficMemory()
+    private var offlineProbe: CheckRun?
 
     public init(clashSecret: String, bundleResources: URL?, updateRepository: String?, workDirectory: URL) {
         self.clash = ClashAPI(secret: clashSecret)
@@ -79,11 +78,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         }
     }
 
-    func helperCallBridge(_ body: @escaping (BubbleZipHelperProtocol, @escaping (String?) -> Void) -> Void) async throws {
-        try await helperCall(body)
-    }
-
-    private func helperCall(_ body: @escaping (BubbleZipHelperProtocol, @escaping (String?) -> Void) -> Void) async throws {
+    func helperCall(_ body: @escaping (BubbleZipHelperProtocol, @escaping (String?) -> Void) -> Void) async throws {
         let _: Void = try await withHelper { helper, done in
             body(helper) { err in done(err.map { .failure(EngineError.failed(HelperText.localized($0))) } ?? .success(())) }
         }
@@ -95,19 +90,12 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
 
     // MARK: Status
 
-    /// A sing-box other than this app's own short-lived check is running.
-    private func serviceProcessRuns() -> Bool {
-        let own = lock.withLock { offlineProbe?.processIdentifier }
-        return Shell.run("/usr/bin/pgrep", ["-x", "sing-box"]).output
-            .split(whereSeparator: \.isNewline).contains { Int32($0) != nil && Int32($0) != own }
-    }
-
     public func snapshot() async -> SystemSnapshot {
         var s = SystemSnapshot()
         s.singBoxAvailable = singBoxPath() != nil
         s.helperReady = Self.helperInstalledByPackage || Self.helperService.status == .enabled
         s.serviceInstalled = FileManager.default.fileExists(atPath: KitPaths.plist)
-        s.serviceRunning = serviceProcessRuns()
+        s.serviceRunning = ServiceProcess.isRunning()
         let ifaces = Interfaces.current()
         s.tunUp = ifaces.keys.contains(KitPaths.tunInterface)
         let pfConf = (try? String(contentsOfFile: KitPaths.pfConf, encoding: .utf8)) ?? ""
@@ -140,12 +128,12 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     public func install(config: Data) async throws {
         guard let path = singBoxPath() else { throw EngineError.singBoxMissing }
         try await helperCall { $0.install(config: config, singBoxPath: path, reply: $1) }
-        lock.withLock { trafficMemory = [:] }
+        lock.withLock { trafficMemory = TrafficMemory() }
     }
 
     public func start(config: Data) async throws {
         try await helperCall { $0.start(config: config, reply: $1) }
-        lock.withLock { trafficMemory = [:] }
+        lock.withLock { trafficMemory = TrafficMemory() }
     }
 
     public func stop() async throws { try await helperCall { $0.stop(reply: $1) } }
@@ -176,7 +164,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     public func latency(tag: String, host: String?, port: Int?) async -> Int? {
         // Only a real request through the connection counts: a direct TCP connect
         // would show the real address and measure the wrong thing.
-        guard serviceProcessRuns() else { return nil }
+        guard ServiceProcess.isRunning() else { return nil }
         return await clash.delay(tag)
     }
 
@@ -190,10 +178,13 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     public func currentServer(group: String) async -> String? { await clash.now(group) }
 
     public func liveConnections() async -> [LiveConnection] {
-        guard serviceProcessRuns() else { return [] }
+        guard ServiceProcess.isRunning() else { return [] }
         return await clash.connections()
     }
-    public func selectServer(_ id: String, group: String) async throws { try await clash.select(id, group: group) }
+    public func selectServer(_ id: String, group: String, closingOld: Bool) async throws {
+        try await clash.select(id, group: group)
+        if closingOld { await clash.closeConnections(through: group) }
+    }
 
     // MARK: Safe test (Setup Assistant)
 
@@ -202,43 +193,19 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         guard let bin = singBoxPath() else {
             step(.proxyResponds, .failed(EngineError.singBoxMissing.localizedDescription)); return false
         }
-        let fm = FileManager.default
-        try? fm.createDirectory(at: workDirectory, withIntermediateDirectories: true)
-        let cfgURL = workDirectory.appendingPathComponent("config-test.json")
-        defer { try? fm.removeItem(at: cfgURL) }
-        let service: ServiceConfig
-        do {
-            service = try ServiceConfig(decoding: config)
-            try service.singBox.encoded().write(to: cfgURL, options: .atomic)
-            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: cfgURL.path)
-        } catch {
-            step(.proxyResponds, .failed(error.localizedDescription)); return false
-        }
-
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: bin)
-        proc.arguments = ["run", "-c", cfgURL.path, "-D", workDirectory.path]
-        proc.standardOutput = FileHandle.nullDevice
-        proc.standardError = FileHandle.nullDevice
         step(.proxyResponds, .running)
-        do { try proc.run() } catch {
-            step(.proxyResponds, .failed(L("sing-box did not start: \(error.localizedDescription)"))); return false
-        }
-        defer { proc.terminate() }
-        let bridge: Process?
-        do { bridge = try Self.startXray(service.xray) } catch {
+        let check: CheckRun
+        do { check = try startCheck(config, singBox: bin, file: "config-test.json") } catch {
             step(.proxyResponds, .failed(error.localizedDescription)); return false
         }
-        defer { bridge?.terminate() }
+        defer { check.stop() }
         try? await Task.sleep(for: .seconds(1.5))
-        guard proc.isRunning else {
+        guard check.isRunning else {
             step(.proxyResponds, .failed(L("sing-box stopped right away. The config was rejected."))); return false
         }
 
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.connectionProxyDictionary = ["SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": KitExporter.testPort]
-        cfg.timeoutIntervalForRequest = 12
-        let via = URLSession(configuration: cfg)
+        let via = URLSession(configuration: TunnelSession.configuration(port: KitExporter.testPort, timeout: 12))
+        defer { via.finishTasksAndInvalidate() }
 
         let t0 = Date()
         guard let after = try? await String(decoding: via.data(from: URL(string: "https://api.ipify.org")!).0, as: UTF8.self) else {
@@ -286,9 +253,46 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         return data
     }
 
+    /// The app's own short-lived sing-box (and Xray, if the servers need it).
+    private struct CheckRun {
+        var singBox: Process
+        var xray: Process?
+        var config: URL
+
+        var isRunning: Bool { singBox.isRunning }
+        func stop() {
+            for p in [singBox, xray].compactMap({ $0 }) where p.isRunning { p.terminate() }
+            try? FileManager.default.removeItem(at: config)
+        }
+    }
+
+    /// Runs `config` beside the service. The file holds passwords: it is readable by the
+    /// user only and goes away with `stop`.
+    private func startCheck(_ config: Data, singBox bin: String, file: String) throws -> CheckRun {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: workDirectory, withIntermediateDirectories: true)
+        let url = workDirectory.appendingPathComponent(file)
+        let proc = Process()
+        do {
+            let service = try ServiceConfig(decoding: config)
+            try service.singBox.encoded().write(to: url, options: .atomic)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            proc.executableURL = URL(fileURLWithPath: bin)
+            proc.arguments = ["run", "-c", url.path, "-D", workDirectory.path]
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
+            do { try proc.run() } catch { throw EngineError.failed(L("sing-box did not start: \(error.localizedDescription)")) }
+            return CheckRun(singBox: proc, xray: try Self.startXray(service.xray), config: url)
+        } catch {
+            if proc.isRunning { proc.terminate() }
+            try? fm.removeItem(at: url)
+            throw error
+        }
+    }
+
     /// Xray for a check without the service. The config goes in through standard input,
     /// so the server keys are not written to disk.
-    static func startXray(_ config: JSONValue?) throws -> Process? {
+    private static func startXray(_ config: JSONValue?) throws -> Process? {
         guard let config else { return nil }
         guard let bin = KitPaths.bundledXray(resources: Bundle.main.resourceURL) else {
             throw EngineError.failed(L("Xray is missing from the app. Install Bubble Zip again."))
@@ -311,32 +315,11 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         guard !busy, !Self.isListening(KitExporter.testPort) else {
             throw EngineError.failed(L("Another check is running. Try again in a moment."))
         }
-        let fm = FileManager.default
-        try? fm.createDirectory(at: workDirectory, withIntermediateDirectories: true)
-        let cfgURL = workDirectory.appendingPathComponent("config-score.json")
-        let service = try ServiceConfig(decoding: config)
-        try service.singBox.encoded().write(to: cfgURL, options: .atomic)
-        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: cfgURL.path)
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: bin)
-        proc.arguments = ["run", "-c", cfgURL.path, "-D", workDirectory.path]
-        proc.standardOutput = FileHandle.nullDevice
-        proc.standardError = FileHandle.nullDevice
-        do { try proc.run() } catch {
-            try? fm.removeItem(at: cfgURL)
-            throw EngineError.failed(L("sing-box did not start: \(error.localizedDescription)"))
-        }
-        lock.withLock { offlineProbe = proc }
-        do {
-            let bridge = try Self.startXray(service.xray)
-            lock.withLock { offlineBridge = bridge }
-        } catch {
-            await endOfflineProbe()
-            throw error
-        }
+        let check = try startCheck(config, singBox: bin, file: "config-score.json")
+        lock.withLock { offlineProbe = check }
         // Ready when the local port answers (up to 4 s).
         for _ in 0..<40 {
-            if !proc.isRunning { break }
+            if !check.isRunning { break }
             if Self.isListening(KitExporter.testPort) { return }
             try? await Task.sleep(for: .milliseconds(100))
         }
@@ -345,10 +328,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     }
 
     public func endOfflineProbe() async {
-        let proc = lock.withLock { () -> Process? in defer { offlineProbe = nil }; return offlineProbe }
-        let bridge = lock.withLock { () -> Process? in defer { offlineBridge = nil }; return offlineBridge }
-        for p in [proc, bridge].compactMap({ $0 }) where p.isRunning { p.terminate() }
-        try? FileManager.default.removeItem(at: workDirectory.appendingPathComponent("config-score.json"))
+        lock.withLock { () -> CheckRun? in defer { offlineProbe = nil }; return offlineProbe }?.stop()
     }
 
     public func probe(_ url: URL, via route: RouteTarget) async throws -> Data {
@@ -364,15 +344,12 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     public func probeServer(_ url: URL) async throws -> Data { try await get(url, port: KitExporter.checkPort) }
 
     private func get(_ url: URL, port: Int) async throws -> Data {
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.connectionProxyDictionary = ["SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": port]
-        cfg.timeoutIntervalForRequest = 15
-        cfg.httpCookieStorage = nil
-        cfg.urlCache = nil
+        let session = URLSession(configuration: TunnelSession.configuration(port: port, timeout: 15))
+        defer { session.finishTasksAndInvalidate() }
         var req = URLRequest(url: url, timeoutInterval: 15)
         // A plain client name: nothing about the user goes into the request.
         req.setValue("Mozilla/5.0 (Macintosh) BubbleZip", forHTTPHeaderField: "User-Agent")
-        let (data, resp) = try await URLSession(configuration: cfg).data(for: req)
+        let (data, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw LinkError.http(http.statusCode) }
         return data
     }
@@ -408,18 +385,55 @@ final class OnceBox: @unchecked Sendable {
 }
 
 public enum Shell {
+    public struct Result: Sendable {
+        public var status: Int32
+        public var output: String
+        public var error: String = ""
+
+        /// What to show when the program failed. Most programs explain themselves in stderr.
+        public var reason: String {
+            let text = error.contains { !$0.isWhitespace } ? error : output
+            return text.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
     @discardableResult
-    public static func run(_ path: String, _ args: [String]) -> (status: Int32, output: String) {
+    public static func run(_ path: String, _ args: [String]) -> Result {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = Pipe()
-        do { try p.run() } catch { return (-1, "") }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        let out = Pipe(), err = Pipe()
+        p.standardOutput = out
+        p.standardError = err
+        do { try p.run() } catch { return Result(status: -1, output: "", error: error.localizedDescription) }
+        // Both at once: a program that fills one pipe while the other is being read would hang.
+        let errors = DataBox(), done = DispatchGroup()
+        DispatchQueue.global().async(group: done) { errors.value = err.fileHandleForReading.readDataToEndOfFile() }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        done.wait()
         p.waitUntilExit()
-        return (p.terminationStatus, String(decoding: data, as: UTF8.self))
+        return Result(status: p.terminationStatus, output: String(decoding: data, as: UTF8.self),
+                      error: String(decoding: errors.value, as: UTF8.self))
+    }
+}
+
+private final class DataBox: @unchecked Sendable { var value = Data() }
+
+/// The sing-box of our service, found by the path of its program: another program's
+/// sing-box, or this app's own short-lived check, is not it. No subprocess.
+enum ServiceProcess {
+    static func isRunning() -> Bool { !pids(path: KitPaths.libexec + "/sing-box").isEmpty }
+
+    static func pids(path: String) -> [pid_t] {
+        let count = proc_listallpids(nil, 0)
+        guard count > 0 else { return [] }
+        var all = [pid_t](repeating: 0, count: Int(count) + 64)   // room for the ones started meanwhile
+        let found = proc_listallpids(&all, Int32(all.count * MemoryLayout<pid_t>.size))
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        return all.prefix(Int(max(found, 0))).filter { pid in
+            proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 && String(cString: buffer) == path
+        }
     }
 }
 
@@ -521,7 +535,7 @@ extension SystemEngine {
             proxy = CompatibilityParsers.systemProxy(d)
         }
 
-        let running = serviceProcessRuns() && ours
+        let running = ServiceProcess.isRunning() && ours
         var busy: [(Int, String?, Int32?)] = []
         let checking = lock.withLock { offlineProbe != nil }
         for port in Self.ports where !(running && port != KitExporter.testPort) && !(checking && port == KitExporter.testPort) && Self.isListening(port) {
@@ -549,11 +563,11 @@ extension SystemEngine {
                 try? FileManager.default.removeItem(atPath: disabled)
                 try FileManager.default.moveItem(atPath: plist, toPath: disabled)
             }
-            if k.sbCommand != nil { try await helperCallPublic { $0.setKitCommand(enabled: false, reply: $1) } }
+            if k.sbCommand != nil { try await helperCall { $0.setKitCommand(enabled: false, reply: $1) } }
         case .foreignSingBox(let label, let system, let pids):
             if let label {
                 if system {
-                    try await helperCallPublic { $0.stopForeignDaemon(label: label, reply: $1) }
+                    try await helperCall { $0.stopForeignDaemon(label: label, reply: $1) }
                 } else {
                     Shell.run("/bin/launchctl", ["bootout", "gui/\(uid)/\(label)"])
                     Shell.run("/bin/launchctl", ["disable", "gui/\(uid)/\(label)"])
@@ -568,16 +582,11 @@ extension SystemEngine {
                 if let app = NSRunningApplication(processIdentifier: pid) { app.terminate() } else { kill(pid, SIGTERM) }
             }
         case .systemProxy:
-            try await helperCallPublic { $0.disableSystemProxies(reply: $1) }
+            try await helperCall { $0.disableSystemProxies(reply: $1) }
         case .routerDNS:
             try await setSystemDNS(["1.1.1.1"])
         case .foreignTunnel, .networkFilter, .tailscale, .portBusy:
             break
         }
-    }
-
-    /// `helperCall` for this extension.
-    func helperCallPublic(_ body: @escaping (BubbleZipHelperProtocol, @escaping (String?) -> Void) -> Void) async throws {
-        try await helperCallBridge(body)
     }
 }

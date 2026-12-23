@@ -124,7 +124,6 @@ struct ConnectionsView: View {
                 if model.busy.contains("sub-\(s.id)") { ProgressView().controlSize(.small) }
                 if active { checkmark }
                 Chevron(down: expanded)
-                    .rotationEffect(.degrees(0))
             }
         }
         .onTapGesture {

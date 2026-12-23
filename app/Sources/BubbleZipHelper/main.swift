@@ -13,12 +13,15 @@ enum HelperError: Error, CustomStringConvertible {
 
 struct Root {
     static let fm = FileManager.default
+    /// Every call comes on its own XPC connection, so without this “off” could run in the
+    /// middle of a start and leave the service on without the wall.
+    static let turn = HelperTurn()
 
     @discardableResult
     static func run(_ path: String, _ args: [String], allowFail: Bool = false) throws -> String {
         let r = Shell.run(path, args)
         if r.status != 0 && !allowFail {
-            throw HelperError.step("\((path as NSString).lastPathComponent) \(args.joined(separator: " ")) failed: \(r.output.prefix(300))")
+            throw HelperError.step("\((path as NSString).lastPathComponent) \(args.joined(separator: " ")) failed: \(r.reason.prefix(300))")
         }
         return r.output
     }
@@ -29,8 +32,16 @@ struct Root {
             throw HelperError.step("cannot write \(path)")
         }
         try run("/usr/sbin/chown", ["\(owner):\(group)", tmp])
-        if fm.fileExists(atPath: path) { try fm.removeItem(atPath: path) }
-        try fm.moveItem(atPath: tmp, toPath: path)
+        try replace(path, with: tmp)
+    }
+
+    /// In one step: at any moment, a power cut included, either the old or the new file is there.
+    static func replace(_ path: String, with new: String) throws {
+        guard rename(new, path) == 0 else {
+            let why = String(cString: strerror(errno))
+            try? fm.removeItem(atPath: new)
+            throw HelperError.step("cannot write \(path) (\(why))")
+        }
     }
 
     static func mkdir(_ path: String, mode: Int) throws {
@@ -44,7 +55,7 @@ struct Root {
     }
 
     static func waitTun(_ tries: Int = 30) -> Bool {
-        for _ in 0..<tries {
+        for _ in 0..<tries where !turn.offIsWaiting {
             if Shell.run("/sbin/ifconfig", [KitPaths.tunInterface]).status == 0 { return true }
             Thread.sleep(forTimeInterval: 0.5)
         }
@@ -92,7 +103,7 @@ struct Root {
             try write(try xray.encoded(), to: xrayCandidate, mode: 0o600)
             let check = Shell.run("/bin/bash", [KitPaths.libexec + "/run-xray.sh", xrayCandidate, "test"])
             guard check.status == 0 else {
-                throw HelperError.step("Xray rejected the XHTTP servers: \(check.output.suffix(300))")
+                throw HelperError.step("Xray rejected the XHTTP servers: \(check.reason.suffix(300))")
             }
         }
         let prepared = try prepareConfig(try service.singBox.encoded())
@@ -104,17 +115,19 @@ struct Root {
             let check = Shell.run(bin, ["check", "-c", candidate])
             guard check.status == 0 else {
                 try? fm.removeItem(atPath: candidate)
-                throw HelperError.step("sing-box rejected the config: \(check.output.prefix(400))")
+                throw HelperError.step("sing-box rejected the config: \(check.reason.prefix(400))")
             }
         }
         let dst = KitPaths.support + "/config.json"
         let old = fm.contents(atPath: dst).flatMap { try? JSONValue.parse($0) }
         let oldXray = fm.contents(atPath: KitPaths.xrayConfig).flatMap { try? JSONValue.parse($0) }
         let new = try JSONValue.parse(prepared)
-        if fm.fileExists(atPath: dst) { try fm.removeItem(atPath: dst) }
-        try fm.moveItem(atPath: candidate, toPath: dst)
-        if fm.fileExists(atPath: KitPaths.xrayConfig) { try fm.removeItem(atPath: KitPaths.xrayConfig) }
-        if service.xray != nil { try fm.moveItem(atPath: xrayCandidate, toPath: KitPaths.xrayConfig) }
+        try replace(dst, with: candidate)
+        if service.xray != nil {
+            try replace(KitPaths.xrayConfig, with: xrayCandidate)
+        } else if fm.fileExists(atPath: KitPaths.xrayConfig) {
+            try fm.removeItem(atPath: KitPaths.xrayConfig)
+        }
         guard let old, oldXray == service.xray else { return true }
         return !KitExporter.differsOnlyInServer(old, new)
     }
@@ -304,14 +317,12 @@ struct Root {
         if !hasAnchor { out += "\n# sing-box global kill-switch\n\(anchor)\n" }
         if !hasLoad { out += "\(load)\n" }
         let tmp = KitPaths.pfConf + ".bubblezip"
-        try out.write(toFile: tmp, atomically: true, encoding: .utf8)
+        try write(Data(out.utf8), to: tmp, mode: 0o644)
         guard Shell.run("/sbin/pfctl", ["-nf", tmp]).status == 0 else {
             try? fm.removeItem(atPath: tmp)
             throw HelperError.step("pf did not accept the updated pf.conf; nothing changed")
         }
-        try fm.removeItem(atPath: KitPaths.pfConf)
-        try fm.moveItem(atPath: tmp, toPath: KitPaths.pfConf)
-        try run("/usr/sbin/chown", ["root:wheel", KitPaths.pfConf])
+        try replace(KitPaths.pfConf, with: tmp)
         try run("/sbin/pfctl", ["-f", KitPaths.pfConf], allowFail: true)
         return true
     }
@@ -389,12 +400,13 @@ struct Root {
     static func liveCheck() -> Bool {
         // The proxy probe first; a VPN-only setup has just the second one.
         for _ in 0..<3 {
-            for port in [KitExporter.probeProxyPort, KitExporter.probeVPNPort] {
+            for port in [KitExporter.probeProxyPort, KitExporter.probeVPNPort] where !turn.offIsWaiting {
                 let code = Shell.run("/usr/bin/curl", ["-s", "-o", "/dev/null", "-w", "%{http_code}", "--noproxy", "",
                                                        "-x", "socks5h://127.0.0.1:\(port)",
                                                        "--max-time", "10", KitPaths.liveCheckURL]).output
                 if code == "204" { return true }
             }
+            if turn.offIsWaiting { break }
             Thread.sleep(forTimeInterval: 2)
         }
         return false
@@ -557,8 +569,8 @@ struct Root {
             let anchorTmp = KitPaths.support + "/anchor.candidate"
             try write(Data(KitPaths.killSwitchRules.utf8), to: anchorTmp, mode: 0o644)
             guard Shell.run("/sbin/pfctl", ["-nf", anchorTmp]).status == 0 else { throw HelperError.step("pf rules are invalid") }
-            try? fm.removeItem(atPath: KitPaths.anchorFile)
-            try fm.moveItem(atPath: anchorTmp, toPath: KitPaths.anchorFile)
+            try? fm.removeItem(atPath: anchorTmp)
+            try write(Data(KitPaths.killSwitchRules.utf8), to: KitPaths.anchorFile, mode: 0o644)
             try installWallFiles()
             try ensureAnchorLines()
             try wallUp()
@@ -612,10 +624,9 @@ struct Root {
                 .filter { !$0.contains(KitPaths.label) && $0 != "# sing-box global kill-switch" }
                 .joined(separator: "\n")
             let tmp = KitPaths.pfConf + ".bubblezip"
-            try cleaned.write(toFile: tmp, atomically: true, encoding: .utf8)
+            try write(Data(cleaned.utf8), to: tmp, mode: 0o644)
             if Shell.run("/sbin/pfctl", ["-nf", tmp]).status == 0 {
-                try fm.removeItem(atPath: KitPaths.pfConf)
-                try fm.moveItem(atPath: tmp, toPath: KitPaths.pfConf)
+                try replace(KitPaths.pfConf, with: tmp)
                 _ = Shell.run("/sbin/pfctl", ["-f", KitPaths.pfConf])
             } else {
                 try? fm.removeItem(atPath: tmp)
@@ -653,8 +664,9 @@ final class Helper: NSObject, BubbleZipHelperProtocol {
         URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().path == KitPaths.helperInstalledBinary
     }
 
-    private func guarded(_ reply: @escaping (String?) -> Void, _ body: () throws -> Void) {
-        do { try body(); reply(nil) } catch { reply(String(describing: error)) }
+    /// One step at a time, in full.
+    private func guarded(_ reply: @escaping (String?) -> Void, off: Bool = false, _ body: () throws -> Void) {
+        do { try Root.turn.take(off: off, body); reply(nil) } catch { reply(String(describing: error)) }
     }
 
     func version(reply: @escaping (String) -> Void) { reply("1") }
@@ -678,7 +690,7 @@ final class Helper: NSObject, BubbleZipHelperProtocol {
     }
 
     func stop(reply: @escaping (String?) -> Void) {
-        guarded(reply) { Root.protectionOff() }
+        guarded(reply, off: true) { Root.protectionOff() }
     }
 
     func apply(config: Data, reply: @escaping (String?) -> Void) {
@@ -762,7 +774,7 @@ final class Helper: NSObject, BubbleZipHelperProtocol {
     }
 
     func uninstall(reply: @escaping (String?) -> Void) {
-        guarded(reply) { try Root.uninstall() }
+        guarded(reply, off: true) { try Root.uninstall() }
         // A helper installed by the .pkg removes itself too, after answering.
         if Helper.installedByPackage {
             DispatchQueue.global().asyncAfter(deadline: .now() + 1) {

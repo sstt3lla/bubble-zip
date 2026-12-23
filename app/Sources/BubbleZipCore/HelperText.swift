@@ -6,6 +6,7 @@ enum HelperText {
     private static let patterns = [
         "%@ %@ failed: %@",
         "cannot write %@",
+        "cannot write %@ (%@)",
         "rule database %@ is missing or has a bad name",
         "Xray rejected the XHTTP servers: %@",
         "sing-box rejected the config: %@",
