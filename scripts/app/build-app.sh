@@ -8,14 +8,14 @@
 #   BZ_ARCHS           architectures (default "arm64 x86_64": one universal app)
 #   BZ_UPDATE_REPO     GitHub "owner/repo" for update checks (default sstt3lla/bubble-zip)
 #   BZ_LINKS_ACTIVE    "false" turns updates and preset downloads off (default "true")
-#   BZ_VERSION         marketing version (default 2.6.2), BZ_BUILD build number
+#   BZ_VERSION         marketing version (default 2.7.1), BZ_BUILD build number
 set -euo pipefail
 CONFIG="${1:-release}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PKG="${ROOT}/app"
 OUT="${ROOT}/build"
 APP="${OUT}/Bubble Zip.app"
-VERSION="${BZ_VERSION:-2.6.2}"
+VERSION="${BZ_VERSION:-2.7.1}"
 BUILD="${BZ_BUILD:-1}"
 if [ -z "${SDKROOT:-}" ]; then
     if [ -d "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" ]; then

@@ -136,13 +136,16 @@ extension AppModel {
         do {
             let parsed = try await loadServers(from: link)
             let oldNames = Set(sub.servers.map(\.name))
+            let oldOutbounds = ((try? secrets.get(sub.outboundsSecretKey)) ?? nil)
+                .flatMap { try? JSONValue.parse(Data($0.utf8)).objectValue } ?? [:]
             try secrets.set(sub.outboundsSecretKey, String(decoding: try JSONValue.object(parsed.outbounds).encoded(pretty: false), as: UTF8.self))
             guard let i = data.subscriptions.firstIndex(where: { $0.id == id }) else { return }
-            data.subscriptions[i].servers = parsed.servers
-            data.subscriptions[i].lastUpdated = Date()
-            if case .server(let chosen) = data.subscriptions[i].selection, !parsed.servers.contains(where: { $0.id == chosen && $0.isSupported }) {
-                data.subscriptions[i].selection = .automatic
-            }
+            var updated = data.subscriptions[i]
+            let old = updated.servers
+            let moved = updated.replaceServers(parsed.servers, outbounds: parsed.outbounds, oldOutbounds: oldOutbounds)
+            updated.lastUpdated = Date()
+            data.subscriptions[i] = updated
+            serversMoved(moved, from: old, in: id)
             let added = parsed.servers.filter { $0.isSupported && !oldNames.contains($0.name) }
             if !added.isEmpty, data.settings.notifyNewServers, quiet {
                 notifier?.newServers(subscription: sub.name, count: added.count)
@@ -179,15 +182,20 @@ extension AppModel {
                          confirmTitle: L("Delete"), destructive: true) { [weak self] in self?.deleteSubscription(s.id) }
     }
 
-    /// Server choice: switched live through the Clash API when the selector is
-    /// already in the config, so connections are not dropped by a restart.
-    func selectServer(_ selection: ServerSelection, in subscriptionID: UUID) {
+    /// Server choice: switched live through the Clash API, so sing-box is not restarted.
+    /// The config on disk gets the choice too, for the next start.
+    /// `cleanest`: the automatic choice goes by the IP score instead of the speed.
+    func selectServer(_ selection: ServerSelection, cleanest: Bool = false, in subscriptionID: UUID) {
         guard let i = data.subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
-        let live = snapshot.serviceRunning && data.activeVPNID == subscriptionID
-        data.subscriptions[i].selection = selection
-        if live {
-            let target: String = { if case .server(let s) = selection { return s }; return KitExporter.vpnFastestTag }()
-            Task { try? await engine.selectServer(target, group: KitExporter.vpnTag) }
+        let live = canSwitchLive && data.activeVPNID == subscriptionID
+        var sub = data.subscriptions[i]
+        sub.selection = selection
+        sub.prefersCleanestStored = cleanest ? true : nil
+        data.subscriptions[i] = sub
+        guard live else { return }
+        Task {
+            await followSelection(now: true)
+            if sub.choosesCleanest { await refreshIPScores() }
         }
     }
 
@@ -549,9 +557,12 @@ extension AppModel {
         case "dns-reset": world.systemDNS = ["192.168.1.1"]
         case "other-vpn": world.otherVPN = "Another VPN is active (utun5)"
         case "update": world.latestVersion = "9.0"; world.latestNotes = SandboxWorld.demo.latestNotes
-        case "service-stopped": world.running = false; world.wallLoaded = false
+        case "service-stopped": world.running = false
+        case "wall-down": world.wallLoaded = false
         case "not-installed":
             world.installed = false; world.running = false; world.wallLoaded = false
+        case "cleanest":
+            if let i = data.subscriptions.firstIndex(where: { $0.id == data.activeVPNID }) { data.subscriptions[i].prefersCleanestStored = true }
         case "ip-flagged": world.proxyIPFlagged = true
         case "conflicts":
             data = AppModel.newUserData()

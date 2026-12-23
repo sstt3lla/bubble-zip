@@ -8,7 +8,9 @@ public enum AppLanguage: String, CaseIterable, Codable, Sendable, Identifiable {
     public var locale: Locale { Locale(identifier: rawValue) }
 
     public static var system: AppLanguage {
-        (Locale.preferredLanguages.first ?? "en").hasPrefix("ru") ? .ru : .en
+        // The Mac's own list: the app's copy of it is overridden by an earlier choice.
+        let mac = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["AppleLanguages"] as? [String]
+        return ((mac ?? Locale.preferredLanguages).first ?? "en").hasPrefix("ru") ? .ru : .en
     }
 }
 
@@ -19,12 +21,21 @@ public enum Localizer {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cached: (AppLanguage, Bundle)?
 
-    public static var language: AppLanguage {
-        get { current.0 }
+    /// The language in use.
+    public static var language: AppLanguage { current.0 }
+
+    /// The language the user chose; nil follows the Mac.
+    public static var choice: AppLanguage? {
+        get { UserDefaults.standard.string(forKey: key).flatMap(AppLanguage.init(rawValue:)) }
         set {
-            UserDefaults.standard.set(newValue.rawValue, forKey: key)
             // System parts of the app (menus, dialogs) follow after the next launch.
-            UserDefaults.standard.set([newValue.rawValue], forKey: "AppleLanguages")
+            if let newValue {
+                UserDefaults.standard.set(newValue.rawValue, forKey: key)
+                UserDefaults.standard.set([newValue.rawValue], forKey: "AppleLanguages")
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+                UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+            }
             lock.withLock { cached = nil }
         }
     }

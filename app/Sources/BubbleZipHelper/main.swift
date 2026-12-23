@@ -78,7 +78,10 @@ struct Root {
         return try cfg.encoded()
     }
 
-    static func installConfig(_ data: Data) throws {
+    /// Returns false when the running sing-box can keep running: only the chosen VPN
+    /// server differs, and the app switches that live.
+    @discardableResult
+    static func installConfig(_ data: Data) throws -> Bool {
         let service = try ServiceConfig(decoding: data)
         // Xray first: if it refuses its half, nothing has changed yet.
         let xrayCandidate = KitPaths.support + "/xray.candidate.json"
@@ -105,10 +108,15 @@ struct Root {
             }
         }
         let dst = KitPaths.support + "/config.json"
+        let old = fm.contents(atPath: dst).flatMap { try? JSONValue.parse($0) }
+        let oldXray = fm.contents(atPath: KitPaths.xrayConfig).flatMap { try? JSONValue.parse($0) }
+        let new = try JSONValue.parse(prepared)
         if fm.fileExists(atPath: dst) { try fm.removeItem(atPath: dst) }
         try fm.moveItem(atPath: candidate, toPath: dst)
         if fm.fileExists(atPath: KitPaths.xrayConfig) { try fm.removeItem(atPath: KitPaths.xrayConfig) }
         if service.xray != nil { try fm.moveItem(atPath: xrayCandidate, toPath: KitPaths.xrayConfig) }
+        guard let old, oldXray == service.xray else { return true }
+        return !KitExporter.differsOnlyInServer(old, new)
     }
 
     // MARK: Xray (XHTTP servers)
@@ -676,8 +684,8 @@ final class Helper: NSObject, BubbleZipHelperProtocol {
     func apply(config: Data, reply: @escaping (String?) -> Void) {
         guarded(reply) {
             try Root.refreshService()
-            try Root.installConfig(config)
-            if Root.serviceLoaded {
+            let needsRestart = try Root.installConfig(config)
+            if needsRestart, Root.serviceLoaded {
                 try Root.wallServiceOn()
                 try Root.xraySync()
                 try Root.run("/bin/launchctl", ["kickstart", "-k", "system/\(KitPaths.label)"])
@@ -692,6 +700,7 @@ final class Helper: NSObject, BubbleZipHelperProtocol {
             if Root.serviceLoaded {
                 try Root.wallUp()
                 if repaired { _ = Shell.run("/sbin/pfctl", ["-F", "states"]) }
+                guard Root.wallHolds() else { throw HelperError.step("The wall did not load. Nothing is protected yet.") }
             }
         }
     }
@@ -729,7 +738,9 @@ final class Helper: NSObject, BubbleZipHelperProtocol {
         }
     }
 
+    /// Zero unless pf really uses the rules: they can be loaded while pf itself is off.
     func wallRuleCount(reply: @escaping (Int) -> Void) {
+        guard Root.wallHolds() else { reply(0); return }
         let out = Shell.run("/sbin/pfctl", ["-a", KitPaths.label, "-sr"]).output
         reply(out.split(separator: "\n").count)
     }

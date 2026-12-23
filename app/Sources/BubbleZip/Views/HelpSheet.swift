@@ -2,13 +2,12 @@ import AppKit
 import BubbleZipCore
 import SwiftUI
 
-/// RU | EN at the top right of the window and on the first page of the setup.
+/// RU | EN on the first page of the setup. Later the language is in Settings → Preferences.
 struct LanguageSwitch: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        @Bindable var model = model
-        Picker("", selection: $model.language) {
+        Picker("", selection: Binding(get: { model.language }, set: { model.languageChoice = $0 })) {
             ForEach(AppLanguage.allCases, id: \.self) { Text($0.rawValue.uppercased()).tag($0) }
         }
         .pickerStyle(.segmented)
@@ -17,19 +16,6 @@ struct LanguageSwitch: View {
         .fixedSize()
         .help(L("Language"))
         .accessibilityLabel(L("Language"))
-    }
-}
-
-struct HelpButton: View {
-    @State private var open = false
-
-    var body: some View {
-        Button("?") { open = true }
-            .capsuleButton()
-            .controlSize(.small)
-            .help(L("How to use Bubble Zip"))
-            .accessibilityLabel(L("How to use Bubble Zip"))
-            .sheet(isPresented: $open) { HelpSheet() }
     }
 }
 

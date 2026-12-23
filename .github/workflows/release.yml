@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to build (for example 2.6.2)"
+        description: "Version to build (for example 2.7.1)"
         required: true
-        default: "2.6.2"
+        default: "2.7.1"
       publish_release:
         description: "Publish GitHub Release for this version"
         type: boolean

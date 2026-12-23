@@ -60,9 +60,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center?.add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
     }
 
-    func leakReset() {
+    /// `byUpdate`: the line in pf.conf is gone, which only a macOS update does.
+    func leakReset(byUpdate: Bool) {
         post(id: "leak", title: L("Leak Protection Was Reset"),
-             body: L("A macOS update replaced the firewall settings. If the proxy drops, traffic could leak."), category: Category.leak)
+             body: byUpdate ? L("A macOS update replaced the firewall settings. If the proxy drops, traffic could leak.")
+                : L("The wall is not up: traffic can go around the proxy and VPN."), category: Category.leak)
     }
 
     func connectionLost(reason: String, alternative: String?) {

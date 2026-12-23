@@ -103,7 +103,7 @@ public enum AgentTools {
                       "duration": str("For pause", ["15m", "1h", "restart", "manual"]),
                       "proxy_id": str("For use_proxy"),
                       "subscription_id": str("For use_vpn and select_server"),
-                      "server_id": str("For select_server: a server id, or automatic"),
+                      "server_id": str("For select_server: a server id, automatic (the fastest) or cleanest (the best IP score)"),
                   ], required: ["action", "reason"])),
     ]
 }
@@ -121,7 +121,7 @@ public enum AgentGuide {
     ## What it is
     Bubble Zip sends all traffic of this Mac through a virtual interface into sing-box, which sends each connection to one **route**:
     - **proxy** — the active proxy (SOCKS5/HTTP);
-    - **vpn** — the active VPN subscription (VLESS); its server is chosen automatically (fastest) or pinned;
+    - **vpn** — the active VPN subscription (VLESS); its server is chosen automatically (the fastest or the cleanest by IP score) or pinned;
     - **direct** — no proxy;
     - **block** — the connection is refused.
 

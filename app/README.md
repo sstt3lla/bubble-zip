@@ -29,7 +29,7 @@ The result is `build/Bubble Zip.app`. Options (environment):
 | `CODESIGN_IDENTITY` | `-` (ad hoc) | `Developer ID Application: …` for a release; turns on the hardened runtime |
 | `SING_BOX_BIN` | — | a sing-box binary to ship inside the app (`Contents/Resources/sing-box`); without it the app uses Homebrew's |
 | `BZ_UPDATE_REPO` | `sstt3lla/bubble-zip` | GitHub `owner/repo` whose releases the app checks for updates |
-| `BZ_VERSION`, `BZ_BUILD` | `2.6.2`, `1` | marketing version and build number |
+| `BZ_VERSION`, `BZ_BUILD` | `2.7.1`, `1` | marketing version and build number |
 | `BZ_LINKS_ACTIVE` | `true` | GitHub links for updates and presets; `false` = placeholders that explain they are not active yet |
 | `BZ_ARCHS` | `arm64 x86_64` | architectures of the app |
 

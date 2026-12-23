@@ -14,28 +14,32 @@ struct AgentsSection: View {
         FormSection(title: L("AI Agents"),
                     footer: L("Agents see your rules, traffic and logs, never passwords, links, keys or server addresses — Bubble Zip replaces them before answering. Agents can't turn protection on or off, pause it or switch modes and connections: they can only ask, and you approve on Home. Every change is listed in Activity and can be undone.")) {
             FormRow(title: L("Allow AI agents"), subtitle: L("Through the Bubble Zip MCP server on this Mac"),
-                    icon: "filled/bolt", tint: Theme.purple) {
+                    icon: "outline/robot", tint: Theme.purple) {
                 Toggle("", isOn: Binding(get: { model.data.settings.agentsAllowed },
                                          set: { model.data.settings.agentsAllowed = $0; model.syncAgentServer() }))
                     .labelsHidden().toggleStyle(.switch)
             }
             if model.data.settings.agentsAllowed {
                 RowDivider(iconInset: true)
-                FormRow(title: L("Agents can"), subtitle: L("Protection itself: only with your approval")) {
+                FormRow(title: L("Agents can"), subtitle: L("Protection itself: only with your approval"),
+                        icon: "filled/key", tint: Theme.orange) {
                     RowPicker(selection: $model.data.settings.agentPermission,
                               options: AgentPermission.allCases.map { ($0, $0.title) })
                 }
-                RowDivider()
-                FormRow(title: L("Connect an agent"), subtitle: L("Claude Code, Codex, Claude Desktop, Cursor")) {
+                RowDivider(iconInset: true)
+                FormRow(title: L("Connect an agent"), subtitle: L("Claude Code, Codex, Claude Desktop, Cursor"),
+                        icon: "outline/plug-connected", tint: Theme.blue) {
                     Button(L("Set Up…")) { showConnect = true }.capsuleButton()
                 }
-                RowDivider()
-                FormRow(title: L("Instructions for agents"), subtitle: L("Built in; agents read them when they connect")) {
+                RowDivider(iconInset: true)
+                FormRow(title: L("Instructions for agents"), subtitle: L("Built in; agents read them when they connect"),
+                        icon: "filled/book", tint: Theme.teal) {
                     Button(L("Show…")) { showGuide = true }.capsuleButton()
                 }
-                RowDivider()
+                RowDivider(iconInset: true)
                 FormRow(title: L("Activity"), subtitle: model.agentActivity.isEmpty ? L("No changes by agents yet")
-                        : L("Changes: \(model.agentActivity.count) · last \(ConnectionsView.relative(model.agentActivity[0].date))")) {
+                        : L("Changes: \(model.agentActivity.count) · last \(ConnectionsView.relative(model.agentActivity[0].date))"),
+                        icon: "outline/history", tint: Theme.gray) {
                     Button(L("Show…")) { showActivity = true }.capsuleButton()
                 }
             }

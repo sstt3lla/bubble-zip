@@ -51,6 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let a = model.options.appearance {
             NSApp.appearance = NSAppearance(named: a == "dark" ? .darkAqua : .aqua)
+        } else {
+            model.theme.apply()
         }
         let sandbox = model.engine as? SandboxEngine
         notifier = Notifier(model: model, sandboxLog: sandbox.map { e in { line in e.mutate { $0.actions.append("[sandbox] \(line)") } } })

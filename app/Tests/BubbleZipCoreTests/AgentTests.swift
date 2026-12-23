@@ -208,6 +208,28 @@ final class FakeHost: AgentHost {
         #expect(b["echo"] == "call")
     }
 
+    /// An agent that leaves before the answer must not end the app (SIGPIPE).
+    @Test(arguments: [0, 100]) func agentThatLeavesEarly(pause: Int) async throws {
+        let path = "/tmp/bz-test-\(UUID().uuidString.prefix(8)).sock"
+        let server = AgentSocketServer(path: path) { req in
+            try? await Task.sleep(for: .milliseconds(200))
+            return ["echo": req["method"] ?? .null]
+        }
+        try server.start()
+        defer { server.stop() }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        var addr = try #require(AgentSocket.address(path))
+        let connected = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        try #require(connected == 0)
+        #expect(AgentSocket.writeAll(Data("{\"method\":\"call\"}\n".utf8), to: fd))
+        try await Task.sleep(for: .milliseconds(pause))   // 0: gone before the server accepts it
+        close(fd)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(try AgentSocketClient(path: path).send(["method": "again"])["echo"] == "again")
+    }
+
     @Test func mcpProtocol() throws {
         var forwarded: [JSONValue] = []
         let mcp = MCPServer(version: "2.0.1") { req in

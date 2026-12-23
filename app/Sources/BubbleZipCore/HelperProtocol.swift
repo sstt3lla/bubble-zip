@@ -116,20 +116,31 @@ public enum KitPaths {
     """
 
     /// The first thing at boot: pf on, the anchor lines in pf.conf, the rules loaded and
-    /// the connections opened before them dropped. A failed run is repeated by launchd.
-    public static let wallScript = """
+    /// the connections opened before them dropped. A failed run is repeated by launchd
+    /// every few seconds, so connections are dropped only by a run that succeeds, and
+    /// only when the wall was not standing before it.
+    /// A raw string: in a plain one `\"` loses its backslash and the shell its quotes.
+    public static let wallScript = #"""
     #!/bin/bash
     # Entry point of com.local.singbox.wall (installed by Bubble Zip).
     set -u
     LABEL="com.local.singbox"
     RULES="/etc/pf.anchors/com.local.singbox"
     CONF="/etc/pf.conf"
+    PFCTL="/sbin/pfctl"
+    has_anchor() { "${PFCTL}" -sr 2>/dev/null | /usr/bin/grep -qF "anchor \"${LABEL}\""; }
+    holds() {
+        "${PFCTL}" -s info 2>/dev/null | /usr/bin/grep -qF "Status: Enabled" && has_anchor \
+            && "${PFCTL}" -a "${LABEL}" -sr 2>/dev/null | /usr/bin/grep -qF "block drop out quick inet all"
+    }
     [ -f "${RULES}" ] || exit 0
+    STOOD=no
+    holds && STOOD=yes
     if ! /usr/bin/grep -q "^anchor \"${LABEL}\"" "${CONF}" || ! /usr/bin/grep -q "^load anchor \"${LABEL}\"" "${CONF}"; then
         TMP="${CONF}.bubblezip"
         /usr/bin/grep -v "${LABEL}" "${CONF}" > "${TMP}" || true
-        printf '\\nanchor "%s"\\nload anchor "%s" from "%s"\\n' "${LABEL}" "${LABEL}" "${RULES}" >> "${TMP}"
-        if /sbin/pfctl -nf "${TMP}" >/dev/null 2>&1; then
+        printf '\nanchor "%s"\nload anchor "%s" from "%s"\n' "${LABEL}" "${LABEL}" "${RULES}" >> "${TMP}"
+        if "${PFCTL}" -nf "${TMP}" >/dev/null 2>&1; then
             /usr/sbin/chown root:wheel "${TMP}"
             /bin/chmod 644 "${TMP}"
             /bin/mv -f "${TMP}" "${CONF}"
@@ -137,16 +148,14 @@ public enum KitPaths {
             /bin/rm -f "${TMP}"
         fi
     fi
-    /sbin/pfctl -E >/dev/null 2>&1
-    /sbin/pfctl -a "${LABEL}" -f "${RULES}" >/dev/null 2>&1 || exit 1
-    if ! /sbin/pfctl -sr 2>/dev/null | /usr/bin/grep -q "anchor \"${LABEL}\""; then
-        /sbin/pfctl -f "${CONF}" >/dev/null 2>&1
-    fi
-    /sbin/pfctl -F states >/dev/null 2>&1
-    /sbin/pfctl -sr 2>/dev/null | /usr/bin/grep -q "anchor \"${LABEL}\"" || exit 1
+    "${PFCTL}" -E >/dev/null 2>&1
+    "${PFCTL}" -a "${LABEL}" -f "${RULES}" >/dev/null 2>&1 || exit 1
+    has_anchor || "${PFCTL}" -f "${CONF}" >/dev/null 2>&1
+    has_anchor || exit 1
+    [ "${STOOD}" = yes ] || "${PFCTL}" -F states >/dev/null 2>&1
     exit 0
 
-    """
+    """#
 
     public static let rescueScriptText = """
     #!/bin/bash

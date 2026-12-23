@@ -119,6 +119,8 @@ enum Theme {
     static let red = Color(nsColor: .systemRed)
     static let purple = Color(nsColor: .systemPurple)
     static let gray = Color(nsColor: .systemGray)
+    static let indigo = Color(nsColor: .systemIndigo)
+    static let teal = Color(nsColor: .systemTeal)
     static let yellow = Color(nsColor: .systemYellow)
 
     static func routeColor(_ r: RouteTarget) -> Color {

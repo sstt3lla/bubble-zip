@@ -7,8 +7,10 @@ public struct SystemSnapshot: Equatable, Sendable {
     public var serviceInstalled = false
     public var serviceRunning = false
     public var tunUp = false
-    /// The pf anchor has rules loaded (the wall is up).
+    /// pf is on and holds the wall's rules, as the helper read them from pf.
     public var wallLoaded = false
+    /// The helper looked and the wall is not there. No answer is not the same: then both are false.
+    public var wallMissing = false
     /// `/etc/pf.conf` still has the anchor line; a macOS update can remove it.
     public var anchorInPFConf = true
     public var systemDNS: [String] = []
@@ -134,7 +136,8 @@ public protocol ProtectionEngine: AnyObject, Sendable {
     func start(config: Data) async throws
     /// Service off, wall down (`sb off`). Never one without the other.
     func stop() async throws
-    /// New config, service restarted, wall stays up (`sb reload`).
+    /// New config, wall stays up (`sb reload`). The service restarts, unless only the chosen
+    /// VPN server differs: that one is switched live.
     func apply(config: Data) async throws
     /// Puts the anchor line back into /etc/pf.conf and reloads the wall.
     func repairLeakProtection() async throws
@@ -168,6 +171,9 @@ public protocol ProtectionEngine: AnyObject, Sendable {
     func fetchSubscription(_ url: URL, deviceID: String) async throws -> Data
     /// GET through one connection only (the probe ports), for the IP score.
     func probe(_ url: URL, via route: RouteTarget) async throws -> Data
+    /// The same through one VPN server that need not be in use. One server at a time.
+    func beginServerProbe(_ server: String) async throws
+    func probeServer(_ url: URL) async throws -> Data
     /// While protection is off there is no connection to probe through. This
     /// starts a short-lived sing-box as the user (local port only, no system
     /// changes) from a test config, and `probe` then goes through it.
