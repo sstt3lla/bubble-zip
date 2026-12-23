@@ -18,9 +18,12 @@ struct SecretInput: View {
     var focused: FocusState<Bool>.Binding
 
     var body: some View {
-        SecureField("", text: $text, prompt: Text(prompt))
+        // One font for the field, empty or not; only the prompt has its own. A font that
+        // changes with the first letter does not reach the open editor: the dots stayed
+        // wider than the letters above them, and the caret ran away to the right.
+        SecureField("", text: $text, prompt: Text(prompt).font(trailing ? Theme.Font.body : Theme.Font.mono))
             .textFieldStyle(.plain)
-            .font(text.isEmpty && trailing ? Theme.Font.body : Theme.Font.mono)
+            .font(Theme.Font.mono)
             .multilineTextAlignment(trailing ? .trailing : .leading)
             // The dots give way to the letters drawn above them.
             .foregroundStyle(revealed && !text.isEmpty ? Color.clear : Theme.labelPrimary)
@@ -47,20 +50,45 @@ struct RevealButton: View {
 
     var body: some View {
         HStack(spacing: Theme.Gap.inlineSm) {
-            if revealed {
-                Button { SecretClipboard.copy(value()) } label: {
-                    Icon("outline/copy", size: 14).foregroundStyle(Theme.labelSecondary)
-                }
-                .help(L("Copy. The clipboard is cleared after 30 seconds"))
-                .accessibilityLabel(L("Copy \(title)"))
-            }
+            if revealed { CopySecretButton(title: title, value: value) }
             Button { revealed.toggle() } label: {
-                Icon(revealed ? "outline/eye" : "outline/eye-off", size: 14).foregroundStyle(Theme.labelSecondary)
+                Icon(revealed ? "filled/eye" : "outline/eye-off", size: 14).foregroundStyle(Theme.labelSecondary)
             }
             .help(revealed ? L("Hide") : L("Show. Screenshots and screen sharing do not see it"))
             .accessibilityLabel(revealed ? L("Hide \(title)") : L("Show \(title)"))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Copies a secret; for 2 s the icon says that it is done (as in Support).
+struct CopySecretButton: View {
+    let title: String
+    let value: () -> String
+    @State private var copied: Bool
+    @State private var reset: Task<Void, Never>?
+
+    init(title: String, value: @escaping () -> String, copied: Bool = false) {
+        self.title = title
+        self.value = value
+        _copied = State(initialValue: copied)
+    }
+
+    var body: some View {
+        Button {
+            SecretClipboard.copy(value())
+            copied = true
+            reset?.cancel()
+            reset = Task {
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { copied = false }
+            }
+        } label: {
+            Icon(copied ? "filled/circle-check" : "filled/copy", size: 14)
+                .foregroundStyle(copied ? Theme.labelPrimary : Theme.labelSecondary)
+        }
+        .help(copied ? L("Copied") : L("Copy. The clipboard is cleared after 30 seconds"))
+        .accessibilityLabel(copied ? L("Copied") : L("Copy \(title)"))
     }
 }
 

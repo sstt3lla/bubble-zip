@@ -1,4 +1,4 @@
-## What's new in 2.8.0
+## What's new in 2.7.4
 
 - The IP score can be trusted: one address always has one score, a service that did not answer no longer changes it, and a rented address range no longer loses points for the country it is registered in
 - “Check Again” always works: for every proxy and every VPN server, in use or not. It ends with a score or with the reason. The details always open below the score

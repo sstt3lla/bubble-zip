@@ -731,7 +731,7 @@
 "The saved address or password of %@ is not in the Keychain, so nothing was changed. Open Connections and enter it again." = "Сохранённого адреса или пароля для «%@» нет в Связке ключей, поэтому ничего не изменено. Открой «Подключения» и введи их снова.";
 "Saved passwords are not available" = "Сохранённые пароли недоступны";
 
-/* 2.8.0 */
+/* 2.7.4 */
 "Selection" = "Выбор";
 "Click a server in the list to use it" = "Нажми на сервер в списке, чтобы пользоваться им";
 "Copy. The clipboard is cleared after 30 seconds" = "Скопировать. Буфер очистится через 30 секунд";

@@ -142,7 +142,7 @@ import Testing
         #expect(IPPassport.rescored(old, expectHosting: false).score == new.score)
     }
 
-    /// The mode was called "mixed" before 2.8.0.
+    /// The mode was called "mixed" before 2.7.4.
     @Test func theOldNameOfSplitIsRead() throws {
         #expect(try JSONDecoder().decode([RoutingMode].self, from: Data("[\"mixed\",\"split\",\"vpn\"]".utf8)) == [.split, .split, .vpn])
         #expect(RoutingMode(name: "mixed") == .split)
