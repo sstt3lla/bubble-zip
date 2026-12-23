@@ -149,7 +149,7 @@ public struct KitExporter {
         return conditions.contains(where: { item[$0] != nil }) ? .object(item) : nil
     }
 
-    /// The kit's rule list for the Mixed mode: rule sets from top to bottom.
+    /// The kit's rule list for the Split mode: rule sets from top to bottom.
     public static func kitRules(_ routing: RoutingSettings) -> [JSONValue] {
         var out: [JSONValue] = []
         for set in routing.ruleSets where set.isEnabled {
@@ -244,7 +244,7 @@ public struct KitExporter {
         case .vpn:
             guard hasVPN else { throw ExportError.noVPN }
             defaultOutbound = Self.vpnTag; rules = []
-        case .mixed, .off:
+        case .split, .off:
             defaultOutbound = Self.outboundTag(data.routing.defaultRoute)
             if defaultOutbound == Self.proxyTag, !hasProxy { throw ExportError.noProxy }
             if defaultOutbound == Self.vpnTag, !hasVPN { throw ExportError.noVPN }

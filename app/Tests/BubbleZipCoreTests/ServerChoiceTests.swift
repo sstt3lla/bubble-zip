@@ -53,7 +53,7 @@ import Testing
         let secrets = MemorySecretStore()
         var d = try SampleData.make(secrets: secrets)
         func config() throws -> JSONValue {
-            try KitExporter(data: d, secrets: secrets).buildConfig(mode: .mixed, rulesDir: "/r", fileExists: { _ in true })
+            try KitExporter(data: d, secrets: secrets).buildConfig(mode: .split, rulesDir: "/r", fileExists: { _ in true })
         }
         let auto = try config()
         #expect(!KitExporter.differsOnlyInServer(auto, auto))   // the same config is applied for another reason
@@ -69,7 +69,7 @@ import Testing
     @Test func theVPNGroupsKeepOpenConnections() throws {
         let secrets = MemorySecretStore()
         let d = try SampleData.make(secrets: secrets)
-        let cfg = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .mixed, rulesDir: "/r", fileExists: { _ in true })
+        let cfg = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .split, rulesDir: "/r", fileExists: { _ in true })
         for tag in [KitExporter.vpnTag, KitExporter.vpnFastestTag] {
             let group = try #require(cfg["outbounds"]?.arrayValue?.first { $0["tag"]?.stringValue == tag })
             #expect(group["interrupt_exist_connections"] == nil)

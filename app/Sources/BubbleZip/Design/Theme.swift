@@ -64,7 +64,7 @@ enum Theme {
 
     enum Size {
         static let windowWidth: CGFloat = 540
-        static let windowHeight: CGFloat = 600
+        static let windowHeight: CGFloat = 720
         /// Height macOS gives a window's title bar (the safe area above hidden-title-bar content).
         static let titlebarSafeArea: CGFloat = {
             let content = NSRect(x: 0, y: 0, width: 100, height: 100)
@@ -152,12 +152,12 @@ enum Theme {
 
 /// Status palette shared by the mascot, the window glow and the mode picker.
 enum MoodPalette: String, CaseIterable, Equatable {
-    case mixed, proxy, vpn, paused, error, neutral
+    case split, proxy, vpn, paused, error, neutral
 
     /// Mascot body (paint style `Mascot/*`).
     var base: Color {
         switch self {
-        case .mixed: Color(hex: 0x34C759)
+        case .split: Color(hex: 0x34C759)
         case .proxy: Color(hex: 0x007AFF)
         case .vpn: Color(hex: 0xAF52DE)
         case .paused: Color(hex: 0xFF9500)
@@ -169,7 +169,7 @@ enum MoodPalette: String, CaseIterable, Equatable {
     /// Radial highlight at the top left of the body.
     var highlight: Color {
         switch self {
-        case .mixed: Color(hex: 0x007AFF)
+        case .split: Color(hex: 0x007AFF)
         case .proxy: Color(hex: 0x5AC8FA)
         case .vpn: Color(hex: 0xFF2D55)
         case .paused: Color(hex: 0xFFCC00)
@@ -180,7 +180,7 @@ enum MoodPalette: String, CaseIterable, Equatable {
 
     private var baseHex: UInt32 {
         switch self {
-        case .mixed: 0x34C759
+        case .split: 0x34C759
         case .proxy: 0x007AFF
         case .vpn: 0xAF52DE
         case .paused: 0xFF9500
@@ -190,7 +190,7 @@ enum MoodPalette: String, CaseIterable, Equatable {
     }
     private var highlightHex: UInt32 {
         switch self {
-        case .mixed: 0x007AFF
+        case .split: 0x007AFF
         case .proxy: 0x5AC8FA
         case .vpn: 0xFF2D55
         case .paused: 0xFFCC00

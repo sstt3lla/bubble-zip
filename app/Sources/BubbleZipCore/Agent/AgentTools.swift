@@ -51,7 +51,7 @@ public enum AgentTools {
         AgentTool(name: "test_connection", description: "Measures the latency of the proxy in use (others have no honest figure).",
                   level: .read, schema: schema(["proxy_id": str("Proxy id from list_connections")], required: ["proxy_id"])),
 
-        AgentTool(name: "set_default_route", description: "Where traffic goes when no rule matches (Mixed mode).",
+        AgentTool(name: "set_default_route", description: "Where traffic goes when no rule matches (Split mode).",
                   level: .rules, schema: schema(["route": str("Route", ["proxy", "vpn", "direct"])], required: ["route"])),
         AgentTool(name: "set_routing_options", description: "Turn “local network goes direct” and “block QUIC” on or off.",
                   level: .rules, schema: schema([
@@ -99,7 +99,7 @@ public enum AgentTools {
                   level: .rules, schema: schema([
                       "action": str("What to ask for", AgentChangeRequest.Action.allCases.map(\.rawValue)),
                       "reason": str("One sentence for the user: why this is needed"),
-                      "mode": str("For set_mode", ["mixed", "proxy", "vpn"]),
+                      "mode": str("For set_mode", ["split", "proxy", "vpn"]),
                       "duration": str("For pause", ["15m", "1h", "restart", "manual"]),
                       "proxy_id": str("For use_proxy"),
                       "subscription_id": str("For use_vpn and select_server"),
@@ -127,7 +127,7 @@ public enum AgentGuide {
 
     **Leak Protection** (the pf firewall) lets only sing-box reach the internet, so if a connection drops, traffic stops instead of leaking.
 
-    **Modes:** off (protection off), mixed (rules decide), proxy (everything through the proxy), vpn (everything through the VPN). Rules work only in **mixed**.
+    **Modes:** off (protection off), split (rules decide), proxy (everything through the proxy), vpn (everything through the VPN). Rules work only in **split**.
 
     ## How rules are checked
     1. Fixed rules: local network goes direct (option), QUIC is blocked (option), the proxy and VPN servers themselves go direct.
@@ -144,7 +144,7 @@ public enum AgentGuide {
     Presets from GitHub are rule sets made only of databases. Download links for new databases are not active in this build: use plain domains, IP ranges, process names and the databases already in use.
 
     ## Good workflow for routing tasks
-    1. `get_status` — mode must be mixed for rules to matter; note your permission. You may edit rules in any mode: they are saved and apply when protection runs in Mixed.
+    1. `get_status` — mode must be split for rules to matter; note your permission. You may edit rules in any mode: they are saved and apply when protection runs in Split.
     2. `get_rules` — see what exists; prefer editing the user's sets over creating many new ones.
     3. Ask the user to use the app or site in question, then `get_live_connections` (filter by `process` or `host`) and `get_log` (filter with `contains`) to see which processes and hosts it really uses and which rule caught them.
     4. Group what you found into a rule set with a clear name (create it at the right position: earlier sets win).

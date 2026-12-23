@@ -4,76 +4,88 @@ import BubbleZipCore
 
 // Secrets (passwords, user names, proxy addresses, subscription links) are
 // never drawn in clear in the regular window: inputs are secure fields and
-// read-outs are masked. The user can reveal a value in a small panel that is
-// excluded from screenshots and screen sharing (`sharingType = .none`) and
-// closes by itself.
+// read-outs are masked. The eye shows the value right in the field. The letters
+// themselves are drawn by a transparent window that lies exactly over the field
+// and is excluded from screenshots and screen sharing (`sharingType = .none`).
+// The caret, the selection, clicks and typing stay with the secure field below.
 
-/// A floating panel that shows one secret value, hidden from screen capture.
-@MainActor
-final class SecretRevealPanel {
-    static let shared = SecretRevealPanel()
-    private var panel: NSPanel?
-    private var closeTask: Task<Void, Never>?
+/// A secure input whose text can be shown in place.
+struct SecretInput: View {
+    @Binding var text: String
+    var prompt = ""
+    var trailing = false
+    @Binding var revealed: Bool
+    var focused: FocusState<Bool>.Binding
 
-    func show(title: String, value: String, near anchor: NSPoint? = nil) {
-        close()
-        let view = SecretRevealView(title: title, value: value) { [weak self] in self?.close() }
-        let host = NSHostingView(rootView: view)
-        host.frame.size = host.fittingSize
-        let p = NSPanel(contentRect: NSRect(origin: .zero, size: host.fittingSize),
-                        styleMask: [.titled, .closable, .utilityWindow, .hudWindow, .nonactivatingPanel],
-                        backing: .buffered, defer: false)
-        p.title = title
-        p.contentView = host
-        p.isReleasedWhenClosed = false
-        p.level = .floating
-        p.hidesOnDeactivate = true
-        // The point of the panel: screenshots, recordings and screen sharing leave it out.
-        p.sharingType = .none
-        let mouse = anchor ?? NSEvent.mouseLocation
-        p.setFrameTopLeftPoint(NSPoint(x: mouse.x - 40, y: mouse.y - 12))
-        p.orderFrontRegardless()
-        panel = p
-        closeTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(15))
-            self?.close()
-        }
-    }
-
-    func close() {
-        closeTask?.cancel()
-        panel?.orderOut(nil)
-        panel = nil
+    var body: some View {
+        SecureField("", text: $text, prompt: Text(prompt))
+            .textFieldStyle(.plain)
+            .font(text.isEmpty && trailing ? Theme.Font.body : Theme.Font.mono)
+            .multilineTextAlignment(trailing ? .trailing : .leading)
+            // The dots give way to the letters drawn above them.
+            .foregroundStyle(revealed && !text.isEmpty ? Color.clear : Theme.labelPrimary)
+            .focused(focused)
+            .overlay {
+                if revealed { SecretText(text: text, trailing: trailing).allowsHitTesting(false) }
+            }
+            // Hidden again by itself: 15 s without typing, or on leaving the app.
+            .task(id: [revealed ? 1 : 0, text.hashValue]) {
+                guard revealed else { return }
+                try? await Task.sleep(for: .seconds(15))
+                if !Task.isCancelled { revealed = false }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in revealed = false }
     }
 }
 
-private struct SecretRevealView: View {
+/// The eye that shows and hides a secret in its field; next to it, while the
+/// value is shown, a copy button (a secure field does not copy).
+struct RevealButton: View {
     let title: String
-    let value: String
-    let onClose: () -> Void
-    @State private var copied = false
+    @Binding var revealed: Bool
+    let value: () -> String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(value)
-                .font(.system(size: 12, design: .monospaced))
-                .textSelection(.enabled)
-                .lineLimit(4)
-                .frame(minWidth: 260, maxWidth: 420, alignment: .leading)
-            HStack(spacing: 8) {
-                Icon("outline/eye-off", size: 12)
-                Text(L("Hidden from screenshots · closes in 15 s")).font(.system(size: 10))
-                Spacer()
-                Button(copied ? L("Copied") : L("Copy")) {
-                    SecretClipboard.copy(value)
-                    copied = true
+        HStack(spacing: Theme.Gap.inlineSm) {
+            if revealed {
+                Button { SecretClipboard.copy(value()) } label: {
+                    Icon("outline/copy", size: 14).foregroundStyle(Theme.labelSecondary)
                 }
-                .controlSize(.small)
-                Button(L("Hide"), action: onClose).controlSize(.small)
+                .help(L("Copy. The clipboard is cleared after 30 seconds"))
+                .accessibilityLabel(L("Copy \(title)"))
             }
-            .foregroundStyle(.secondary)
+            Button { revealed.toggle() } label: {
+                Icon(revealed ? "outline/eye" : "outline/eye-off", size: 14).foregroundStyle(Theme.labelSecondary)
+            }
+            .help(revealed ? L("Hide") : L("Show. Screenshots and screen sharing do not see it"))
+            .accessibilityLabel(revealed ? L("Hide \(title)") : L("Show \(title)"))
         }
-        .padding(12)
+        .buttonStyle(.plain)
+    }
+}
+
+/// A secret row value: dots, shown in place by the eye.
+struct SecretField: View {
+    let title: String
+    @Binding var text: String
+    var prompt: String = ""
+    /// The saved value when the field starts empty (“Unchanged”); it is put into the field to be shown.
+    var saved: (() -> String?)?
+    @State private var revealed = LaunchOptions.current.sandbox && LaunchOptions.current.reveal
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: Theme.Gap.inlineMd) {
+            SecretInput(text: $text, prompt: prompt, trailing: true, revealed: $revealed, focused: $focused)
+                .frame(maxWidth: 220)
+            RevealButton(title: title, revealed: Binding(get: { revealed }, set: { show in
+                if show, text.isEmpty, let value = saved?() { text = value }
+                revealed = show && !text.isEmpty
+            })) { text }
+            .opacity(text.isEmpty && saved == nil ? 0.3 : 1)
+            .disabled(text.isEmpty && saved == nil)
+        }
+        .onAppear { if revealed, text.isEmpty, let value = saved?() { text = value } }
     }
 }
 
@@ -93,39 +105,151 @@ enum SecretClipboard {
     }
 }
 
-/// The eye button that reveals a secret in the capture-proof panel.
-struct RevealButton: View {
-    let title: String
-    let value: () -> String?
+/// Draws the text over the field it covers, in a window that is left out of
+/// screenshots, recordings and screen sharing.
+private struct SecretText: NSViewRepresentable {
+    let text: String
+    let trailing: Bool
 
-    var body: some View {
-        Button {
-            if let v = value(), !v.isEmpty { SecretRevealPanel.shared.show(title: title, value: v) }
-        } label: {
-            Icon("outline/eye-off", size: 14).foregroundStyle(Theme.labelSecondary)
+    func makeNSView(context: Context) -> SecretTextAnchor { SecretTextAnchor() }
+    func updateNSView(_ view: SecretTextAnchor, context: Context) {
+        view.canvas.text = text
+        view.canvas.trailing = trailing
+        view.sync()
+    }
+    static func dismantleNSView(_ view: SecretTextAnchor, coordinator: ()) { view.close() }
+}
+
+/// Marks the place of the field and keeps the window with the letters over it.
+private final class SecretTextAnchor: NSView {
+    let canvas = SecretTextCanvas()
+    private var panel: NSPanel?
+    private var timer: Timer?
+    private weak var editor: NSTextView?
+    private var selection: [NSAttributedString.Key: Any]?
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil else { close(); return }
+        // The window may still be on its way to the screen, so the timer starts now.
+        if timer == nil {
+            let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.sync() }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
         }
-        .buttonStyle(.plain)
-        .help(L("Show — in a panel hidden from screenshots"))
-        .accessibilityLabel(L("Show \(title)"))
+        sync()
+    }
+
+    /// The field scrolls, the sheet moves, the text grows: every frame the letters are put
+    /// where the field has its (invisible) dots. It runs only while a value is shown.
+    func sync() {
+        guard let window, window.isVisible else { return }
+        // Without clipping, visibleRect reaches beyond the view itself.
+        let shown = visibleRect.intersection(bounds)
+        guard !shown.isEmpty else { panel?.orderOut(nil); return }
+        let panel = panel ?? open(over: window)
+        let frame = window.convertToScreen(convert(shown, to: nil))
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
+        if panel.parent == nil { window.addChildWindow(panel, ordered: .above) }
+        let field = field
+        // While typing, the dots belong to the editor, which keeps the colour it started with.
+        // In the dark theme selected text has a colour of its own.
+        if let e = field?.currentEditor() as? NSTextView {
+            if e !== editor { restoreEditor(); editor = e; selection = e.selectedTextAttributes }
+            if e.textColor?.alphaComponent != 0 { e.textColor = .clear }
+            if (e.selectedTextAttributes[.foregroundColor] as? NSColor)?.alphaComponent != 0 {
+                e.selectedTextAttributes[.foregroundColor] = NSColor.clear
+            }
+        } else { restoreEditor() }
+        canvas.place(under: field, in: self, shift: shown.origin)
+    }
+
+    private var field: NSSecureTextField? {
+        guard let window, let root = window.contentView?.superview ?? window.contentView else { return nil }
+        let mine = convert(bounds, to: nil).insetBy(dx: 2, dy: 2)
+        func find(_ v: NSView) -> NSSecureTextField? {
+            if let f = v as? NSSecureTextField, f.convert(f.bounds, to: nil).intersects(mine) { return f }
+            for s in v.subviews { if let f = find(s) { return f } }
+            return nil
+        }
+        return find(root)
+    }
+
+    private func open(over window: NSWindow) -> NSPanel {
+        let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.isReleasedWhenClosed = false
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.animationBehavior = .none
+        // Clicks go to the field below.
+        p.ignoresMouseEvents = true
+        // The point of the window: screenshots, recordings and screen sharing leave it out.
+        // The sandbox, with its made-up links, can be asked to show it to a screenshot.
+        let options = LaunchOptions.current
+        p.sharingType = options.sandbox && options.revealCaptured ? .readOnly : .none
+        p.contentView = canvas
+        panel = p
+        return p
+    }
+
+    /// The window has one editor for all its fields: the next one gets it as it was.
+    private func restoreEditor() {
+        if let editor {
+            editor.textColor = .labelColor
+            if let selection { editor.selectedTextAttributes = selection }
+        }
+        (editor, selection) = (nil, nil)
+    }
+
+    func close() {
+        timer?.invalidate()
+        timer = nil
+        restoreEditor()
+        if let panel {
+            panel.parent?.removeChildWindow(panel)
+            panel.orderOut(nil)
+        }
+        panel = nil
+        canvas.text = ""
     }
 }
 
-/// A secret text input: typed as dots, masked when shown, revealed only in the panel.
-struct SecretField: View {
-    let title: String
-    @Binding var text: String
-    var prompt: String = ""
-    var mask: (String) -> String = { _ in "••••••" }
+private final class SecretTextCanvas: NSView {
+    var text = "" { didSet { if text != oldValue { needsDisplay = true } } }
+    var trailing = false
+    private var start = NSPoint.zero   // left end of the baseline
+    private let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
 
-    var body: some View {
-        HStack(spacing: Theme.Gap.inlineSm) {
-            SecureField("", text: $text, prompt: Text(prompt))
-                .textFieldStyle(.plain)
-                .multilineTextAlignment(.trailing)
-                .frame(maxWidth: 200)
-            RevealButton(title: title) { text }
-                .opacity(text.isEmpty ? 0.3 : 1)
-                .disabled(text.isEmpty)
+    override var isFlipped: Bool { true }
+    // Only the field below speaks to assistive apps, and it says dots.
+    override func isAccessibilityElement() -> Bool { false }
+
+    func place(under field: NSSecureTextField?, in anchor: NSView, shift: NSPoint) {
+        let height = font.ascender - font.descender
+        let width = (text as NSString).size(withAttributes: [.font: font]).width
+        var p = NSPoint(x: trailing ? max(anchor.bounds.width - width - 2, 2) : 2, y: (anchor.bounds.height - height) / 2 + font.ascender)
+        if let field {
+            p.y = field.convert(NSPoint(x: 0, y: field.isFlipped ? field.firstBaselineOffsetFromTop : field.bounds.height - field.firstBaselineOffsetFromTop), to: anchor).y
+            // While typing, the text lies where the editor has it, scrolled or not.
+            if let editor = field.currentEditor() as? NSTextView, let layout = editor.layoutManager, layout.numberOfGlyphs > 0 {
+                let line = layout.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: nil)
+                let whole = layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
+                let glyph = layout.location(forGlyphAt: 0)
+                let origin = editor.textContainerOrigin
+                p = editor.convert(NSPoint(x: origin.x + whole.minX + glyph.x, y: origin.y + line.minY + glyph.y), to: anchor)
+            }
         }
+        p = NSPoint(x: p.x - shift.x, y: p.y - shift.y)
+        if abs(p.x - start.x) > 0.1 || abs(p.y - start.y) > 0.1 { start = p; needsDisplay = true }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        (text as NSString).draw(at: NSPoint(x: start.x, y: start.y - font.ascender),
+                                withAttributes: [.font: font, .foregroundColor: NSColor.labelColor])
     }
 }

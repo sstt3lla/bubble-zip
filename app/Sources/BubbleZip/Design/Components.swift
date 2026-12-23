@@ -213,6 +213,40 @@ struct RouteTag: View {
     }
 }
 
+/// The one mark of "in use" in every list: a white check on a blue circle.
+/// Where a mark can be taken off, the empty place is a ring.
+struct CheckMark: View {
+    var on = true
+
+    var body: some View {
+        ZStack {
+            if on {
+                Circle().fill(Theme.accent)
+                Icon("outline/check", size: 10).foregroundStyle(.white)
+            } else {
+                Circle().strokeBorder(Theme.labelTertiary, lineWidth: 1.5)
+            }
+        }
+        .frame(width: 18, height: 18)
+        .contentShape(Circle())
+    }
+}
+
+/// A checkbox that looks like `CheckMark`; the label, if any, is before it.
+struct CheckMarkToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: Theme.Gap.inlineLg) {
+            configuration.label
+            CheckMark(on: configuration.isOn)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { configuration.isOn.toggle() }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(configuration.isOn ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { configuration.isOn.toggle() }
+    }
+}
+
 struct Chevron: View {
     var down = false
     var body: some View {
@@ -319,22 +353,20 @@ extension Issue.Severity {
 
 /// Mono field with a key icon for links that carry secrets (AddConnectionSheet,
 /// Setup Assistant, Edit Subscription). Typing shows dots; at rest it shows
-/// a masked version; the full link only appears in the capture-proof panel.
+/// a masked version; the eye shows the full link in place (see Secrets.swift).
 struct LinkField: View {
     @Binding var text: String
     var prompt: String
+    @State private var revealed = LaunchOptions.current.sandbox && LaunchOptions.current.reveal
     @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: Theme.Gap.inlineMd) {
             Icon("filled/key", size: 14).foregroundStyle(Theme.labelSecondary)
             ZStack(alignment: .leading) {
-                SecureField("", text: $text, prompt: Text(prompt))
-                    .textFieldStyle(.plain)
-                    .font(Theme.Font.mono)
-                    .focused($focused)
-                    .opacity(focused || text.isEmpty ? 1 : 0)
-                if !focused && !text.isEmpty {
+                SecretInput(text: $text, prompt: prompt, revealed: $revealed, focused: $focused)
+                    .opacity(focused || revealed || text.isEmpty ? 1 : 0)
+                if !focused && !revealed && !text.isEmpty {
                     Text(LinkMask.mask(text))
                         .font(Theme.Font.mono)
                         .foregroundStyle(Theme.labelPrimary)
@@ -344,7 +376,7 @@ struct LinkField: View {
                 }
             }
             if !text.isEmpty {
-                RevealButton(title: L("Link")) { text }
+                RevealButton(title: L("Link"), revealed: $revealed) { text }
             }
         }
         .padding(.horizontal, Theme.Pad.fieldX)

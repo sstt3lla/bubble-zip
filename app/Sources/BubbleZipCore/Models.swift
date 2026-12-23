@@ -2,15 +2,28 @@ import Foundation
 
 // MARK: - Routing mode and status
 
-/// Off = protection off; Mixed = rules decide; Proxy = everything through the
+/// Off = protection off; Split = rules decide; Proxy = everything through the
 /// active proxy; VPN = everything through the active VPN server (PLAN.md §2).
 public enum RoutingMode: String, Codable, CaseIterable, Sendable {
-    case off, mixed, proxy, vpn
+    case off, split, proxy, vpn
+
+    /// Split was called Mixed up to 2.7.3: saved settings and agents may still use that word.
+    public init?(name: String) {
+        self.init(rawValue: name == "mixed" ? "split" : name)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer(), name = try c.decode(String.self)
+        guard let mode = Self(name: name) else {
+            throw DecodingError.dataCorruptedError(in: c, debugDescription: "Unknown mode \(name)")
+        }
+        self = mode
+    }
 
     public var title: String {
         switch self {
         case .off: L("Off")
-        case .mixed: L("Mixed")
+        case .split: L("Split")
         case .proxy: L("Proxy")
         case .vpn: "VPN"
         }
@@ -167,10 +180,10 @@ public struct VPNSubscription: Codable, Identifiable, Hashable, Sendable {
     public var updateInterval: UpdateInterval
     public var lastUpdated: Date?
     public var isEnabled: Bool
-    /// Names of servers left out of the automatic choice. Names, because the ids
+    /// Names of servers left out of Auto. Names, because the ids
     /// change when the subscription updates. Optional so older saved data still loads.
     public var autoExcludedStored: [String]?
-    /// The automatic choice goes by the IP score, not the speed. A field of its own and
+    /// Auto goes by the IP score, not the speed. A field of its own and
     /// not a `ServerSelection` case: an older version could not read the saved data then.
     public var prefersCleanestStored: Bool?
 
@@ -189,7 +202,7 @@ public struct VPNSubscription: Codable, Identifiable, Hashable, Sendable {
     public var supportedServers: [VPNServer] { servers.filter(\.isSupported) }
     public var unsupportedServers: [VPNServer] { servers.filter { !$0.isSupported } }
 
-    /// Servers the automatic choice may use. Never empty while there are supported
+    /// Servers Auto may use. Never empty while there are supported
     /// servers: if an update removes the last allowed one, all of them count again.
     public var automaticServers: [VPNServer] {
         let allowed = supportedServers.filter { !(autoExcludedStored ?? []).contains($0.name) }
@@ -394,7 +407,7 @@ public struct AppData: Codable, Hashable, Sendable {
     public var setupCompleted: Bool = false
     public var mode: RoutingMode = .off
     /// The mode to return to when protection is turned back on.
-    public var lastActiveMode: RoutingMode = .mixed
+    public var lastActiveMode: RoutingMode = .split
     public var pause: PauseState?
     public var proxies: [ProxyConnection] = []
     public var subscriptions: [VPNSubscription] = []

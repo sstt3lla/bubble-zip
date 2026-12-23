@@ -88,7 +88,11 @@ final class AppModel {
     var scoreErrors: [String: String] = [:]
     /// Lookups that have answered in the check now running, by target key.
     var scoreAnswered: [String: [IPPassport.Source: IPPassport.Row]] = [:]
-    @ObservationIgnored var scoreChain: Task<Void, Never>?
+    /// Checks the user asked for: they go first and redo everything.
+    @ObservationIgnored var scoreForced: Set<String> = []
+    /// One check at a time; the others wait here.
+    @ObservationIgnored var scoreTurnTaken = false
+    @ObservationIgnored var scoreWaiting: [(key: String, go: CheckedContinuation<Void, Never>)] = []
     @ObservationIgnored var scoreExitChecked: [String: Date] = [:]
     @ObservationIgnored var scoreRetry: [String: (count: Int, at: Date)] = [:]
     /// The latest protection change an agent asked for (shown on Home).

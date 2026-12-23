@@ -265,7 +265,7 @@ public final class AgentService {
     func rulesNote(_ d: AppData, _ s: AgentStatusInfo) -> String? {
         if d.pause != nil { return "Saved. Protection is paused, so the rules apply when the user resumes it. Ask with request_change if needed." }
         if d.mode == .off || !s.serviceRunning { return "Saved. Protection is off, so the rules apply when the user turns it on. Ask with request_change if needed." }
-        if d.mode != .mixed { return "Saved. Rules apply only in Mixed mode; the mode is \(d.mode.title). Ask the user with request_change (action set_mode, mode mixed) if they need it now." }
+        if d.mode != .split { return "Saved. Rules apply only in Split mode; the mode is \(d.mode.title). Ask the user with request_change (action set_mode, mode split) if they need it now." }
         return nil
     }
 
@@ -278,7 +278,7 @@ public final class AgentService {
         var r = AgentChangeRequest(action: action, title: "", reason: reason)
         switch action {
         case .setMode:
-            guard let m = a["mode"]?.stringValue.flatMap(RoutingMode.init(rawValue:)) else { throw AgentError.badInput("mode: mixed, proxy or vpn") }
+            guard let m = a["mode"]?.stringValue.flatMap({ RoutingMode(name: $0) }) else { throw AgentError.badInput("mode: split, proxy or vpn") }
             guard m != .off else { throw AgentError.badInput("Only the user can turn protection off: it reveals the real IP address. They do it in the Bubble Zip window.") }
             r.mode = m
             r.title = (d.mode == .off ? "Turn protection on in \(m.title) mode" : "Switch to \(m.title) mode")

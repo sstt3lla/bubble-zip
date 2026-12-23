@@ -188,7 +188,7 @@ struct MascotEvent: Equatable {
         case none, connect, modeSwitch, error, pause, off
 
         static func between(_ old: MoodPalette, _ new: MoodPalette) -> Kind {
-            let active: Set<MoodPalette> = [.mixed, .proxy, .vpn]
+            let active: Set<MoodPalette> = [.split, .proxy, .vpn]
             switch new {
             case .error: return .error
             case .paused: return .pause

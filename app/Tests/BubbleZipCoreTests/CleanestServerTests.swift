@@ -38,10 +38,10 @@ import Testing
         var d = try SampleData.make(secrets: secrets)
         let i = try #require(d.subscriptions.firstIndex { $0.id == d.activeVPNID })
         #expect(!d.subscriptions[i].choosesCleanest)
-        let before = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .mixed, rulesDir: "/r", fileExists: { _ in true })
+        let before = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .split, rulesDir: "/r", fileExists: { _ in true })
         d.subscriptions[i].prefersCleanestStored = true
         #expect(d.subscriptions[i].choosesCleanest)
-        let after = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .mixed, rulesDir: "/r", fileExists: { _ in true })
+        let after = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .split, rulesDir: "/r", fileExists: { _ in true })
         #expect(before == after)
         d.subscriptions[i].selection = .server(d.subscriptions[i].servers[0].id)
         #expect(!d.subscriptions[i].choosesCleanest)
@@ -51,7 +51,7 @@ import Testing
     @Test func checkPortHasItsOwnSwitch() throws {
         let secrets = MemorySecretStore()
         let d = try SampleData.make(secrets: secrets)
-        let cfg = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .mixed, rulesDir: "/r", fileExists: { _ in true })
+        let cfg = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .split, rulesDir: "/r", fileExists: { _ in true })
         let obs = cfg["outbounds"]?.arrayValue ?? []
         let check = try #require(obs.first { $0["tag"]?.stringValue == KitExporter.vpnCheckTag })
         let main = try #require(obs.first { $0["tag"]?.stringValue == KitExporter.vpnTag })

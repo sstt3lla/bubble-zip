@@ -259,14 +259,8 @@ struct EditProxySheet: View {
                 }
                 RowDivider()
                 FormRow(title: L("Password")) {
-                    HStack(spacing: Theme.Gap.inlineSm) {
-                        SecureField("", text: $password, prompt: Text(proxy.hasPassword ? L("Unchanged") : L("None")))
-                            .textFieldStyle(.plain).multilineTextAlignment(.trailing).frame(maxWidth: 200)
-                        RevealButton(title: L("Password")) {
-                            password.isEmpty ? ((try? model.secrets.get(proxy.secretKey)) ?? nil) : password
-                        }
-                        .disabled(!proxy.hasPassword && password.isEmpty)
-                    }
+                    SecretField(title: L("Password"), text: $password, prompt: proxy.hasPassword ? L("Unchanged") : L("None"),
+                                saved: proxy.hasPassword ? { (try? model.secrets.get(proxy.secretKey)) ?? nil } : nil)
                 }
                 RowDivider()
                 field(L("Country"), text: Binding(get: { proxy.country ?? "" }, set: { proxy.country = $0.isEmpty ? nil : $0 }))

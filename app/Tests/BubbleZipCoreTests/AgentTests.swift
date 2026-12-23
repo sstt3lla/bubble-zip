@@ -142,7 +142,7 @@ final class FakeHost: AgentHost {
         let s = AgentService(host: host)
         let r = await call(s, "create_rule_set", ["name": "Work"])
         #expect(r["ok"] == true)
-        #expect(r["result"]?["note"]?.stringValue?.contains("Mixed") == true)
+        #expect(r["result"]?["note"]?.stringValue?.contains("Split") == true)
         #expect(host.data.mode == .proxy)
     }
 
@@ -234,7 +234,7 @@ final class FakeHost: AgentHost {
         var forwarded: [JSONValue] = []
         let mcp = MCPServer(version: "2.0.1") { req in
             forwarded.append(req)
-            return ["ok": true, "result": ["mode": "mixed"]]
+            return ["ok": true, "result": ["mode": "split"]]
         }
         let initReply = try JSONValue.parse(Data(mcp.handle(line: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#)!.utf8))
         #expect(initReply["result"]?["protocolVersion"] == "2025-06-18")
@@ -244,7 +244,7 @@ final class FakeHost: AgentHost {
         #expect(list["result"]?["tools"]?.arrayValue?.count == AgentTools.all.count)
         let call = try JSONValue.parse(Data(mcp.handle(line: #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_status","arguments":{}}}"#)!.utf8))
         #expect(call["result"]?["isError"] == false)
-        #expect(call["result"]?["structuredContent"]?["mode"] == "mixed")
+        #expect(call["result"]?["structuredContent"]?["mode"] == "split")
         #expect(forwarded.first?["params"]?["name"] == "get_status")
         let unknown = try JSONValue.parse(Data(mcp.handle(line: #"{"jsonrpc":"2.0","id":4,"method":"resources/list"}"#)!.utf8))
         #expect(unknown["error"]?["code"] == -32601)
