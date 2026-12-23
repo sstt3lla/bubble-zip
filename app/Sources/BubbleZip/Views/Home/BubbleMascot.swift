@@ -115,8 +115,10 @@ struct BubbleMascot: View {
 
             // Eye: r = 13 of 56, centered at (36, 36) of 112. It moves further
             // than the body, so the mascot seems to turn its head.
-            let eyeW = size * 0.232 * pose.eyeScale
-            let eyeH = size * 0.232 * pose.eyeScaleY * pose.eyeScale
+            // Closing, it gets smaller and only slightly oval, never a slit.
+            let open = min(max((pose.eyeScaleY - 0.1) / 0.9, 0), 1)
+            let eyeW = size * 0.232 * pose.eyeScale * (0.5 + 0.5 * open)
+            let eyeH = size * 0.232 * pose.eyeScale * (0.38 + 0.62 * open)
             let ex = size * 0.3214 + pose.eyeDX + look.width * size * 0.11
             let ey = size * 0.3214 + pose.eyeDY + look.height * size * 0.11
             // A Canvas draws at exact fractional coordinates with antialiasing.

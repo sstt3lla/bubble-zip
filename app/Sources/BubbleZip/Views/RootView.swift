@@ -54,10 +54,10 @@ struct RootView: View {
             .padding(.trailing, 16)
             .ignoresSafeArea()
         }
-        // Fixed size (author, 2026-12-23): 540 × 720, 3:4; long tabs scroll. The
+        // Fixed size (author, 2026-12-23): 540 × 675, 4:5; long tabs scroll. The
         // sandbox can make it taller for full-length screenshots.
         // SwiftUI adds the title-bar safe area on top of this frame, so it is
-        // taken off here and the window comes out at exactly 540 × 720.
+        // taken off here and the window comes out at exactly 540 × 675.
         .frame(width: Theme.Size.windowWidth,
                height: (model.options.windowHeight ?? Theme.Size.windowHeight) - Theme.Size.titlebarSafeArea)
         .sheet(isPresented: $model.showUpdateSheet) { UpdateSheet() }

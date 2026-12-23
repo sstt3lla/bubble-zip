@@ -55,7 +55,8 @@ struct HomeHeader: View {
             .accessibilityElement(children: .combine)
             ModePicker()
         }
-        .padding(Theme.Pad.card)
+        // No padding above and below: with 675 pt of height all of Home fits.
+        .padding(.horizontal, Theme.Pad.card)
         .frame(maxWidth: .infinity)
     }
 }

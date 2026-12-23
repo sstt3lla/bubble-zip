@@ -64,7 +64,7 @@ enum Theme {
 
     enum Size {
         static let windowWidth: CGFloat = 540
-        static let windowHeight: CGFloat = 720
+        static let windowHeight: CGFloat = 675
         /// Height macOS gives a window's title bar (the safe area above hidden-title-bar content).
         static let titlebarSafeArea: CGFloat = {
             let content = NSRect(x: 0, y: 0, width: 100, height: 100)
