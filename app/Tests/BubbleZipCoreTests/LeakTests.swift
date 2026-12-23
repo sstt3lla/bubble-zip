@@ -9,7 +9,7 @@ import Testing
         return (try SampleData.make(secrets: s), s)
     }
 
-    func build(_ d: AppData, _ s: SecretStore, _ mode: RoutingMode = .mixed) throws -> JSONValue {
+    func build(_ d: AppData, _ s: SecretStore, _ mode: RoutingMode = .split) throws -> JSONValue {
         try KitExporter(data: d, secrets: s).buildConfig(mode: mode, rulesDir: "/tmp/r", fileExists: { _ in true })
     }
 
@@ -47,7 +47,7 @@ import Testing
     @Test func pauseDoesNotTouchTheSafeTest() throws {
         var (d, s) = try sample()
         d.pause = .indefinite
-        let cfg = try KitExporter(data: d, secrets: s).buildConfig(mode: .mixed, rulesDir: "/tmp/r", test: true, fileExists: { _ in true })
+        let cfg = try KitExporter(data: d, secrets: s).buildConfig(mode: .split, rulesDir: "/tmp/r", test: true, fileExists: { _ in true })
         #expect(cfg["route"]?["final"] == "isp-main")
     }
 
@@ -69,7 +69,7 @@ import Testing
     @Test func namesAreNeverSentInClearText() throws {
         let (d, s) = try sample()
         let cfg = try build(d, s)
-        try dump(cfg, "mixed")
+        try dump(cfg, "split")
         let plain = (cfg["dns"]?["servers"]?.arrayValue ?? []).filter { $0["type"] != "https" }.compactMap { $0["tag"]?.stringValue }
         #expect(plain.allSatisfy { $0 == "dns-server" })
         #expect(cfg["dns"]?["final"] == "dns-proxy")

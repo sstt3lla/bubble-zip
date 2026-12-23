@@ -4,7 +4,8 @@ import BubbleZipCore
 
 /// Builds without a Developer ID are new to the Keychain after every update, so
 /// macOS asks again, with no explanation of its own. This one is shown first,
-/// once per build. A new user sees the Setup Assistant page instead.
+/// once per build. A new user is not asked at all: the item
+/// belongs to the build that made it.
 enum KeychainNotice {
     static let seenKey = "keychainNoticeBuild"
 

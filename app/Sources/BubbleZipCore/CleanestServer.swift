@@ -1,6 +1,6 @@
 import Foundation
 
-/// The automatic choice by IP score: the server with the highest score that answers.
+/// Auto by IP score: the server with the highest score that answers.
 public enum CleanestServer {
     public struct Candidate: Equatable, Sendable {
         public var id: String

@@ -58,7 +58,7 @@ import Testing
     @Test func aNewRuleCanDownloadItsDatabase() async {
         let (model, engine) = await model("proxy")
         defer { clean(engine) }
-        model.data.mode = .mixed
+        model.data.mode = .split
         await model.applyNow()
         engine.mutate { $0.actions = [] }
         model.data.routing.ruleSets.append(RuleSet(name: "New", rules: [Rule(name: "x", kind: .website, values: ["geosite:github"], route: .vpn)]))
@@ -101,7 +101,8 @@ import Testing
         await model.applyNow()
         await model.measureHealth()
         #expect(model.latency[proxy.uuidString] == nil)
-        #expect(model.canCheckIPScore(.proxy(proxy)))   // on the side, with its own sing-box
+        await model.checkIPScore(.proxy(proxy))   // on the side, with its own sing-box
+        #expect(model.ipScore(proxy: proxy)?.score != nil)
     }
 
     @Test func theSameRuleDatabaseRestartsNothing() async throws {
@@ -148,6 +149,77 @@ import Testing
         try? await engine.repairLeakProtection()
         await model.refresh()
         #expect(!model.wallIsDown)
+    }
+
+    // MARK: The mascot at rest
+
+    @Test func theMascotNeverRepeatsAnActAndSleepsWhenOff() {
+        var rng = SystemRandomNumberGenerator()
+        for mood in [MoodPalette.split, .proxy, .vpn, .paused, .error, .neutral] {
+            var last: MascotEvent.Kind?
+            for _ in 0..<200 {
+                let act = MascotIdle.next(mood, after: last, using: &rng)
+                #expect(act != last)
+                #expect(MascotIdle.acts(mood).contains { $0.kind == act })
+                if mood == .neutral || mood == .paused { #expect(act != .hop && act != .blink) }
+                last = act
+            }
+        }
+    }
+
+    // MARK: IP score
+
+    /// Every press ends with a score or a reason, never with nothing.
+    @Test func aPressAlwaysAnswers() async throws {
+        let (model, engine) = await model("demo")
+        defer { clean(engine) }
+        let proxy = AppModel.ScoreTarget.proxy(try #require(model.data.activeProxyID))
+        // Pressed while a background check of the same connection runs.
+        async let background: Void = model.checkIPScore(proxy, force: false)
+        async let pressed: Void = model.checkIPScore(proxy)
+        _ = await (background, pressed)
+        await wait { !model.scoring.contains(proxy.key) }
+        #expect(model.ipScores[proxy.key]?.score != nil)
+        #expect(model.scoring.isEmpty)
+        #expect(!model.scoreForced.contains(proxy.key))
+        // A connection that cannot be measured says why.
+        let gone = AppModel.ScoreTarget.proxy(UUID())
+        await model.checkIPScore(gone)
+        #expect(model.scoreErrors[gone.key] != nil)
+        #expect(model.scoring.isEmpty)
+    }
+
+    /// Also a server that is not in use, and one of a subscription that is not active.
+    @Test func everyServerCanBeMeasured() async throws {
+        let (model, engine) = await model("demo")
+        defer { clean(engine) }
+        for vpn in model.data.subscriptions where vpn.isEnabled {
+            let server = try #require(vpn.supportedServers.last)
+            let target = AppModel.ScoreTarget.vpn(vpn.id, server: server.id)
+            await model.checkIPScore(target)
+            #expect(model.ipScores[target.key]?.score != nil, "\(vpn.name): \(model.scoreErrors[target.key] ?? "")")
+        }
+    }
+
+    /// Two servers behind one address cannot have two scores.
+    @Test func oneAddressHasOneScore() async throws {
+        let (model, engine) = await model("vpn")
+        defer { clean(engine) }
+        let vpn = try #require(model.data.activeVPN)
+        let ids = vpn.supportedServers.map(\.id)
+        try #require(ids.count > 1)
+        var old = IPPassport.evaluate(ip: "203.0.114.7", answers: [:])
+        old.score = 45
+        old.date = Date().addingTimeInterval(-3600)
+        var new = old
+        new.score = 70
+        new.date = Date()
+        let a = AppModel.ScoreTarget.vpn(vpn.id, server: ids[0]).key, b = AppModel.ScoreTarget.vpn(vpn.id, server: ids[1]).key
+        model.ipScores = [a: old, b: new]
+        model.saveIPScores()
+        model.loadIPScores()
+        #expect(model.ipScores[a]?.date == model.ipScores[b]?.date)
+        #expect(model.ipScores[a]?.score == model.ipScores[b]?.score)
     }
 
     // MARK: Following the cleanest server

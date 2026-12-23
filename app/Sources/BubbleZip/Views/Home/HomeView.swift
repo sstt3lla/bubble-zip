@@ -47,7 +47,7 @@ struct HomeHeader: View {
 
     var body: some View {
         VStack(spacing: Theme.Gap.homeHeader) {
-            BubbleMascot(mood: model.palette)
+            BubbleMascot(mood: model.palette, lively: model.selectedTab == .home)
             VStack(spacing: Theme.Gap.stackXs) {
                 SwapText(text: model.headerTitle, font: Theme.Font.title, color: Theme.labelPrimary)
                 SwapText(text: model.headerSubtitle, font: Theme.Font.callout, color: Theme.labelSecondary, delay: 0.04)
@@ -55,7 +55,8 @@ struct HomeHeader: View {
             .accessibilityElement(children: .combine)
             ModePicker()
         }
-        .padding(Theme.Pad.card)
+        // No padding above and below: with 675 pt of height all of Home fits.
+        .padding(.horizontal, Theme.Pad.card)
         .frame(maxWidth: .infinity)
     }
 }
@@ -99,7 +100,7 @@ private struct BlurRise: ViewModifier {
     }
 }
 
-/// Off stands apart; Mixed / Proxy / VPN share one segmented capsule
+/// Off stands apart; Split / Proxy / VPN share one segmented capsule
 /// (native segmented look, custom only for the per-mode icon colors).
 struct ModePicker: View {
     @Environment(AppModel.self) private var model
@@ -111,7 +112,7 @@ struct ModePicker: View {
     var body: some View {
         HStack(spacing: Theme.Gap.stackXs) {
             group([.off])
-            group([.mixed, .proxy, .vpn])
+            group([.split, .proxy, .vpn])
         }
         .disabled(!model.snapshot.serviceInstalled)
     }
@@ -168,7 +169,7 @@ struct ModePicker: View {
     func icon(_ m: RoutingMode) -> String {
         switch m {
         case .off: "outline/power"
-        case .mixed: "outline/arrows-shuffle"
+        case .split: "outline/arrows-shuffle"
         case .proxy: "filled/server"
         case .vpn: "filled/shield-lock"
         }
@@ -177,7 +178,7 @@ struct ModePicker: View {
     func tint(_ m: RoutingMode) -> Color {
         switch m {
         case .off: Theme.red
-        case .mixed: Theme.green
+        case .split: Theme.green
         case .proxy: Theme.blue
         case .vpn: Theme.purple
         }
@@ -186,7 +187,7 @@ struct ModePicker: View {
     func help(_ m: RoutingMode) -> String {
         switch m {
         case .off: L("Protection off: apps connect directly")
-        case .mixed: L("Your rules decide: proxy, VPN or direct")
+        case .split: L("Your rules decide: proxy, VPN or direct")
         case .proxy: L("Everything through the active proxy")
         case .vpn: L("Everything through the active VPN server")
         }
@@ -211,7 +212,7 @@ struct ConnectionCards: View {
         case .off: return (false, false)
         case .proxy: return (true, false)
         case .vpn: return (false, true)
-        case .mixed:
+        case .split:
             let rules = KitExporter.kitRules(model.data.routing)
             let vpnUsed = model.data.routing.defaultRoute == .vpn || rules.contains { $0["outbound"] == "vpn-auto" }
             let proxyUsed = model.data.routing.defaultRoute == .proxy || rules.contains { $0["outbound"] == "isp-main" }
@@ -343,7 +344,7 @@ struct TrafficSection: View {
 
     private var directSubtitle: String {
         let local = model.data.routing.localNetworkDirect ? L("local network") : ""
-        guard model.data.mode == .mixed else { return model.data.routing.localNetworkDirect ? L("Local network only") : L("Not in use") }
+        guard model.data.mode == .split else { return model.data.routing.localNetworkDirect ? L("Local network only") : L("Not in use") }
         let names = ruleNames(.direct)
         return [names, local].filter { !$0.isEmpty }.joined(separator: ", ").capitalizedFirst
     }

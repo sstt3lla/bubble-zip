@@ -76,7 +76,7 @@ struct AppPickerSheet: View {
             }
             .contentShape(Rectangle())
         }
-        .toggleStyle(TrailingCheckbox())
+        .toggleStyle(CheckMarkToggleStyle())
         .padding(.horizontal, Theme.Pad.rowX)
         .padding(.vertical, Theme.Pad.rowY)
     }
@@ -93,16 +93,6 @@ struct AppPickerSheet: View {
             picked.insert(app.id)
         }
         search = ""
-    }
-}
-
-/// The whole row is clickable, with a native checkbox at the end.
-private struct TrailingCheckbox: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: Theme.Gap.inlineLg) {
-            configuration.label.onTapGesture { configuration.isOn.toggle() }
-            Toggle("", isOn: configuration.$isOn).labelsHidden().toggleStyle(.checkbox)
-        }
     }
 }
 

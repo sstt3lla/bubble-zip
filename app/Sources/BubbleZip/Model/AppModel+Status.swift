@@ -17,8 +17,8 @@ extension AppModel {
 
     var palette: MoodPalette {
         switch status {
-        case .connected(let m): m == .proxy ? .proxy : (m == .vpn ? .vpn : .mixed)
-        case .connecting: data.mode == .proxy ? .proxy : (data.mode == .vpn ? .vpn : .mixed)
+        case .connected(let m): m == .proxy ? .proxy : (m == .vpn ? .vpn : .split)
+        case .connecting: data.mode == .proxy ? .proxy : (data.mode == .vpn ? .vpn : .split)
         case .paused: .paused
         case .noConnection: .error
         case .off, .notInstalled: .neutral

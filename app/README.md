@@ -53,7 +53,7 @@ The core tests include a parity check: the Swift port of the kit's `build-config
 
 `--scenario` resets the sandbox to a named state: `demo`, `proxy`, `vpn`, `error`, `vpn-error`, `paused`, `off`, `not-installed`, `fresh`, `leak-reset`, `dns-reset`, `other-vpn`, `service-stopped`, `update`, `conflicts`, `ip-flagged` (the proxy's exit address looks flagged). While it runs, `world.json` in the sandbox folder can be edited (break a proxy with latency `-1`, set `anchorInPFConf` to `false`…); the app picks it up within seconds.
 
-Other switches: `--tab home|connections|rules|settings`, `--rule-set <name>`, `--sheet add|rule|rule-apps|log|update`, `--setup <step>` (0 welcome, 1 Keychain, 2 connection, 3 check, 4 test, 5 install), `--appearance dark`, `--then <mode|pause|resume|error|heal|install|fail-install>` (repeatable, every 2.5 s), `--open-menu`, `--window-height <pt>`.
+Other switches: `--tab home|connections|rules|settings`, `--rule-set <name>`, `--sheet add|edit-proxy|score|score-low|rule|rule-apps|log|update`, `--setup <step>` (0 welcome, 1 connection, 2 check, 3 test, 4 turn on), `--appearance dark`, `--then <mode|pause|resume|error|heal|install|fail-install>` (repeatable, every 2.5 s), `--open-menu`, `--mascot-idle blink|double-blink|glance|breath|hop|doze`, `--reveal` (links shown in place), `--reveal-captured` (the same, visible to screenshots; sandbox only), `--window-height <pt>`.
 
 `scripts/app/snapshot.sh <out.png> <scenario> [args…]` launches a scenario and captures it.
 

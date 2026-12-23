@@ -74,7 +74,7 @@ import Testing
         let secrets = MemorySecretStore()
         var data = try SampleData.make(secrets: secrets)
         data.routing.appleDirect = false
-        let out = try KitExporter(data: data, secrets: secrets).export(mode: .mixed)
+        let out = try KitExporter(data: data, secrets: secrets).export(mode: .split)
         // The kit does not know the app's own keys: use kit keys only.
         var routes = out.routes
         for key in ["local_direct", "server_domains_direct", "dns_protected", "dns_by_rules", "dns_direct_suffixes"] { routes[key] = nil }

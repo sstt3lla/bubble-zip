@@ -121,8 +121,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     case "pause": await model.pause(.minutes15)
                     case "toggle-pause": await model.togglePause()
                     case "burst":
-                        // Rapid taps: proxy, vpn, mixed, vpn within 0.3 s; only the last should apply.
-                        for m in [RoutingMode.proxy, .vpn, .mixed, .vpn] {
+                        // Rapid taps: proxy, vpn, split, vpn within 0.3 s; only the last should apply.
+                        for m in [RoutingMode.proxy, .vpn, .split, .vpn] {
                             model.requestMode(m)
                             try? await Task.sleep(for: .milliseconds(70))
                         }

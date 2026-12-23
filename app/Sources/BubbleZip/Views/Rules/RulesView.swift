@@ -37,8 +37,8 @@ struct RulesView: View {
         VStack(spacing: Theme.Gap.section) {
             if model.data.mode == .proxy || model.data.mode == .vpn {
                 Text(model.data.mode == .proxy
-                     ? L("Proxy mode is on: everything goes through the proxy. The choices below work in Mixed mode.")
-                     : L("VPN mode is on: everything goes through the VPN. The choices below work in Mixed mode."))
+                     ? L("Proxy mode is on: everything goes through the proxy. The choices below work in Split mode.")
+                     : L("VPN mode is on: everything goes through the VPN. The choices below work in Split mode."))
                     .font(Theme.Font.subheadline).foregroundStyle(Theme.orange)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)

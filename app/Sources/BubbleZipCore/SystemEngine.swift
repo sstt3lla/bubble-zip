@@ -209,7 +209,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
 
         let t0 = Date()
         guard let after = try? await String(decoding: via.data(from: URL(string: "https://api.ipify.org")!).0, as: UTF8.self) else {
-            step(.proxyResponds, .failed(L("The proxy did not answer. Check the address and the password.")))
+            step(.proxyResponds, .failed(L("The connection did not answer. Check the address, the password or the link.")))
             return false
         }
         step(.proxyResponds, .passed(detail: L("\(Int(Date().timeIntervalSince(t0) * 1000)) ms")))
@@ -222,7 +222,7 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
         if (try? await via.data(from: URL(string: "https://www.cloudflare.com/cdn-cgi/trace")!)) != nil {
             step(.encryptedDNS, .passed(detail: nil))
         } else {
-            step(.encryptedDNS, .failed(L("Names could not be resolved through the proxy."))); return false
+            step(.encryptedDNS, .failed(L("Names could not be resolved through the connection."))); return false
         }
         return true
     }
@@ -344,9 +344,9 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
     public func probeServer(_ url: URL) async throws -> Data { try await get(url, port: KitExporter.checkPort) }
 
     private func get(_ url: URL, port: Int) async throws -> Data {
-        let session = URLSession(configuration: TunnelSession.configuration(port: port, timeout: 15))
+        let session = URLSession(configuration: TunnelSession.configuration(port: port, timeout: 10))
         defer { session.finishTasksAndInvalidate() }
-        var req = URLRequest(url: url, timeoutInterval: 15)
+        var req = URLRequest(url: url, timeoutInterval: 10)
         // A plain client name: nothing about the user goes into the request.
         req.setValue("Mozilla/5.0 (Macintosh) BubbleZip", forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await session.data(for: req)

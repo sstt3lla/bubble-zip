@@ -6,7 +6,6 @@ import BubbleZipCore
 struct AgentsSection: View {
     @Environment(AppModel.self) private var model
     @State private var showConnect = false
-    @State private var showGuide = false
     @State private var showActivity = false
 
     var body: some View {
@@ -32,11 +31,6 @@ struct AgentsSection: View {
                     Button(L("Set Up…")) { showConnect = true }.capsuleButton()
                 }
                 RowDivider(iconInset: true)
-                FormRow(title: L("Instructions for agents"), subtitle: L("Built in; agents read them when they connect"),
-                        icon: "filled/book", tint: Theme.teal) {
-                    Button(L("Show…")) { showGuide = true }.capsuleButton()
-                }
-                RowDivider(iconInset: true)
                 FormRow(title: L("Activity"), subtitle: model.agentActivity.isEmpty ? L("No changes by agents yet")
                         : L("Changes: \(model.agentActivity.count) · last \(ConnectionsView.relative(model.agentActivity[0].date))"),
                         icon: "outline/history", tint: Theme.gray) {
@@ -45,7 +39,6 @@ struct AgentsSection: View {
             }
         }
         .sheet(isPresented: $showConnect) { AgentConnectSheet() }
-        .sheet(isPresented: $showGuide) { AgentGuideSheet() }
         .sheet(isPresented: $showActivity) { AgentActivitySheet() }
     }
 }
@@ -76,7 +69,7 @@ struct AgentConnectSheet: View {
 
     var body: some View {
         SheetScaffold(title: L("Connect an AI agent"),
-                      message: L("Add Bubble Zip as an MCP server in your agent. It starts Bubble Zip if needed and reads the built-in instructions on its own.")) {
+                      message: L("Add Bubble Zip as an MCP server in your agent. It starts Bubble Zip if needed.")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Gap.stackMd) {
                     ForEach(snippets, id: \.0) { title, text in
@@ -107,32 +100,6 @@ struct AgentConnectSheet: View {
             Spacer()
             Button(L("Done")) { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
         }
-    }
-}
-
-struct AgentGuideSheet: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        SheetScaffold(title: L("Instructions for AI agents"),
-                      message: L("Agents receive this guide when they connect (MCP instructions and the get_guide tool).")) {
-            ScrollView {
-                Text(AgentGuideSheet.render(AgentGuide.markdown))
-                    .font(Theme.Font.callout)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(height: 360)
-        } footer: {
-            Spacer()
-            Button(L("Done")) { dismiss() }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
-        }
-    }
-
-    static func render(_ md: String) -> AttributedString {
-        let opts = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        let cleaned = md.replacingOccurrences(of: "## ", with: "").replacingOccurrences(of: "# ", with: "")
-        return (try? AttributedString(markdown: cleaned, options: opts)) ?? AttributedString(cleaned)
     }
 }
 

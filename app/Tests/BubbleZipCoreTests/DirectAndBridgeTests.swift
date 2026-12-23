@@ -26,7 +26,7 @@ import Testing
         return (d, s)
     }
 
-    func service(_ d: AppData, _ s: SecretStore, _ mode: RoutingMode = .mixed, test: Bool = false) throws -> ServiceConfig {
+    func service(_ d: AppData, _ s: SecretStore, _ mode: RoutingMode = .split, test: Bool = false) throws -> ServiceConfig {
         try KitExporter(data: d, secrets: s, clashSecret: "c").buildService(mode: mode, rulesDir: "/tmp/r", test: test, fileExists: { _ in true })
     }
 
@@ -35,7 +35,7 @@ import Testing
     // MARK: Apple
 
     // "Proxy only" and "VPN only" have no Apple exception at all: see LeakTests.
-    @Test(arguments: [RoutingMode.mixed]) func appleNeedsProgramAndAddress(mode: RoutingMode) throws {
+    @Test(arguments: [RoutingMode.split]) func appleNeedsProgramAndAddress(mode: RoutingMode) throws {
         let (d, s) = try sample()
         let direct = rules(try service(d, s, mode).singBox).filter {
             $0["outbound"] == "direct" && $0["domain_suffix"]?.stringArray.contains("apple.com") == true

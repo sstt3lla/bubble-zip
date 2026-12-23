@@ -19,6 +19,11 @@ struct LaunchOptions {
     var appearance: String?
     var windowHeight: CGFloat?
     var openMenu = false
+    /// Sandbox: repeats one small act of the mascot (blink, double-blink, glance, breath, hop, doze).
+    var mascotIdle: String?
+    /// Sandbox: links are shown at once, to compare the screen with a screenshot.
+    var reveal = false
+    var revealCaptured = false
     /// Sandbox demo: switch to this mode (or "pause", "error", "heal") a few seconds after launch.
     var thenMode: [String] = []
 
@@ -39,6 +44,9 @@ struct LaunchOptions {
             case "--capture": o.captureWindows = true
             case "--appearance": o.appearance = it.next()
             case "--window-height": o.windowHeight = it.next().flatMap(Double.init).map { CGFloat($0) }
+            case "--reveal": o.reveal = true
+            case "--reveal-captured": o.reveal = true; o.revealCaptured = true
+            case "--mascot-idle": o.mascotIdle = it.next()
             case "--open-menu": o.openMenu = true
             case "--then": if let v = it.next() { o.thenMode.append(v) }
             default: break

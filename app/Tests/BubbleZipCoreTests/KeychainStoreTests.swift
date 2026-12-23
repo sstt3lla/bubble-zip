@@ -150,7 +150,7 @@ private final class FakeItems: KeychainItems, @unchecked Sendable {
     @Test func configIsRefusedWithoutSavedSecrets() throws {
         let full = MemorySecretStore()
         let data = try SampleData.make(secrets: full)
-        for mode in [RoutingMode.proxy, .vpn, .mixed] {
+        for mode in [RoutingMode.proxy, .vpn, .split] {
             try SecretFields.check(data, mode: mode, secrets: full)
             #expect(throws: SecretError.self) {
                 try SecretFields.check(data, mode: mode, secrets: MemorySecretStore())

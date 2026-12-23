@@ -353,7 +353,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
         await pause()
         let ms = await latency(tag: KitExporter.proxyTag, host: host, port: nil)
         guard proxy == nil || ms != nil else {
-            step(.proxyResponds, .failed("The proxy did not answer. Check the address and the password."))
+            step(.proxyResponds, .failed("The connection did not answer. Check the address, the password or the link."))
             return false
         }
         step(.proxyResponds, .passed(detail: ms.map { "\($0) ms" }))

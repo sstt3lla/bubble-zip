@@ -67,7 +67,7 @@ import Testing
 
     @Test func mixedUsesRulesAndProxyDefault() throws {
         let (d, s) = try sample()
-        let cfg = try build(d, s, .mixed)
+        let cfg = try build(d, s, .split)
         #expect(cfg["route"]?["final"] == "isp-main")
         let rules = cfg["route"]?["rules"]?.arrayValue ?? []
         #expect(rules.contains { $0["port"] == [22] && $0["outbound"] == "vpn-auto" })
@@ -98,7 +98,7 @@ import Testing
         var (d, s) = try sample()
         let id = d.subscriptions[0].supportedServers[1].id
         d.subscriptions[0].selection = .server(id)
-        let cfg = try build(d, s, .mixed)
+        let cfg = try build(d, s, .split)
         let sel = cfg["outbounds"]?.arrayValue?.first { $0["tag"] == "vpn-auto" }
         #expect(sel?["default"]?.stringValue == id)
     }
@@ -106,7 +106,7 @@ import Testing
     @Test func blockRuleRejects() throws {
         var (d, s) = try sample()
         d.routing.ruleSets[3].isEnabled = true
-        let cfg = try build(d, s, .mixed)
+        let cfg = try build(d, s, .split)
         let rules = cfg["route"]?["rules"]?.arrayValue ?? []
         #expect(rules.contains { $0["rule_set"] == ["geosite-category-ads-all"] && $0["action"] == "reject" })
         let defs = cfg["route"]?["rule_set"]?.arrayValue?.compactMap { $0["tag"]?.stringValue } ?? []
@@ -120,14 +120,14 @@ import Testing
         d.activeVPNID = nil
         #expect(throws: KitExporter.ExportError.noVPN) { try build(d, s, .vpn) }
         d.routing.defaultRoute = .direct
-        let cfg = try build(d, s, .mixed)
+        let cfg = try build(d, s, .split)
         #expect(cfg["route"]?["final"] == "direct")
     }
 
     @Test func localNetworkToggle() throws {
         var (d, s) = try sample()
         d.routing.localNetworkDirect = false
-        let cfg = try build(d, s, .mixed)
+        let cfg = try build(d, s, .split)
         let rules = cfg["route"]?["rules"]?.arrayValue ?? []
         #expect(!rules.contains { $0["ip_is_private"] == true })
     }
@@ -135,7 +135,7 @@ import Testing
     @Test func missingRuleFileFails() throws {
         let (d, s) = try sample()
         #expect(throws: KitConfigBuilder.BuildError.self) {
-            try KitExporter(data: d, secrets: s).buildConfig(mode: .mixed, rulesDir: "/nonexistent", fileExists: { _ in false })
+            try KitExporter(data: d, secrets: s).buildConfig(mode: .split, rulesDir: "/nonexistent", fileExists: { _ in false })
         }
     }
 }
@@ -169,7 +169,7 @@ import Testing
         #expect(!s.serviceInstalled)
         let secrets = MemorySecretStore()
         let d = try SampleData.make(secrets: secrets)
-        let cfg = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .mixed, rulesDir: "/r", fileExists: { _ in true })
+        let cfg = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .split, rulesDir: "/r", fileExists: { _ in true })
         try await e.install(config: cfg.encoded())
         s = await e.snapshot()
         #expect(s.serviceRunning && s.wallLoaded)
@@ -196,7 +196,7 @@ import Testing
         let secrets = MemorySecretStore()
         var d = try SampleData.make(secrets: secrets)
         d.activeProxyID = d.proxies[2].id   // Work Proxy: not responding
-        let cfg = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .mixed, rulesDir: "/r", test: true, fileExists: { _ in true })
+        let cfg = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .split, rulesDir: "/r", test: true, fileExists: { _ in true })
         let ok = await e.runSafeTest(config: try cfg.encoded(), hasVPN: true) { _ in }
         #expect(!ok)
     }
@@ -221,7 +221,7 @@ import Testing
 
 @Suite struct SandboxTrafficTests {
     /// Regression: in VPN mode the final outbound is the VPN tag (duplicate key crash).
-    @Test(arguments: [RoutingMode.mixed, .proxy, .vpn])
+    @Test(arguments: [RoutingMode.split, .proxy, .vpn])
     func trafficInEveryMode(mode: RoutingMode) async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bz-tr-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }

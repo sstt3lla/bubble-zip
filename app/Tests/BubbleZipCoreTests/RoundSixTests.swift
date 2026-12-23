@@ -79,7 +79,7 @@ import Testing
         #expect(IPPassport.evaluate(ip: ip, answers: answers(ip: ip, proxy: true)).level == .flagged)
         #expect(IPPassport.evaluate(ip: ip, answers: answers(ip: ip, score: 20)).level == .borderline)
         #expect(IPPassport.evaluate(ip: ip, answers: answers(ip: ip, score: 50)).level == .flagged)
-        #expect(IPPassport.evaluate(ip: ip, answers: answers(ip: ip, ipinfoCountry: "DE")).level == .borderline)
+        #expect(IPPassport.evaluate(ip: ip, answers: answers(ip: ip, ipinfoCountry: "DE")).score == 90)   // one odd database is common
         #expect(IPPassport.evaluate(ip: ip, answers: [:]).level == .unknown)
         #expect(clean.timezone == "Europe/Paris")
     }
@@ -102,13 +102,51 @@ import Testing
     /// The flat answer of api.ipapi.is, as it was on 2026-12-22.
     @Test func flatIpapiAnswer() {
         let ip = "185.143.0.12"
-        var f = IPPassport.Facts()
         let row = IPPassport.read(.ipapiIs, json(["ip": .string(ip), "company": "OVH SAS", "asn": "AS16276 OVH SAS", "city": "Gravelines",
-                                                  "country": "France", "timezone": "Europe/Paris"]), ip: ip, facts: &f)
+                                                  "country": "France", "timezone": "Europe/Paris"]), ip: ip)
         #expect(row.asn == "16276")
         #expect(row.org == "OVH SAS")
-        #expect(row.country == nil)
-        #expect(f.timezones[.ipapiIs] == "Europe/Paris")
+        #expect(row.country == "FR")
+        #expect(IPPassport.Facts([row]).timezones[.ipapiIs] == "Europe/Paris")
+    }
+
+    /// Rented ranges are registered far away; that says nothing about where the address is.
+    @Test func theCountryOfRegistrationIsNotTheLocation() {
+        let ip = "185.143.0.12"
+        var a = answers(ip: ip)
+        a[.ripeWhois] = json(["data": ["records": [[["key": "netname", "value": "EXAMPLE"], ["key": "country", "value": "SC"]]]]])
+        #expect(IPPassport.evaluate(ip: ip, answers: a).score == 100)
+    }
+
+    /// A service that is silent today must not move the score of the same address.
+    @Test func aSilentServiceKeepsTheScore() {
+        let ip = "185.143.0.12", now = Date()
+        let full = IPPassport.evaluate(ip: ip, answers: answers(ip: ip, proxy: true, score: 20), now: now)
+        var less = answers(ip: ip, proxy: true, score: 20)
+        less[.proxycheck] = nil; less[.scamalytics] = nil
+        let later = now.addingTimeInterval(2 * 86400)
+        let kept = IPPassport.evaluate(ip: ip, answers: less, previous: full, now: later)
+        #expect(kept.score == full.score)
+        #expect(kept.rows.first { $0.source == .proxycheck }?.answered == now)
+        #expect(IPPassport.evaluate(ip: ip, answers: less, now: later).score != full.score)
+        // Not forever, and never for another address.
+        #expect(IPPassport.evaluate(ip: ip, answers: less, previous: full, now: now.addingTimeInterval(8 * 86400)).score != full.score)
+        #expect(IPPassport.evaluate(ip: "185.143.0.13", answers: [:], previous: full, now: later).level == .unknown)
+    }
+
+    @Test func anOldReportIsCountedByTheNewRules() {
+        let ip = "185.143.0.12"
+        let new = IPPassport.evaluate(ip: ip, answers: answers(ip: ip, ipinfoCountry: "DE"))
+        var old = new
+        old.formula = nil; old.score = 60; old.level = .borderline
+        #expect(IPPassport.rescored(old, expectHosting: false).score == new.score)
+    }
+
+    /// The mode was called "mixed" before 2.7.4.
+    @Test func theOldNameOfSplitIsRead() throws {
+        #expect(try JSONDecoder().decode([RoutingMode].self, from: Data("[\"mixed\",\"split\",\"vpn\"]".utf8)) == [.split, .split, .vpn])
+        #expect(RoutingMode(name: "mixed") == .split)
+        #expect(String(decoding: try JSONEncoder().encode([RoutingMode.split]), as: UTF8.self) == "[\"split\"]")
     }
 
     @Test func answersForAnotherAddressAreSkipped() {
@@ -130,7 +168,7 @@ import Testing
     @Test func probePortsRouteBeforeRules() throws {
         let secrets = MemorySecretStore()
         let data = try SampleData.make(secrets: secrets)
-        let cfg = try KitExporter(data: data, secrets: secrets).buildConfig(mode: .mixed, rulesDir: "/rules", fileExists: { _ in true })
+        let cfg = try KitExporter(data: data, secrets: secrets).buildConfig(mode: .split, rulesDir: "/rules", fileExists: { _ in true })
         let inbounds = cfg["inbounds"]?.arrayValue ?? []
         #expect(inbounds.contains { $0["tag"] == "probe-proxy" && $0["listen_port"]?.intValue == KitExporter.probeProxyPort && $0["listen"] == "127.0.0.1" })
         #expect(inbounds.contains { $0["tag"] == "probe-vpn" && $0["listen_port"]?.intValue == KitExporter.probeVPNPort })
@@ -138,7 +176,7 @@ import Testing
         #expect(rules.first?["outbound"] == .string(KitExporter.proxyTag))
         #expect(rules.dropFirst().first?["outbound"] == .string(KitExporter.vpnTag))
         // The safe test config has no probes.
-        let test = try KitExporter(data: data, secrets: secrets).buildConfig(mode: .mixed, rulesDir: "/rules", test: true, fileExists: { _ in true })
+        let test = try KitExporter(data: data, secrets: secrets).buildConfig(mode: .split, rulesDir: "/rules", test: true, fileExists: { _ in true })
         #expect(!(test["inbounds"]?.arrayValue ?? []).contains { $0["tag"] == "probe-proxy" })
     }
 

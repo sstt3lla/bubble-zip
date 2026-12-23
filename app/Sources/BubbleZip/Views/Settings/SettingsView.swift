@@ -32,7 +32,7 @@ struct SettingsView: View {
             FormSection(title: L("Preferences")) {
                 FormRow(title: L("Language"), icon: "outline/language", tint: Theme.blue) {
                     RowPicker(selection: $model.languageChoice,
-                              options: [(nil, L("Automatic"))] + AppLanguage.allCases.map { ($0, $0.title) })
+                              options: [(nil, L("Auto"))] + AppLanguage.allCases.map { ($0, $0.title) })
                 }
                 RowDivider(iconInset: true)
                 FormRow(title: L("Theme"), icon: "filled/contrast", tint: Theme.indigo) {
@@ -53,6 +53,10 @@ struct SettingsView: View {
                         icon: "outline/world-www", tint: Theme.teal) {
                     Button(L("Run Test")) { model.runDNSLeakTest() }.capsuleButton()
                         .disabled(!model.mayUseNetwork)
+                }
+                RowDivider(iconInset: true)
+                FormRow(title: L("Log"), subtitle: logSubtitle, icon: "filled/file-text", tint: Theme.gray) {
+                    Button(L("Show…")) { showLog = true }.capsuleButton()
                 }
             }
 
@@ -76,24 +80,24 @@ struct SettingsView: View {
                 }
             }
 
-            FormSection(title: L("Help")) {
-                FormRow(title: L("How to use Bubble Zip"), subtitle: L("What to press, how to get the internet back, a text for an AI"),
-                        icon: "filled/help-circle", tint: Theme.blue) {
-                    Button(L("Open…")) { showHelp = true }.capsuleButton()
+            VStack(spacing: Theme.Gap.stackMd) {
+                FormSection(title: L("Help")) {
+                    FormRow(title: L("How to use Bubble Zip"), subtitle: L("What to press, how to get the internet back, a text for an AI"),
+                            icon: "filled/help-circle", tint: Theme.blue) {
+                        Button(L("Open…")) { showHelp = true }.capsuleButton()
+                    }
+                    RowDivider(iconInset: true)
+                    FormRow(title: L("Time zone and region tips"), subtitle: L("For apps and sites that check them"),
+                            icon: "filled/map-pin", tint: Theme.orange) {
+                        Button(L("Learn More")) { showTips = true }.capsuleButton()
+                    }
                 }
-                RowDivider(iconInset: true)
-                FormRow(title: L("Setup Assistant"), subtitle: L("Proxy, VPN and installation again"),
-                        icon: "filled/wand", tint: Theme.purple) {
-                    Button(L("Open…")) { model.openSetupWindow?() }.capsuleButton()
-                }
-                RowDivider(iconInset: true)
-                FormRow(title: L("Time zone and region tips"), subtitle: L("For apps and sites that check them"),
-                        icon: "filled/map-pin", tint: Theme.orange) {
-                    Button(L("Learn More")) { showTips = true }.capsuleButton()
-                }
-                RowDivider(iconInset: true)
-                FormRow(title: L("Log"), subtitle: logSubtitle, icon: "filled/file-text", tint: Theme.gray) {
-                    Button(L("Show…")) { showLog = true }.capsuleButton()
+                // Not a text to read but a tool, so it has a card of its own.
+                FormSection {
+                    FormRow(title: L("Setup Assistant"), subtitle: L("Proxy, VPN and installation again"),
+                            icon: "filled/wand", tint: Theme.purple) {
+                        Button(L("Open…")) { model.openSetupWindow?() }.capsuleButton()
+                    }
                 }
             }
 

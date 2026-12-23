@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The living bubble on Home (component `BubbleMascot`): a sphere with a
-/// radial highlight and one white eye. It animates only when its state
-/// changes; at rest it stays still.
+/// radial highlight and one white eye. It animates when its state changes; at
+/// rest it is still, except for a small act now and then (`MascotIdle`).
 ///
 /// Each kind of change has its own short act, so the mascot reads as a
 /// character: it hops when protection connects, rolls when the mode changes,
@@ -15,6 +15,8 @@ struct BubbleMascot: View {
     /// up) to 1 (right, down), 0 when it is near or away. The eye looks that
     /// way first, the body leans after it. Zero keeps the mascot still.
     var look: CGSize? = nil
+    /// Small acts while nothing happens. Off where nobody sees them.
+    var lively = false
 
     @State private var smoother = LookSmoother()
     @State private var idle = true
@@ -25,11 +27,13 @@ struct BubbleMascot: View {
     @State private var shownMood: MoodPalette
     @State private var colorProgress: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appearsActive) private var windowActive
 
-    init(mood: MoodPalette, size: CGFloat = Theme.Size.mascot, look: CGSize? = nil) {
+    init(mood: MoodPalette, size: CGFloat = Theme.Size.mascot, look: CGSize? = nil, lively: Bool = false) {
         self.mood = mood
         self.size = size
         self.look = look
+        self.lively = lively
         _shownMood = State(initialValue: mood)
     }
 
@@ -60,7 +64,28 @@ struct BubbleMascot: View {
             guard !reduceMotion else { return }
             event = MascotEvent(id: event.id + 1, kind: .between(old, new))
         }
+        // A new mood starts the count again, so an act never cuts into its own animation.
+        .task(id: Rest(mood: mood, on: lively && windowActive && !reduceMotion)) { await rest() }
         .accessibilityHidden(true)
+    }
+
+    private struct Rest: Equatable { let mood: MoodPalette, on: Bool }
+
+    /// Rests, plays one small act, rests again.
+    private func rest() async {
+        let options = LaunchOptions.current
+        let shown = options.sandbox ? options.mascotIdle.flatMap(MascotIdle.named) : nil
+        guard lively, !reduceMotion, windowActive || shown != nil else { return }
+        var rng = SystemRandomNumberGenerator()
+        var last: MascotEvent.Kind?
+        var pause = MascotIdle.firstRest
+        while true {
+            try? await Task.sleep(for: .seconds(shown == nil ? .random(in: pause) : 3))
+            guard !Task.isCancelled else { return }
+            let act = shown ?? MascotIdle.next(mood, after: last, using: &rng)
+            event = MascotEvent(id: event.id + 1, kind: act)
+            (last, pause) = (act, MascotIdle.rest)
+        }
     }
 
     /// The sphere with its look-at-the-pointer lean. The lean is smoothed every
@@ -90,8 +115,10 @@ struct BubbleMascot: View {
 
             // Eye: r = 13 of 56, centered at (36, 36) of 112. It moves further
             // than the body, so the mascot seems to turn its head.
-            let eyeW = size * 0.232 * pose.eyeScale
-            let eyeH = size * 0.232 * pose.eyeScaleY * pose.eyeScale
+            // Closing, it gets smaller and only slightly oval, never a slit.
+            let open = min(max((pose.eyeScaleY - 0.1) / 0.9, 0), 1)
+            let eyeW = size * 0.232 * pose.eyeScale * (0.5 + 0.5 * open)
+            let eyeH = size * 0.232 * pose.eyeScale * (0.38 + 0.62 * open)
             let ex = size * 0.3214 + pose.eyeDX + look.width * size * 0.11
             let ey = size * 0.3214 + pose.eyeDY + look.height * size * 0.11
             // A Canvas draws at exact fractional coordinates with antialiasing.
@@ -186,9 +213,11 @@ struct MascotPose {
 struct MascotEvent: Equatable {
     enum Kind: Equatable {
         case none, connect, modeSwitch, error, pause, off
+        // At rest; a glance goes to the right (1) or to the left (-1) first.
+        case blink, doubleBlink, glance(CGFloat), breath, hop, doze
 
         static func between(_ old: MoodPalette, _ new: MoodPalette) -> Kind {
-            let active: Set<MoodPalette> = [.mixed, .proxy, .vpn]
+            let active: Set<MoodPalette> = [.split, .proxy, .vpn]
             switch new {
             case .error: return .error
             case .paused: return .pause
@@ -226,7 +255,19 @@ struct MascotEvent: Equatable {
             case .off:
                 SpringKeyframe(0.86, duration: 0.3, spring: .smooth)
                 SpringKeyframe(1, duration: 0.7, spring: .bouncy)
-            case .none:
+            case .breath:
+                CubicKeyframe(1.035, duration: 1.2)
+                CubicKeyframe(1, duration: 1.5)
+            case .doze:
+                CubicKeyframe(0.97, duration: 0.9)
+                LinearKeyframe(0.97, duration: 0.5)
+                CubicKeyframe(1, duration: 0.9)
+            case .hop:
+                SpringKeyframe(0.94, duration: 0.18, spring: .smooth)
+                SpringKeyframe(1.03, duration: 0.18, spring: .snappy)
+                SpringKeyframe(0.97, duration: 0.16, spring: .snappy)
+                SpringKeyframe(1, duration: 0.5, spring: .bouncy)
+            default:
                 LinearKeyframe(1, duration: 0.01)
             }
         }
@@ -248,7 +289,19 @@ struct MascotEvent: Equatable {
             case .off:
                 SpringKeyframe(0.9, duration: 0.3, spring: .smooth)
                 SpringKeyframe(1, duration: 0.7, spring: .bouncy)
-            case .error, .none:
+            case .breath:
+                CubicKeyframe(1.015, duration: 1.2)
+                CubicKeyframe(1, duration: 1.5)
+            case .doze:
+                CubicKeyframe(1.02, duration: 0.9)
+                LinearKeyframe(1.02, duration: 0.5)
+                CubicKeyframe(1, duration: 0.9)
+            case .hop:
+                SpringKeyframe(1.04, duration: 0.18, spring: .smooth)
+                SpringKeyframe(0.98, duration: 0.18, spring: .snappy)
+                SpringKeyframe(1.02, duration: 0.16, spring: .snappy)
+                SpringKeyframe(1, duration: 0.5, spring: .bouncy)
+            default:
                 LinearKeyframe(1, duration: 0.01)
             }
         }
@@ -262,6 +315,10 @@ struct MascotEvent: Equatable {
                 SpringKeyframe(7, duration: 0.35, spring: .smooth)
                 LinearKeyframe(7, duration: 0.25)
                 SpringKeyframe(0, duration: 0.7, spring: .smooth)
+            case .hop:
+                LinearKeyframe(0, duration: 0.18)
+                SpringKeyframe(-7, duration: 0.18, spring: .snappy)
+                SpringKeyframe(0, duration: 0.18, spring: .snappy)
             default:
                 LinearKeyframe(0, duration: 0.01)
             }
@@ -285,6 +342,13 @@ struct MascotEvent: Equatable {
                 SpringKeyframe(-9, duration: 0.18, spring: .snappy)
                 SpringKeyframe(6, duration: 0.22, spring: .snappy)
                 SpringKeyframe(0, duration: 0.6, spring: .bouncy)
+            case .glance(let side):
+                LinearKeyframe(0, duration: 0.1)
+                CubicKeyframe(2.5 * side, duration: 0.45)
+                LinearKeyframe(2.5 * side, duration: 0.7)
+                CubicKeyframe(-1.5 * side, duration: 0.6)
+                LinearKeyframe(-1.5 * side, duration: 0.5)
+                CubicKeyframe(0, duration: 0.5)
             default:
                 LinearKeyframe(0, duration: 0.01)
             }
@@ -295,6 +359,13 @@ struct MascotEvent: Equatable {
                 SpringKeyframe(-5, duration: 0.18, spring: .snappy)
                 SpringKeyframe(6, duration: 0.3, spring: .snappy)
                 SpringKeyframe(0, duration: 0.5, spring: .smooth)
+            case .glance(let side):
+                // The eye goes first, the body follows.
+                CubicKeyframe(11 * side, duration: 0.3)
+                LinearKeyframe(11 * side, duration: 0.9)
+                CubicKeyframe(-7 * side, duration: 0.45)
+                LinearKeyframe(-7 * side, duration: 0.65)
+                CubicKeyframe(0, duration: 0.4)
             default:
                 LinearKeyframe(0, duration: 0.01)
             }
@@ -308,6 +379,13 @@ struct MascotEvent: Equatable {
             case .off:
                 SpringKeyframe(3, duration: 0.3, spring: .smooth)
                 SpringKeyframe(0, duration: 0.6, spring: .smooth)
+            case .breath:
+                CubicKeyframe(-2, duration: 1.2)
+                CubicKeyframe(0, duration: 1.5)
+            case .doze:
+                CubicKeyframe(3, duration: 0.9)
+                LinearKeyframe(3, duration: 0.5)
+                CubicKeyframe(0, duration: 0.9)
             default:
                 LinearKeyframe(0, duration: 0.01)
             }
@@ -325,6 +403,24 @@ struct MascotEvent: Equatable {
                 CubicKeyframe(0.15, duration: 0.25)
                 LinearKeyframe(0.15, duration: 0.2)
                 CubicKeyframe(1, duration: 0.35)
+            case .blink, .hop:
+                CubicKeyframe(0.1, duration: 0.09)
+                CubicKeyframe(1, duration: 0.15)
+            case .doubleBlink:
+                CubicKeyframe(0.1, duration: 0.09)
+                CubicKeyframe(1, duration: 0.13)
+                LinearKeyframe(1, duration: 0.12)
+                CubicKeyframe(0.1, duration: 0.09)
+                CubicKeyframe(1, duration: 0.16)
+            case .glance:
+                // People blink when they move their eyes; so does the mascot, between the sides.
+                LinearKeyframe(1, duration: 1.25)
+                CubicKeyframe(0.1, duration: 0.1)
+                CubicKeyframe(1, duration: 0.15)
+            case .doze:
+                CubicKeyframe(0.12, duration: 0.8)
+                LinearKeyframe(0.12, duration: 0.6)
+                CubicKeyframe(1, duration: 0.6)
             default:
                 LinearKeyframe(1, duration: 0.01)
             }

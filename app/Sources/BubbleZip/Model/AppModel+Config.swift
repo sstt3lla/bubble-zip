@@ -4,16 +4,23 @@ import Foundation
 
 /// From the saved settings to the config the service runs.
 extension AppModel {
-    func buildConfig(mode: RoutingMode? = nil, test: Bool = false, proxy: UUID? = nil) async throws -> Data {
+    func buildConfig(mode: RoutingMode? = nil, test: Bool = false, proxy: UUID? = nil,
+                     vpn: (id: UUID, server: String)? = nil) async throws -> Data {
         var source = data
         // A check of another proxy: a config with that proxy alone.
         if let proxy { source.activeProxyID = proxy; source.activeVPNID = nil }
+        // The same for one VPN server, whichever subscription it belongs to.
+        if let vpn, let i = source.subscriptions.firstIndex(where: { $0.id == vpn.id }) {
+            source.activeVPNID = vpn.id
+            source.subscriptions[i].isEnabled = true
+            source.subscriptions[i].selection = .server(vpn.server)
+        }
         let effective = mode ?? (data.mode == .off ? data.lastActiveMode : data.mode)
-        try SecretFields.check(source, mode: effective == .off ? .mixed : effective, secrets: secrets)
+        try SecretFields.check(source, mode: effective == .off ? .split : effective, secrets: secrets)
         let exporter = KitExporter(data: source, secrets: secrets, clashSecret: clashSecret)
-        let out = try exporter.export(mode: effective == .off ? .mixed : effective, testMode: test)
+        let out = try exporter.export(mode: effective == .off ? .split : effective, testMode: test)
         try await ensureRuleFiles(out.ruleSetURLs)
-        return try exporter.buildService(mode: effective == .off ? .mixed : effective,
+        return try exporter.buildService(mode: effective == .off ? .split : effective,
                                          rulesDir: rulesDirectory.path, test: test).encoded()
     }
 

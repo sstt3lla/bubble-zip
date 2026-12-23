@@ -84,7 +84,7 @@ public struct TestStep: Identifiable, Equatable, Sendable {
 
     public var title: String {
         switch kind {
-        case .proxyResponds: L("Proxy responds")
+        case .proxyResponds: L("The connection responds")
         case .addressChanges: L("Your address changes")
         case .encryptedDNS: L("Encrypted DNS works")
         }

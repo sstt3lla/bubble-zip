@@ -44,7 +44,7 @@ extension AppModel {
             guard !quiet else { return }
             alert = AppAlert(title: L("“\(p.name)” was not checked"),
                              message: p.id == data.activeProxyID && !proxyIsInConfig
-                                 ? L("In VPN mode everything goes through the VPN and the proxy is not used. Switch to Mixed or Proxy, then check again.")
+                                 ? L("In VPN mode everything goes through the VPN and the proxy is not used. Switch to Split or Proxy, then check again.")
                                  : L("A check goes out only through a working connection, so your real address is not shown. Make this proxy active and turn protection on, then check again."))
             return
         }
@@ -186,7 +186,7 @@ extension AppModel {
 
     /// Server choice: switched live through the Clash API, so sing-box is not restarted.
     /// The config on disk gets the choice too, for the next start.
-    /// `cleanest`: the automatic choice goes by the IP score instead of the speed.
+    /// `cleanest`: Auto goes by the IP score instead of the speed.
     func selectServer(_ selection: ServerSelection, cleanest: Bool = false, in subscriptionID: UUID) {
         guard let i = data.subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
         let live = canSwitchLive && data.activeVPNID == subscriptionID
@@ -201,7 +201,7 @@ extension AppModel {
         }
     }
 
-    /// Lets the automatic choice use a server, or keeps it out. The server can
+    /// Lets Auto use a server, or keeps it out. The server can
     /// still be chosen by hand. The last automatic server stays in.
     func setAutomatic(_ allowed: Bool, server: VPNServer, in subscriptionID: UUID) {
         guard let i = data.subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
@@ -210,7 +210,7 @@ extension AppModel {
             data.subscriptions[i] = sub
         } else if !allowed, sub.isAutomatic(server) {
             alert = AppAlert(title: L("At least one server must stay"),
-                             message: L("“\(server.name)” is the last server the automatic choice can use. Allow another one first."))
+                             message: L("“\(server.name)” is the last server Auto can use. Allow another one first."))
         }
     }
 
@@ -406,7 +406,7 @@ extension AppModel {
         defer { busy.remove("install"); transitioning = false }
         do {
             if snapshot.dnsIsLocal { try await engine.setSystemDNS(["1.1.1.1"]) }
-            let mode = data.mode == .off ? (data.lastActiveMode == .off ? .mixed : data.lastActiveMode) : data.mode
+            let mode = data.mode == .off ? (data.lastActiveMode == .off ? .split : data.lastActiveMode) : data.mode
             let built = data
             let config = try await buildConfig(mode: mode)
             try await engine.install(config: config)

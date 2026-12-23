@@ -14,7 +14,7 @@ enum AppTheme: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .automatic: L("Automatic")
+        case .automatic: L("Auto")
         case .light: L("Light")
         case .dark: L("Dark")
         }

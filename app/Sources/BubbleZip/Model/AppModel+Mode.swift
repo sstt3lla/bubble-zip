@@ -1,7 +1,7 @@
 import BubbleZipCore
 import Foundation
 
-/// Off, Mixed, Proxy, VPN and the pause.
+/// Off, Split, Proxy, VPN and the pause.
 extension AppModel {
     /// What the picker shows as the current mode. A pause is not Off: the wall stays.
     var effectiveMode: RoutingMode { data.mode }
@@ -81,7 +81,7 @@ extension AppModel {
 
     func resume() async {
         data.pause = nil
-        if data.mode == .off { data.mode = data.lastActiveMode == .off ? .mixed : data.lastActiveMode }
+        if data.mode == .off { data.mode = data.lastActiveMode == .off ? .split : data.lastActiveMode }
         await applyNow(startIfStopped: true)
     }
 
@@ -91,7 +91,7 @@ extension AppModel {
         else if canPause { await pause(data.settings.defaultPause) }
     }
 
-    func turnOn() async { await setMode(data.lastActiveMode == .off ? .mixed : data.lastActiveMode) }
+    func turnOn() async { await setMode(data.lastActiveMode == .off ? .split : data.lastActiveMode) }
 
     static func bootSession() -> String {
         var tv = timeval()

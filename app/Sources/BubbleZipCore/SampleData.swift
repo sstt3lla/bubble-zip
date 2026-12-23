@@ -35,8 +35,8 @@ public enum SampleData {
     public static func make(secrets: SecretStore, now: Date = Date()) throws -> AppData {
         var d = AppData()
         d.setupCompleted = true
-        d.mode = .mixed
-        d.lastActiveMode = .mixed
+        d.mode = .split
+        d.lastActiveMode = .split
 
         let main = ProxyConnection(name: "Main Proxy", host: "185.143.0.12", port: 1080, username: "alex",
                                    hasPassword: true, country: "France")

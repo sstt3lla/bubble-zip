@@ -41,7 +41,7 @@ public struct RouteExplainer {
         case .proxy: return Result(route: "proxy", decidedBy: "Proxy mode: everything goes through the active proxy", possible: [])
         case .vpn: return Result(route: "vpn", decidedBy: "VPN mode: everything goes through the active VPN", possible: [])
         case .off: return Result(route: "direct", decidedBy: "Protection is off: apps connect directly", possible: [])
-        case .mixed: break
+        case .split: break
         }
         var possible: [Step] = []
         for set in data.routing.ruleSets where set.isEnabled {

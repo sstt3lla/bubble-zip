@@ -5,7 +5,7 @@ import BubbleZipCore
 /// First launch, in the kit's safe order: connect, test without touching the
 /// system, then install the service and Leak Protection.
 struct SetupAssistantView: View {
-    enum Step: Int, CaseIterable { case welcome, keychain, connect, check, test, install }
+    enum Step: Int, CaseIterable { case welcome, connect, check, test, install }
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismissWindow) private var dismissWindow
@@ -78,8 +78,7 @@ struct SetupAssistantView: View {
     private var glow: MoodPalette {
         switch step {
         case .welcome: .proxy
-        case .keychain: .neutral
-        case .install: installError == nil ? .mixed : .error
+        case .install: installError == nil ? .split : .error
         default: .neutral
         }
     }
@@ -87,7 +86,6 @@ struct SetupAssistantView: View {
     @ViewBuilder private var page: some View {
         switch step {
         case .welcome: welcome
-        case .keychain: keychain
         case .connect: connect
         case .check: check
         case .test: test
@@ -119,32 +117,18 @@ struct SetupAssistantView: View {
                     return CGPoint(x: f.midX, y: f.midY)
                 } action: { mascotCenter = $0 }
             title(L("Welcome to Bubble Zip"),
-                  L("Send your Mac’s traffic through your own proxy — and make sure nothing leaks if it drops."))
+                  L("Your Mac’s traffic goes through your own proxy or VPN. If it drops, nothing gets out."))
             LanguageSwitch()
             FormSection {
-                FormRow(title: L("Everything through your proxy"), subtitle: L("No per-app setup: browsers, apps and Terminal all follow"),
+                FormRow(title: L("Everything through your proxy or VPN"), subtitle: L("No per-app setup: browsers, apps and Terminal all follow"),
                         icon: "filled/server", tint: Theme.blue)
                 RowDivider(iconInset: true)
-                FormRow(title: L("VPN where it helps"), subtitle: L("Send the apps and sites you choose through your VPN subscription"),
+                FormRow(title: L("Both at once"), subtitle: L("In Split mode, rules decide which apps and sites use the proxy and which the VPN"),
                         icon: "filled/shield-lock", tint: Theme.purple)
                 RowDivider(iconInset: true)
-                FormRow(title: L("Leak Protection"), subtitle: L("If the connection drops, traffic stops too — your home IP stays hidden"),
+                FormRow(title: L("Leak Protection"), subtitle: L("If the connection drops, traffic stops too: your home IP stays hidden"),
                         icon: "filled/lock", tint: Theme.green)
             }
-        }
-        .padding(.horizontal, Theme.Pad.setupX)
-    }
-
-    /// Before the first Keychain prompt: shows the alert and the button to press.
-    private var keychain: some View {
-        VStack(spacing: Theme.Gap.stackLg) {
-            title(L("macOS Will Ask for Your Password"),
-                  L("Bubble Zip keeps your proxy passwords in the Keychain. When this alert appears, choose Always Allow, or macOS asks again every time."))
-            KeychainPromptIllustration()
-            Text(L("After an update macOS asks once more. Choose Always Allow again."))
-                .font(Theme.Font.subheadline)
-                .foregroundStyle(Theme.labelSecondary)
-                .multilineTextAlignment(.center)
         }
         .padding(.horizontal, Theme.Pad.setupX)
     }
@@ -233,11 +217,13 @@ struct SetupAssistantView: View {
 
     private var install: some View {
         VStack(spacing: Theme.Gap.stackLg) {
-            BubbleMascot(mood: installError == nil ? .mixed : .error, size: 88)
-            title(L("Turn On Protection"), L("macOS asks for your password once to install the background service."))
+            BubbleMascot(mood: installError == nil ? .split : .error, size: 88)
+            title(L("Turn On Protection"), SystemEngine.helperInstalledByPackage || model.isSandbox
+                  ? L("Everything is ready. You can turn protection off at any time on Home.")
+                  : L("macOS asks you to allow Bubble Zip in Login Items & Extensions. It is needed once."))
             FormSection {
-                ForEach(Array([L("Installs a protected background service"), L("Turns on Leak Protection"),
-                               L("Sets encrypted DNS (1.1.1.1)"), L("Checks that nothing leaves without the proxy")].enumerated()), id: \.offset) { i, t in
+                ForEach(Array([L("Starts the background service"), L("Turns on Leak Protection"),
+                               L("Encrypts DNS requests"), L("Checks that the connection works")].enumerated()), id: \.offset) { i, t in
                     if i > 0 { RowDivider(iconInset: true) }
                     FormRow(title: t) { EmptyView() }
                         .overlay(alignment: .leading) { EmptyView() }
@@ -245,13 +231,13 @@ struct SetupAssistantView: View {
                 }
             }
             if let installError {
-                IssueBannerView(issue: Issue(id: "install", severity: .danger, title: L("Installation didn’t finish"),
-                                             message: installError + "\n" + L("If there is no internet now, that is the wall hiding your address. Try again, go back and choose another proxy, or turn protection off."),
+                IssueBannerView(issue: Issue(id: "install", severity: .danger, title: L("Protection didn’t turn on"),
+                                             message: installError + "\n" + L("If there is no internet now, that is Leak Protection hiding your address. Try again, go back and add another connection, or turn protection off."),
                                              actionTitle: nil, offersTurnOff: true),
                                 onTurnOff: { model.confirmTurnOff(evenIfOff: true) }) {}
             } else {
                 IssueBannerView(issue: Issue(id: "drop", severity: .info, title: L("Your internet drops for a few seconds"),
-                                             message: L("The wall goes up first, then the proxy is checked. If the proxy does not answer, the internet stays closed and your address stays hidden."),
+                                             message: L("Leak Protection turns on first, then the connection is checked. If it does not answer, the internet stays closed and your address stays hidden."),
                                              actionTitle: nil)) {}
             }
         }
@@ -327,8 +313,6 @@ struct SetupAssistantView: View {
     @ViewBuilder private var primaryButton: some View {
         switch step {
         case .welcome:
-            Button(L("Continue")) { go(.keychain) }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
-        case .keychain:
             Button(L("Continue")) { go(.connect) }.capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
         case .connect:
             Button(L("Continue")) { Task { await saveConnection() } }
@@ -356,8 +340,8 @@ struct SetupAssistantView: View {
             Button {
                 Task { await runInstall() }
             } label: {
-                if installing { HStack(spacing: 6) { ProgressView().controlSize(.small); Text(L("Installing…")) } }
-                else { Text(installError == nil ? L("Install & Turn On") : L("Try Again")) }
+                if installing { HStack(spacing: 6) { ProgressView().controlSize(.small); Text(L("Turning on…")) } }
+                else { Text(installError == nil ? L("Turn On") : L("Try Again")) }
             }
             .capsuleButton(prominent: true).keyboardShortcut(.defaultAction)
             .disabled(installing)
@@ -411,7 +395,7 @@ struct SetupAssistantView: View {
         let hasVPN = model.data.activeVPN != nil
         steps = [TestStep(kind: .proxyResponds), TestStep(kind: .addressChanges), TestStep(kind: .encryptedDNS)]
         do {
-            let mode: RoutingMode = model.data.activeProxy == nil ? .vpn : .mixed
+            let mode: RoutingMode = model.data.activeProxy == nil ? .vpn : .split
             let config = try await model.buildConfig(mode: mode, test: true)
             let ok = await model.engine.runSafeTest(config: config, hasVPN: hasVPN) { step in
                 Task { @MainActor in

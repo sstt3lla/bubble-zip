@@ -47,7 +47,7 @@ import Testing
             Rule(name: "Telegram", kind: .app, values: telegram.ruleValues, route: .direct),
         ])
         func config(_ d: AppData) throws -> Data {
-            try KitExporter(data: d, secrets: secrets).buildConfig(mode: .mixed, rulesDir: "/r", fileExists: { _ in true }).encoded()
+            try KitExporter(data: d, secrets: secrets).buildConfig(mode: .split, rulesDir: "/r", fileExists: { _ in true }).encoded()
         }
         var first = d
         first.routing.ruleSets.insert(choices, at: 0)
