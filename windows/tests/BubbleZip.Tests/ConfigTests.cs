@@ -290,6 +290,18 @@ public class ConfigTests
         Assert.NotEqual(c.Xray["inbounds"]!.Items![0]["port"], Service(test: true).Xray!["inbounds"]!.Items![0]["port"]);
     }
 
+    /// <summary>Xray refuses a user whose encryption is null instead of absent.</summary>
+    [Fact]
+    public void AbsentLinkFieldsLeaveNoNulls()
+    {
+        static bool HasNull(JsonValue v) => v.Kind == JsonKind.Null || (v.Items?.Any(HasNull) ?? false) || (v.Fields?.Values.Any(HasNull) ?? false);
+        UseXhttp();
+        var c = Service();
+        Assert.False(HasNull(c.SingBox));
+        Assert.False(HasNull(c.Xray!));
+        Assert.Equal("none", c.Xray!["outbounds"]!.Items![1]["settings"]!["vnext"]!.Items![0]["users"]!.Items![0]["encryption"]?.Str);
+    }
+
     [Fact]
     public void Envelope()
     {

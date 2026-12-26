@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 
@@ -15,7 +16,9 @@ public sealed class JsonValue : IEquatable<JsonValue>
 
     private JsonValue(JsonKind kind, object? raw) { Kind = kind; this.raw = raw; }
 
-    public static implicit operator JsonValue(string? s) => s is null ? Null : new(JsonKind.String, s);
+    /// <summary>No string is "no value", so Obj and With leave the key out; an explicit null is JsonValue.Null.</summary>
+    [return: NotNullIfNotNull(nameof(s))]
+    public static implicit operator JsonValue?(string? s) => s is null ? null : new(JsonKind.String, s);
     public static implicit operator JsonValue(bool b) => new(JsonKind.Bool, b);
     public static implicit operator JsonValue(int n) => new(JsonKind.Number, (double)n);
     public static implicit operator JsonValue(long n) => new(JsonKind.Number, (double)n);
@@ -101,7 +104,7 @@ public sealed class JsonValue : IEquatable<JsonValue>
 
     public static JsonValue From(JsonElement e) => e.ValueKind switch
     {
-        JsonValueKind.String => e.GetString(),
+        JsonValueKind.String => e.GetString()!,
         JsonValueKind.Number => e.GetDouble(),
         JsonValueKind.True => true,
         JsonValueKind.False => false,
