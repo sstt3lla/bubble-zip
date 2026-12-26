@@ -3,6 +3,7 @@ name: Sign and publish
 # The usual way to release. scripts/app/release.sh builds the package on a Mac,
 # uploads it to a draft release and starts this workflow. Here the package is
 # only checked, signed with the update key and published: no Mac runner needed.
+# The Windows installers are built here from the same commit and tried before that.
 on:
   workflow_dispatch:
     inputs:
@@ -21,7 +22,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  windows:
+    if: github.actor == github.repository_owner && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/windows-installer.yml
+
   publish:
+    needs: windows
     if: github.actor == github.repository_owner && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -45,10 +51,19 @@ jobs:
           mkdir build
           gh release download "v${VERSION}" --dir build --pattern "Bubble-Zip-${VERSION}.pkg"
 
+      - name: Take the Windows installers of this run
+        uses: actions/download-artifact@v4
+        with: { pattern: Bubble-Zip-windows-*, merge-multiple: true, path: build }
+
       - name: Check and sign
         env:
           BZ_UPDATE_KEY: ${{ secrets.BZ_UPDATE_KEY }}
-        run: python3 scripts/app/sign-package.py "build/Bubble-Zip-${VERSION}.pkg" "${VERSION}" "${SHA256}"
+        run: |
+          python3 scripts/app/sign-package.py "build/Bubble-Zip-${VERSION}.pkg" "${VERSION}" "${SHA256}"
+          for arch in x64 arm64; do
+            EXE="build/Bubble-Zip-${VERSION}-${arch}.exe"
+            python3 scripts/app/sign-package.py "${EXE}" "${VERSION}" "$(cut -d' ' -f1 "${EXE}.sha256")"
+          done
 
       - name: Publish
         run: |
@@ -56,5 +71,5 @@ jobs:
           PKG="Bubble-Zip-${VERSION}.pkg"
           sha256sum "${PKG}" > "${PKG}.sha256"
           # The checked copy goes back, so the draft cannot differ from what was signed.
-          gh release upload "v${VERSION}" "${PKG}" "${PKG}.sha256" "${PKG}.sig" --clobber
+          gh release upload "v${VERSION}" "${PKG}" "${PKG}.sha256" "${PKG}.sig" Bubble-Zip-"${VERSION}"-*.exe* --clobber
           gh release edit "v${VERSION}" --draft=false --latest

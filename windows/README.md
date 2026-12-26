@@ -1,12 +1,25 @@
-# Windows-клиент Bubble Zip (стадия S7)
+# Bubble Zip для Windows
 
-Эта папка для виндового клиента Bubble Zip. Сейчас она пустая, и это правильно: сначала должен встать фундамент.
+То же приложение, что и на Mac: C#, .NET 10, окно на Avalonia. Значки, русские тексты и проверочные файлы общие с `app/`, версия одна на обе системы (файл `VERSION`). Как поставить: [INSTALL.md](INSTALL.md).
 
-Фундамент и полный план виндовой линии: закрытый репозиторий bubble-zip-workspace, `guide/v2-singbox/docs/14-windows-plan.md`. Скриптовая линия (эквивалент макового гайда v2-singbox): `sb.ps1`, `install.ps1`, `uninstall.ps1`, `wall.ps1`, `dns-public.ps1` в `guide/v2-singbox/scripts/` там же.
+| Папка | Что внутри |
+|---|---|
+| `src/BubbleZip.Core` | Подключения, правила, настройки sing-box, песочница, логика ИИ-агентов |
+| `src/BubbleZip.Service` | Служба `BubbleZip`: стена в Windows Filtering Platform, движок, чужие VPN |
+| `src/BubbleZip.App` | Окно, мастер настройки, значок у часов |
+| `src/BubbleZip.Mcp` | Мост MCP для ИИ-агентов |
+| `tests/BubbleZip.Tests` | Тесты ядра и модели окна, идут и на Mac |
+| `tests/BubbleZip.Live` | Живая проверка службы и стены. Закрывает сеть, запускать только на машине GitHub |
+| `tests/BubbleZip.Shots` | Снимки всех экранов без дисплея, идут и на Mac |
+| `installer` | Установщик (Inno Setup) и его проверка |
 
-Что сюда ляжет, по шагам:
+```bash
+dotnet test windows/tests/BubbleZip.Tests
+dotnet run --project windows/tests/BubbleZip.Shots -- shots
+```
 
-1. Трей-приложение на Python: иконка в трее, статус (туннель, стена, внешний IP), кнопки вкл/выкл, смена прокси скрытым вводом, хвост лога. Обёртка над готовыми командами sb.ps1, своего сетевого кода нет.
-2. Дальше по желанию: посерьёзнее (Tauri или подобное) с редактором правил, как в маковом приложении.
+Окно без изменений в системе: `BubbleZip.exe --sandbox`, состояния: `--scenario error`, `paused`, `conflicts` и другие из `LaunchOptions.cs`.
 
-Порядок: сначала скриптовая линия на Windows проходит установку и приёмку (см. план 14 в workspace), потом приложение здесь, потом PR в main. После слияния обе системы живут в одной репе: один push обновляет обе, каждая машина собирает своё.
+Установщик собирает только GitHub Actions (`windows-installer.yml`), при выпуске его вызывает `publish.yml`. Собранные дома `.exe` в релиз не загружаются.
+
+Новый видимый текст пишется по-английски в `L("…")`, перевод идёт в `ru.windows.strings`, если его нет в словаре Mac. Тест не пропустит текст без перевода.
