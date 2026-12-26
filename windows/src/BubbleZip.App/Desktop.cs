@@ -2,6 +2,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Chrome;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -84,6 +85,8 @@ public static class Desktop
             Title = title, Width = width, Height = height, CanResize = false, CanMaximize = false, ExtendClientAreaToDecorationsHint = true, ExtendClientAreaTitleBarHeightHint = Th.Titlebar,
             WindowStartupLocation = WindowStartupLocation.CenterScreen, Icon = new(Logo), Background = Th.Window,
         };
+        // The strip holds our own buttons: no title in it, and nothing for a size that never changes.
+        WindowDrawnDecorations.SetTitleBarDecorations(w, TitleBarDecorations.MinimizeButton | TitleBarDecorations.CloseButton);
         Contents[w] = build;
         w.Content = build();
         w.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
