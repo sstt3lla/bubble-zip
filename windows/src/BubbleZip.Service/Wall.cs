@@ -155,7 +155,7 @@ static unsafe class Wall
     public static bool Holds()
     {
         using var e = new Engine();
-        return Sockets.All(l => e.Exists(Key("block", l))) && Connect.All(l => e.Exists(Key("sing-box", l)) && e.Exists(Key("boot block", l)));
+        return Sockets.All(l => e.Exists(Key("block", l))) && Connect.All(l => e.Exists(Key("sing-box", l)));
     }
 
     // MARK: filters
