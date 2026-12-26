@@ -1,1 +1,8 @@
 /* Texts only the Windows app has. The rest comes from the Mac dictionary. */
+"Bubble Zip could not read its saved passwords, so nothing was changed. Quit Bubble Zip and open it again. If this repeats, add your connections again." = "Bubble Zip не смог прочитать сохранённые пароли, поэтому ничего не изменил. Закройте Bubble Zip и откройте снова. Если повторится, добавьте подключения заново.";
+"The saved address or password of %@ is missing, so nothing was changed. Open Connections and enter it again." = "Сохранённый адрес или пароль «%@» не найден, поэтому ничего не изменено. Откройте Подключения и введите его заново.";
+"stop its background task and take over its protection" = "остановит его фоновую задачу и возьмёт защиту на себя";
+"It would fight Bubble Zip for the traffic. Bubble Zip ships its own sing-box." = "Он будет спорить с Bubble Zip за трафик. У Bubble Zip свой sing-box.";
+"%@ starts with Windows" = "%@ запускается вместе с Windows";
+"Another VPN or proxy app breaks routing while Bubble Zip is on. Bubble Zip closes it and turns off its autostart. The app stays installed, and removing Bubble Zip turns its autostart back on." = "Другой VPN или прокси ломает маршруты, пока включён Bubble Zip. Bubble Zip закроет его и отключит автозапуск. Программа останется на месте, а при удалении Bubble Zip автозапуск вернётся.";
+"Turn off autostart" = "Отключить автозапуск";
