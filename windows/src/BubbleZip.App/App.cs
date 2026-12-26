@@ -25,6 +25,9 @@ public sealed class App : Application
         base.OnFrameworkInitializationCompleted();
         // Pictures and tests open the windows themselves.
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime life) return;
+        // One failed press must not close the window; a window that keeps failing is better closed than half alive.
+        var failures = 0;
+        Dispatcher.UIThread.UnhandledException += (_, e) => { AppLog.Write(e.Exception); e.Handled = ++failures < 20; };
         var model = new AppModel(Options);
         Desktop.Start(model, life);
         Single?.OnShow(() => Dispatcher.UIThread.Post(Desktop.ShowMain));

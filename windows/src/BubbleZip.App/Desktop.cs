@@ -31,6 +31,7 @@ public static class Desktop
     {
         life = lifetime;
         Attach(model);
+        AppLog.Folder = model.Store.Folder;
         model.PickSavePath = PickSave;
         model.PickOpenPath = () => PickFile(L("Import from File…"), "*.json");
         model.IsActive = () => main?.IsActive == true || setup?.IsActive == true;
