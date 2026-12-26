@@ -4,7 +4,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Time zone names need ICU, which Windows 10 and 11 have. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
     <!-- The projects also build and run their tests on a Mac; Windows calls sit behind OperatingSystem.IsWindows(). -->
     <NoWarn>$(NoWarn);CA1416</NoWarn>
     <!-- One version for Mac and Windows: the file VERSION in the root of the repository. -->

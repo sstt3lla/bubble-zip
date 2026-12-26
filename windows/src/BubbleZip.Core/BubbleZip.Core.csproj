@@ -3,6 +3,7 @@
     <!-- One dictionary for both systems: the Mac file is the source, Windows-only texts are added on top. -->
     <EmbeddedResource Include="..\..\..\app\Sources\BubbleZip\Localization\ru.lproj\Localizable.strings" LogicalName="ru.strings" />
     <EmbeddedResource Include="ru.windows.strings" LogicalName="ru.windows.strings" />
+    <EmbeddedResource Include="regions.tsv" LogicalName="regions.tsv" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="BubbleZip.Tests" />
