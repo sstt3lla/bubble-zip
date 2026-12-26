@@ -36,8 +36,11 @@ jobs:
         with: { name: windows-shots, path: shots }
 
   live:
-    name: Service and wall
-    runs-on: windows-latest
+    name: Service and wall (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, windows-2022] } # 2022 is the closest GitHub has to Windows 10
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

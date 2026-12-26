@@ -14,7 +14,8 @@ namespace BubbleZip.Service;
 /// and they are there again after a restart, before any program starts. The rules repeat the Mac's
 /// (`KitPaths.killSwitchRules`). Windows Firewall keeps its own settings.
 ///
-/// Allowed: the PC itself, the tunnel, the service's own copy of sing-box, the local network
+/// Allowed: the PC itself, the tunnel, the service's own copy of sing-box, the exact address and
+/// port of your proxy and VPN servers (they know the real address anyway), the local network
 /// (without the ports a router could answer names or pages on) and DHCP. Everything else is closed,
 /// IPv4 and IPv6, in both directions, and so is what virtual machines send through this PC.
 /// </summary>
@@ -68,7 +69,9 @@ static unsafe class Wall
     // MARK: what the service calls
 
     /// <summary>Puts the wall up, or replaces one of an earlier version, in one step: there is no moment without it.</summary>
-    public static void Raise(string singBoxPath)
+    /// <param name="servers">Your proxy and VPN servers. On some PCs Windows does not count a connection of
+    /// sing-box as its own (antivirus and network drivers carry it on themselves), and then only the address tells it.</param>
+    public static void Raise(string singBoxPath, IEnumerable<(IPAddress Address, ushort Port)> servers)
     {
         using var e = new Engine();
         e.Transaction(() =>
@@ -91,6 +94,12 @@ static unsafe class Wall
                 e.Add("dhcp", layer, 13, ActionPermit, Life.Persistent,
                     new("IP_PROTOCOL", 1, 17), new("IP_LOCAL_PORT", 2, v6 ? 546u : 68u), new("IP_REMOTE_PORT", 2, v6 ? 547u : 67u));
                 e.Add("block", layer, 0, ActionBlock, Life.Persistent);
+            }
+            foreach (var (address, port) in servers.Distinct())
+            {
+                var v6 = address.AddressFamily == AddressFamily.InterNetworkV6;
+                e.Add($"server {address} {port}", Connect[v6 ? 1 : 0], 15, ActionPermit, Life.Persistent,
+                    Net("IP_REMOTE_ADDRESS", $"{address}/{(v6 ? 128 : 32)}"), new("IP_REMOTE_PORT", 2, port));
             }
             foreach (var layer in Connect)
                 foreach (var protocol in new uint[] { 6, 17 })
@@ -138,6 +147,13 @@ static unsafe class Wall
             e.DeleteFilters(Provider);
             e.DeleteBase(SubLayer, Provider);
         });
+    }
+
+    /// <summary>The name of a filter, ours or somebody else's.</summary>
+    public static string? NameOf(ulong id)
+    {
+        using var e = new Engine();
+        return e.NameOf(id);
     }
 
     /// <summary>The wall of the old scripts: its filters carry their own provider.</summary>
@@ -243,6 +259,15 @@ static unsafe class Wall
             if (FwpmFilterGetByKey0(handle, &key, &f) != 0) return false;
             FwpmFreeMemory0((void**)&f);
             return true;
+        }
+
+        public string? NameOf(ulong id)
+        {
+            FWPM_FILTER0* f;
+            if (FwpmFilterGetById0(handle, id, &f) != 0) return null;
+            var name = new string(f->Name);
+            FwpmFreeMemory0((void**)&f);
+            return name;
         }
 
         /// <summary>Every filter of a provider, also those an earlier version of the app added.</summary>
@@ -360,6 +385,7 @@ static unsafe class Wall
     [DllImport(Dll)] static extern uint FwpmFilterAdd0(nint engine, FWPM_FILTER0* filter, nint sd, ulong* id);
     [DllImport(Dll)] static extern uint FwpmFilterDeleteById0(nint engine, ulong id);
     [DllImport(Dll)] static extern uint FwpmFilterDeleteByKey0(nint engine, Guid* key);
+    [DllImport(Dll)] static extern uint FwpmFilterGetById0(nint engine, ulong id, FWPM_FILTER0** filter);
     [DllImport(Dll)] static extern uint FwpmFilterGetByKey0(nint engine, Guid* key, FWPM_FILTER0** filter);
     [DllImport(Dll)] static extern uint FwpmFilterCreateEnumHandle0(nint engine, nint template, out nint list);
     [DllImport(Dll)] static extern uint FwpmFilterEnum0(nint engine, nint list, uint wanted, FWPM_FILTER0*** entries, out uint count);

@@ -31,5 +31,7 @@ jobs:
         with: { pattern: Bubble-Zip-windows-*, merge-multiple: true, path: build }
       - run: |
           (cd build && sha256sum -c ./*.sha256)
-          gh release create "${TAG}" build/*.exe build/*.sha256 --verify-tag --prerelease --latest=false \
+          X64="$(ls build/*-x64.exe)"; ARM="$(ls build/*-arm64.exe)"
+          gh release create "${TAG}" "${X64}#Скачать: обычный компьютер ($(basename "${X64}"))" \
+            "${ARM}#Только для ноутбуков на процессоре ARM ($(basename "${ARM}"))" build/*.sha256 --verify-tag --prerelease --latest=false \
             --title "Bubble Zip $(cat VERSION) для Windows, проба ${TAG##*-}" --notes-file windows/installer/test-notes.md

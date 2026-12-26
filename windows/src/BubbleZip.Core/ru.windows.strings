@@ -76,3 +76,9 @@
 "Windows Settings → Time & language → Language & region: put the language of the proxy’s country first. The whole PC switches to it, so decide whether you need this. Then restart the browser." = "Параметры Windows → Время и язык → Язык и регион: поставь язык страны прокси первым. На него перейдёт весь компьютер, поэтому реши, нужно ли это. Потом перезапусти браузер.";
 "You already have a connection. Continue with it or add another one." = "Подключение уже есть. Продолжай с ним или добавь ещё одно.";
 "Your PC’s traffic goes through your own proxy or VPN. If it drops, nothing gets out." = "Трафик компьютера идёт через твой прокси или VPN. Если связь оборвётся, наружу ничего не выйдет.";
+"What happened:" = "Что случилось:";
+"Port %@ is busy: %@ uses it. Quit that program and try again." = "Порт %@ занят: его держит %@. Закрой эту программу и попробуй снова.";
+"Windows does not give Bubble Zip port %@ (%@). Restart the PC and try again." = "Windows не даёт Bubble Zip порт %@ (%@). Перезагрузи компьютер и попробуй снова.";
+"Blocked by “%@”: %@, %@, port %@" = "Закрыто фильтром «%@»: %@, %@, порт %@";
+"your server" = "твой сервер";
+"another address" = "другой адрес";

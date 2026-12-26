@@ -30,7 +30,7 @@ sealed partial class Protection
         try
         {
             Files.RefreshEngines();
-            Wall.Raise(Files.SingBox);
+            RaiseWall();
             engines.Start(ServiceConfig.Decode(await File.ReadAllBytesAsync(Files.Config).ConfigureAwait(false)));
         }
         catch (Exception e) { log.Add($"[Bubble Zip] start: {e.Message}"); }
@@ -91,7 +91,7 @@ sealed partial class Protection
     void RaiseWall()
     {
         Files.RefreshEngines();
-        Wall.Raise(Files.SingBox);
+        Wall.Raise(Files.SingBox, Saved() is { } config ? Trouble.Servers(config) : []);
         if (!Wall.Holds()) throw new CoreException(L("The wall did not load. Nothing is protected yet."));
     }
 
@@ -100,6 +100,8 @@ sealed partial class Protection
         Files.RefreshEngines();
         var (config, _) = await SaveConfig(request).ConfigureAwait(false);
         await engines.Stop().ConfigureAwait(false);
+        await Trouble.CheckPorts(config).ConfigureAwait(false);
+        log.Add(Trouble.Marker);
         RaiseWall();
         // From here on the wall stays, even if the proxy does not answer: opening the
         // internet would show the real address. The person decides in the app.
@@ -108,9 +110,17 @@ sealed partial class Protection
         engines.Start(config);
         var up = await WaitTunnel().ConfigureAwait(false);
         if (!check || turn.OffIsWaiting) return;
-        if (!up) throw new CoreException(L("The tunnel did not come up. The wall is up and your real address is hidden."));
+        if (!up) throw Failed(L("The tunnel did not come up. The wall is up and your real address is hidden."), config);
         if (!await HasInternet().ConfigureAwait(false) && !turn.OffIsWaiting)
-            throw new CoreException(L("There is no internet through the proxy or VPN. The wall is up and your real address is hidden."));
+            throw Failed(L("There is no internet through the proxy or VPN. The wall is up and your real address is hidden."), config);
+    }
+
+    CoreException Failed(string what, ServiceConfig config)
+    {
+        var why = Trouble.Explain(log.Tail(400), config);
+        if (why.Length == 0) return new(what);
+        foreach (var line in why.Split('\n')) log.Add($"[Bubble Zip] {line}");
+        return new(what + "\n" + L("What happened:") + " " + why);
     }
 
     async Task Apply(JsonValue request)
@@ -118,6 +128,7 @@ sealed partial class Protection
         var (config, restart) = await SaveConfig(request).ConfigureAwait(false);
         if (!state.On || !restart) return;
         await engines.Stop().ConfigureAwait(false);
+        RaiseWall(); // it knows the servers by address
         engines.Start(config);
         await WaitTunnel().ConfigureAwait(false);
     }
@@ -211,10 +222,15 @@ sealed partial class Protection
             throw new CoreException(LF($"sing-box rejected the config: {refusal[..Math.Min(refusal.Length, 400)]}"));
 
         var fresh = new ServiceConfig(singBox, config.Xray);
-        ServiceConfig? old = null;
-        try { old = ServiceConfig.Decode(await File.ReadAllBytesAsync(Files.Config).ConfigureAwait(false)); } catch (Exception e) when (e is IOException or System.Text.Json.JsonException) { }
+        var old = Saved();
         AtomicFile.Write(Files.Config, fresh.Encoded());
         return (fresh, old is null || old.Xray != fresh.Xray || !KitExporter.DiffersOnlyInServer(old.SingBox, singBox));
+    }
+
+    static ServiceConfig? Saved()
+    {
+        try { return ServiceConfig.Decode(File.ReadAllBytes(Files.Config)); }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException or CoreException) { return null; }
     }
 
     // MARK: other programs

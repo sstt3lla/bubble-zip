@@ -186,6 +186,97 @@ try
     Report("no filters are left", Filters() == 0 && BootFilters() == 0);
     Report("internet, tied to the card", await Tcp(true) == "open");
 
+    Console.WriteLine("== a real proxy and an XHTTP server, by rules");
+    {
+        // Both stand on this PC. The wall knows sing-box by its path, so the proxy runs from the service's folder.
+        var bin = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "BubbleZip", "service", "bin");
+        var id = Guid.NewGuid().ToString();
+        var password = Guid.NewGuid().ToString("N");
+        var proxyFile = Path.Combine(other, "proxy.json");
+        File.WriteAllBytes(proxyFile, JsonValue.Obj(
+            ("log", JsonValue.Obj(("level", "error"))),
+            ("dns", JsonValue.Obj(("servers", JsonValue.Arr(JsonValue.Obj(("type", "udp"), ("tag", "names"), ("server", "1.1.1.1"), ("detour", "out")))))),
+            ("inbounds", JsonValue.Arr(JsonValue.Obj(("type", "socks"), ("listen", cardAddress.ToString()), ("listen_port", 18081),
+                ("users", JsonValue.Arr(JsonValue.Obj(("username", "live"), ("password", password))))))),
+            ("outbounds", JsonValue.Arr(JsonValue.Obj(("type", "direct"), ("tag", "out"), ("bind_interface", card.Name)))),
+            ("route", JsonValue.Obj(("default_domain_resolver", "names")))).Encode());
+        var vpnFile = Path.Combine(other, "vpn.json");
+        File.WriteAllBytes(vpnFile, JsonValue.Obj(
+            ("log", JsonValue.Obj(("loglevel", "warning"))),
+            ("inbounds", JsonValue.Arr(JsonValue.Obj(("listen", cardAddress.ToString()), ("port", 18082), ("protocol", "vless"),
+                ("settings", JsonValue.Obj(("clients", JsonValue.Arr(JsonValue.Obj(("id", id)))), ("decryption", "none"))),
+                ("streamSettings", JsonValue.Obj(("network", "xhttp"), ("xhttpSettings", JsonValue.Obj(("path", "/up")))))))),
+            ("outbounds", JsonValue.Arr(JsonValue.Obj(("protocol", "socks"), ("settings", JsonValue.Obj(("servers", JsonValue.Arr(JsonValue.Obj(
+                ("address", cardAddress.ToString()), ("port", 18081), ("users", JsonValue.Arr(JsonValue.Obj(("user", "live"), ("pass", password))))))))))))).Encode());
+
+        var near = new ProxyConnection { Name = "Near", Host = cardAddress.ToString(), Port = 18081, Username = "live" };
+        secrets.Set(near.SecretKey, password);
+        var (servers, outbounds) = LinkParser.Servers([$"vless://{id}@{cardAddress}:18082?type=xhttp&security=none&path=%2Fup&mode=auto#Near"]);
+        var vpn = new VpnSubscription { Name = "Near", Servers = servers };
+        secrets.Set(vpn.OutboundsSecretKey, JsonValue.Obj(outbounds).ToJson());
+        var both = new AppData { Proxies = [near], ActiveProxyId = near.Id, Subscriptions = [vpn], ActiveVpnId = vpn.Id, Mode = RoutingMode.Split };
+        both.Routing.RuleSets =
+        [
+            new() { Name = "Mine", Rules = [new() { Name = "VPN", Kind = MatchKind.Website, Values = ["example.com"], Route = RouteTarget.Vpn }] },
+            new() { Name = "Russia", Remote = new() { Tags = ["geosite-category-ru"], Route = RouteTarget.Direct } },
+        ];
+        var made = new KitExporter(both, secrets, "live-test").BuildService(RoutingMode.Split, Path.Combine(folder, "rules"));
+        // One more server, never used: the wall must open its exact address and port and nothing next to it.
+        made = made with { SingBox = made.SingBox.With("outbounds", (JsonValue[])[.. made.SingBox["outbounds"]!.Items!,
+            JsonValue.Obj(("type", "socks"), ("tag", "far"), ("server", "9.9.9.9"), ("server_port", 443))]) };
+
+        using var proxyServer = Process.Start(new ProcessStartInfo(Path.Combine(bin, "sing-box.exe"), ["run", "-c", proxyFile]) { UseShellExecute = false })!;
+        using var vpnServer = Process.Start(new ProcessStartInfo(Path.Combine(bin, "xray.exe"), ["run", "-config", vpnFile]) { UseShellExecute = false })!;
+        try
+        {
+            await Task.Delay(1500);
+            Report("the servers run", !proxyServer.HasExited && !vpnServer.HasExited);
+            var clock = Stopwatch.StartNew();
+            try { await engine.Install(made.Encoded()); Report("turns on", true, $"{clock.Elapsed.TotalSeconds:0.0} s"); } catch (CoreException e) { Report("turns on", false, e.Message); }
+            async Task<string> Open(string url, int? port = null)
+            {
+                using var http = new HttpClient(new SocketsHttpHandler { UseProxy = port is not null, Proxy = port is null ? null : new WebProxy($"socks5://127.0.0.1:{port}") }) { Timeout = TimeSpan.FromSeconds(12) };
+                try { return $"{(int)(await http.GetAsync(url)).StatusCode}"; }
+                catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return (e.InnerException ?? e).Message; }
+            }
+            const string page = "https://www.gstatic.com/generate_204";
+            foreach (var (name, answer) in new[]
+            {
+                ("a site through the proxy", await Open(page)), ("the proxy itself", await Open(page, KitExporter.ProbeProxyPort)),
+                ("the XHTTP server itself", await Open(page, KitExporter.ProbeVpnPort)), ("a site through the XHTTP server", await Open("https://example.com/")),
+                ("a site directly", await Open("https://ya.ru/")),
+            }) Report(name, answer.Length == 3, answer);
+            Report("the exact address of a server is open", await Tcp(true, "9.9.9.9") == "open");
+            var next = await Tcp(true, "9.9.9.9", 853);
+            Report("another port of it is closed", next != "open", next);
+            Report("other addresses are closed", await Tcp(true) != "open");
+
+            Console.WriteLine("== the proxy is dead");
+            proxyServer.Kill();
+            vpnServer.Kill();
+            clock.Restart();
+            try { await engine.Install(made.Encoded()); Report("says so", false); }
+            catch (CoreException e) { Report("says so", e.Message.Contains("What happened") && !e.Message.Contains(cardAddress.ToString()), $"{clock.Elapsed.TotalSeconds:0.0} s: {e.Message}"); }
+            Report("nothing goes around", await Tcp(true) != "open");
+
+            Console.WriteLine("== a port is taken");
+            await engine.Stop();
+            using (var taken = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp))
+            {
+                taken.Bind(new IPEndPoint(IPAddress.Loopback, KitExporter.ProbeProxyPort));
+                taken.Listen();
+                try { await engine.Install(made.Encoded()); Report("says so", false); }
+                catch (CoreException e) { Report("says so", e.Message.Contains($"{KitExporter.ProbeProxyPort}"), e.Message); }
+            }
+            Report("the internet stays open", Filters() == 0 && await Tcp(true) == "open");
+        }
+        finally
+        {
+            foreach (var p in new[] { proxyServer, vpnServer }) if (!p.HasExited) p.Kill();
+            await engine.Stop();
+        }
+    }
+
     Console.WriteLine("== emergency off, without the app");
     await engine.Start(config);
     var off = Run(Path.Combine(folder, "BubbleZipService.exe"), "off");

@@ -98,6 +98,65 @@ public class ServiceTests
         Assert.Equal(counts ? @"C:\v\Vpn.exe" : null, OtherPrograms.ReadTask(@"\V", xml)?.Command);
     }
 
+    // MARK: why protection did not turn on
+
+    static ServiceConfig WithServers() => new(
+        JsonValue.Obj(
+            ("inbounds", JsonValue.Arr(JsonValue.Obj(("type", "mixed"), ("listen_port", 0)))),
+            ("outbounds", JsonValue.Arr(
+                JsonValue.Obj(("type", "socks"), ("server", "198.51.100.7"), ("server_port", 1080)),
+                JsonValue.Obj(("type", "vless"), ("server", "127.0.0.1"), ("server_port", 19200)),
+                JsonValue.Obj(("type", "trojan"), ("server", "vpn.example.com"), ("server_port", 443)),
+                JsonValue.Obj(("type", "direct"))))),
+        JsonValue.Obj(("outbounds", JsonValue.Arr(JsonValue.Obj(("settings", JsonValue.Obj(("vnext", JsonValue.Arr(
+            JsonValue.Obj(("address", "2001:db8::5"), ("port", 8443)))))))))));
+
+    [Fact]
+    public void TheWallOpensTheServersAddressesOnly() =>
+        Assert.Equal([("198.51.100.7", 1080), ("2001:db8::5", 8443)], Trouble.Servers(WithServers()).Select(s => (s.Address.ToString(), (int)s.Port)));
+
+    [Fact]
+    public void TheReasonHasNoAddresses()
+    {
+        string[] log =
+        [
+            "+0300 2026-12-26 20:00:00 ERROR [1 0ms] connection: old",
+            Trouble.Marker,
+            "+0300 2026-12-26 20:00:01 INFO [2 0ms] outbound/socks[isp-main]: outbound connection to www.gstatic.com:443",
+            "+0300 2026-12-26 20:00:05 ERROR [2 5.0s] connection: dial tcp 198.51.100.7:1080: i/o timeout, vpn.example.com, 2001:db8::5, 127.0.0.1:1090",
+        ];
+        Assert.StartsWith("ERROR [2 5.0s] connection: dial tcp [address]:1080: i/o timeout, [server], [address], 127.0.0.1:1090", Trouble.Complaint(log, WithServers()));
+        Assert.Null(Trouble.Complaint(log[..2], WithServers()));
+    }
+
+    [Fact]
+    public void WhatTheWallDropped()
+    {
+        static string Item(string app, string address, int port, string type = "FWPM_NET_EVENT_TYPE_CLASSIFY_DROP") =>
+            $"<item><header><remoteAddrV4>{address}</remoteAddrV4><remotePort>{port}</remotePort><appId><data>{Convert.ToHexString(System.Text.Encoding.Unicode.GetBytes(app + "\0"))}</data></appId></header><type>{type}</type><classifyDrop><filterId>77</filterId></classifyDrop></item>";
+        var xml = XDocument.Parse("<wfpdiag><netEvents>" + Item("System", "198.51.100.7", 1080) + Item("System", "198.51.100.7", 1080)
+            + Item(@"\device\harddiskvolume3\x\sing-box.exe", "203.0.113.9", 53) + Item(@"\device\chrome.exe", "203.0.113.9", 443)
+            + Item("System", "198.51.100.7", 1080, "FWPM_NET_EVENT_TYPE_CLASSIFY_ALLOW") + "</netEvents></wfpdiag>");
+        var found = Trouble.ReadDrops(xml, WithServers(), id => $"filter {id}");
+        Assert.Equal(2, found.Count);
+        Assert.Contains("filter 77", found[0]);
+        Assert.Contains("system", found[0]);
+        Assert.EndsWith("1080 ×2", found[0]);
+        Assert.Contains("sing-box.exe", found[1]);
+        Assert.DoesNotContain("203.0.113.9", string.Join(' ', found));
+    }
+
+    [Fact]
+    public async Task ABusyPortIsNamed()
+    {
+        using var taken = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        taken.Start();
+        var port = ((System.Net.IPEndPoint)taken.LocalEndpoint).Port;
+        var config = new ServiceConfig(JsonValue.Obj(("inbounds", JsonValue.Arr(JsonValue.Obj(("listen_port", port))))));
+        if (!OperatingSystem.IsWindows()) return; // the owner of a port is asked from Windows
+        Assert.Contains($"{port}", (await Assert.ThrowsAsync<CoreException>(() => Trouble.CheckPorts(config))).Message);
+    }
+
     // MARK: the wall's numbers against the Windows SDK
 
     [Fact]
