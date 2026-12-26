@@ -16,7 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- One set of icons and coin logos for both systems: the Mac app's. -->
-    <EmbeddedResource Include="..\..\..\app\Sources\BubbleZip\Resources\Icons\**\*.svg" LogicalName="Icons/%(RecursiveDir)%(Filename)" />
+    <EmbeddedResource Include="..\..\..\app\Sources\BubbleZip\Resources\Icons\**\*.svg" LogicalName="$([System.String]::Copy('Icons/%(RecursiveDir)%(Filename)').Replace('\','/'))" />
     <EmbeddedResource Include="..\..\..\app\Sources\BubbleZip\Resources\Support\**\*" LogicalName="Support/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Assets\Logo.png" LogicalName="Logo.png" />
   </ItemGroup>

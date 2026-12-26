@@ -212,6 +212,18 @@ public class AppModelTests
         }
     }
 
+    /// <summary>Resource names must be the same on every system the app is built on.</summary>
+    [Fact]
+    public void EveryIconInTheCodeExists()
+    {
+        var root = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(root, "BubbleZip.slnx"))) root = Path.GetDirectoryName(root)!;
+        var names = Directory.GetFiles(Path.Combine(root, "src", "BubbleZip.App"), "*.cs", SearchOption.AllDirectories)
+            .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f), "\"((?:filled|outline)/[a-z0-9-]+)\"")).Select(m => m.Groups[1].Value).Distinct().ToList();
+        Assert.True(names.Count > 40);
+        Assert.All(names, n => Icon.Resource("Icons/" + n));
+    }
+
     [Fact]
     public void ALinkBecomesTheNameOfItsSite()
     {
