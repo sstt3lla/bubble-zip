@@ -78,13 +78,12 @@ int Filters()
     File.Delete(file);
     return count;
 }
+/// <summary>Those that close the network while Windows starts, before the service is there: a loopback and a block for each kind of address.</summary>
 int BootFilters()
 {
     var file = Path.GetTempFileName();
-    Run("netsh", "wfp", "show", "boottimepolicy", $"file={file}");
-    var count = File.ReadAllText(file).Split("Bubble Zip: ").Length - 1;
-    File.Delete(file);
-    return count;
+    Run("netsh", "wfp", "show", "filters", $"file={file}");
+    return File.ReadAllText(file).Split("<name>Bubble Zip: boot ").Length - 1;
 }
 async Task<bool> Until(Func<Task<bool>> what, int seconds)
 {
@@ -126,25 +125,20 @@ try
     await engine.RaiseWall();
     Report("internet is closed", await Tcp(false) != "open", await Tcp(false));
     Report("DNS is closed", await Dns(false) != "open", await Dns(false));
-    Report("the filters are in Windows", Filters() > 0, $"{Filters()} and {BootFilters()} for the start of Windows");
-
-    foreach (var show in new[] { "filters", "boottimepolicy" })
-    {
-        var file = Path.GetTempFileName();
-        Console.WriteLine($"-- {show}: {Run("netsh", "wfp", "show", show, $"file={file}").Text.Trim()}");
-        var names = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), @"<name>(Bubble Zip: [^<]*)</name>(?s:.{0,400}?)<flags(?s:(.{0,200}?))</flags>|<flags/>");
-        Console.WriteLine(string.Join('\n', names.Where(m => m.Groups[1].Success).GroupBy(m => m.Groups[1].Value + " " + System.Text.RegularExpressions.Regex.Replace(m.Groups[2].Value, @"\s+|<[^>]*>|numItems", " ")).Select(g => $"--   {g.Count()} x {g.Key}")));
-        Console.WriteLine($"--   file {new FileInfo(file).Length} bytes, boot flags {File.ReadAllText(file).Split("FWPM_FILTER_FLAG_BOOTTIME").Length - 1}");
-    }
-
+    Report("the filters are in Windows", Filters() > 0 && BootFilters() == 4, $"{Filters()} and {BootFilters()} for the start of Windows");
     Console.WriteLine("== protection on");
     try { await engine.Install(config); Report("turns on", true); } catch (CoreException e) { Report("turns on", false, e.Message); }
     s = await engine.Snapshot();
     Report("wall and tunnel are up", s is { TurnedOn: true, WallUp: true, Running: true, TunnelUp: true }, s.ToString());
     var web = await Web();
     Report("sites open", web == "open", web);
-    var live = await engine.LiveConnections();
-    Report("through the tunnel", live.Count > 0, $"{live.Count} connections");
+    using (var held = new TcpClient()) // stays open while the engine is asked about it
+    {
+        await held.ConnectAsync("www.gstatic.com", 443);
+        IReadOnlyList<LiveConnection> live = [];
+        for (var i = 0; i < 20 && live.Count == 0; i++) { await Task.Delay(250); live = await engine.LiveConnections(); }
+        Report("through the tunnel", live.Count > 0, $"{live.Count} connections");
+    }
     foreach (var (name, attempt) in new (string, Func<Task<string>>)[]
     {
         ("TCP tied to the card is closed", () => Tcp(true)),
