@@ -19,6 +19,8 @@ public sealed class DataStore(string directory)
 
     public static string DefaultDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Bubble Zip");
+    /// <summary>`--sandbox` keeps its own data next to the real ones.</summary>
+    public static string SandboxDirectory => DefaultDirectory + " Sandbox";
 
     /// <summary>Null when there is no document yet; throws JsonException when it is damaged.</summary>
     public AppData? Load() => File.Exists(FilePath) ? JsonSerializer.Deserialize<AppData>(File.ReadAllBytes(FilePath), Options) : null;

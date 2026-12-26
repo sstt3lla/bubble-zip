@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>bubblezip-mcp</AssemblyName>
+    <RootNamespace>BubbleZip.Mcp</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BubbleZip.Core\BubbleZip.Core.csproj" />
+  </ItemGroup>
+</Project>

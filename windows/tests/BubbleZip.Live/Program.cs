@@ -128,6 +128,15 @@ try
     Report("DNS is closed", await Dns(false) != "open", await Dns(false));
     Report("the filters are in Windows", Filters() > 0, $"{Filters()} and {BootFilters()} for the start of Windows");
 
+    foreach (var show in new[] { "filters", "boottimepolicy" })
+    {
+        var file = Path.GetTempFileName();
+        Console.WriteLine($"-- {show}: {Run("netsh", "wfp", "show", show, $"file={file}").Text.Trim()}");
+        var names = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), @"<name>(Bubble Zip: [^<]*)</name>(?s:.{0,400}?)<flags(?s:(.{0,200}?))</flags>|<flags/>");
+        Console.WriteLine(string.Join('\n', names.Where(m => m.Groups[1].Success).GroupBy(m => m.Groups[1].Value + " " + System.Text.RegularExpressions.Regex.Replace(m.Groups[2].Value, @"\s+|<[^>]*>|numItems", " ")).Select(g => $"--   {g.Count()} x {g.Key}")));
+        Console.WriteLine($"--   file {new FileInfo(file).Length} bytes, boot flags {File.ReadAllText(file).Split("FWPM_FILTER_FLAG_BOOTTIME").Length - 1}");
+    }
+
     Console.WriteLine("== protection on");
     try { await engine.Install(config); Report("turns on", true); } catch (CoreException e) { Report("turns on", false, e.Message); }
     s = await engine.Snapshot();

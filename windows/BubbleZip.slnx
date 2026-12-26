@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/BubbleZip.Core/BubbleZip.Core.csproj" />
     <Project Path="src/BubbleZip.Service/BubbleZip.Service.csproj" />
+    <Project Path="src/BubbleZip.Mcp/BubbleZip.Mcp.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BubbleZip.Live/BubbleZip.Live.csproj" />
