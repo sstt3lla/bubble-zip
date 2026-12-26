@@ -201,17 +201,23 @@ try
             ("outbounds", JsonValue.Arr(JsonValue.Obj(("type", "direct"), ("tag", "out"), ("bind_interface", card.Name)))),
             ("route", JsonValue.Obj(("default_domain_resolver", "names")))).Encode());
         var vpnFile = Path.Combine(other, "vpn.json");
+        JsonValue Vless(int port, JsonValue? stream) => JsonValue.Obj(("listen", cardAddress.ToString()), ("port", port), ("protocol", "vless"),
+            ("settings", JsonValue.Obj(("clients", JsonValue.Arr(JsonValue.Obj(("id", id)))), ("decryption", "none"))), ("streamSettings", stream));
         File.WriteAllBytes(vpnFile, JsonValue.Obj(
             ("log", JsonValue.Obj(("loglevel", "warning"))),
-            ("inbounds", JsonValue.Arr(JsonValue.Obj(("listen", cardAddress.ToString()), ("port", 18082), ("protocol", "vless"),
-                ("settings", JsonValue.Obj(("clients", JsonValue.Arr(JsonValue.Obj(("id", id)))), ("decryption", "none"))),
-                ("streamSettings", JsonValue.Obj(("network", "xhttp"), ("xhttpSettings", JsonValue.Obj(("path", "/up")))))))),
+            ("inbounds", JsonValue.Arr(Vless(18082, JsonValue.Obj(("network", "xhttp"), ("xhttpSettings", JsonValue.Obj(("path", "/up"))))), Vless(18083, null))),
             ("outbounds", JsonValue.Arr(JsonValue.Obj(("protocol", "socks"), ("settings", JsonValue.Obj(("servers", JsonValue.Arr(JsonValue.Obj(
                 ("address", cardAddress.ToString()), ("port", 18081), ("users", JsonValue.Arr(JsonValue.Obj(("user", "live"), ("pass", password))))))))))))).Encode());
 
         var near = new ProxyConnection { Name = "Near", Host = cardAddress.ToString(), Port = 18081, Username = "live" };
         secrets.Set(near.SecretKey, password);
-        var (servers, outbounds) = LinkParser.Servers([$"vless://{id}@{cardAddress}:18082?type=xhttp&security=none&path=%2Fup&mode=auto#Near"]);
+        // By name, as subscriptions write them: such a name answers with the address inside it.
+        var byName = $"{cardAddress.ToString().Replace('.', '-')}.sslip.io";
+        var (servers, outbounds) = LinkParser.Servers([
+            $"vless://{id}@{cardAddress}:18082?type=xhttp&security=none&path=%2Fup&mode=auto#XHTTP by address",
+            $"vless://{id}@{byName}:18082?type=xhttp&security=none&path=%2Fup&mode=auto#XHTTP by name",
+            $"vless://{id}@{byName}:18083?type=tcp&security=none#TCP by name"]);
+        Report("the links are read", servers.Count == 3 && servers.All(x => x.IsSupported), string.Join(", ", servers.Select(x => x.UnsupportedReason ?? x.Id)));
         var vpn = new VpnSubscription { Name = "Near", Servers = servers };
         secrets.Set(vpn.OutboundsSecretKey, JsonValue.Obj(outbounds).ToJson());
         var both = new AppData { Proxies = [near], ActiveProxyId = near.Id, Subscriptions = [vpn], ActiveVpnId = vpn.Id, Mode = RoutingMode.Split };
@@ -246,6 +252,12 @@ try
                 ("the XHTTP server itself", await Open(page, KitExporter.ProbeVpnPort)), ("a site through the XHTTP server", await Open("https://example.com/")),
                 ("a site directly", await Open("https://ya.ru/")),
             }) Report(name, answer.Length == 3, answer);
+            foreach (var server in servers)
+            {
+                await engine.BeginServerProbe(server.Id);
+                var answer = await Open(page, KitExporter.CheckPort);
+                Report($"VPN: {server.Name}", answer.Length == 3, answer);
+            }
             Report("the exact address of a server is open", await Tcp(true, "9.9.9.9") == "open");
             var next = await Tcp(true, "9.9.9.9", 853);
             Report("another port of it is closed", next != "open", next);
