@@ -78,8 +78,8 @@ static unsafe class Wall
             foreach (var layer in Connect)
             {
                 e.Add("boot loopback", layer, 15, ActionPermit, Life.Boot, Loopback);
-                e.Add("boot block", layer, 0, ActionBlock, Life.Boot);
-                e.Add("boot closed", layer, 1, ActionBlock, Life.Boot, NotLoopback);
+                // Without a condition it works too, but netsh leaves it out of its list, and then nobody can check it.
+                e.Add("boot block", layer, 0, ActionBlock, Life.Boot, NotLoopback);
             }
             var app = AppId(singBoxPath);
             foreach (var layer in Sockets)
@@ -155,14 +155,7 @@ static unsafe class Wall
     public static bool Holds()
     {
         using var e = new Engine();
-        return Sockets.All(l => e.Exists(Key("block", l))) && Connect.All(l => e.Exists(Key("sing-box", l)));
-    }
-
-    /// <summary>What Windows answers about each filter for its start.</summary>
-    public static string BootState()
-    {
-        using var e = new Engine();
-        return string.Join(", ", Connect.SelectMany(l => new[] { "boot loopback", "boot block", "boot closed" }.Select(n => $"{n} {l}: {e.Exists(Key(n, l))}")));
+        return Sockets.All(l => e.Exists(Key("block", l))) && Connect.All(l => e.Exists(Key("sing-box", l)) && e.Exists(Key("boot block", l)));
     }
 
     // MARK: filters
@@ -176,7 +169,7 @@ static unsafe class Wall
 
     static Guid Key(string name, string layer) => new(MD5.HashData(Encoding.UTF8.GetBytes($"bubblezip-wall|{name}|{layer}")));
     static readonly Guid[] TunnelKeys = [.. Sockets.Concat(Forward).Select(l => Key("tunnel", l))];
-    static readonly Guid[] BootKeys = [.. Connect.SelectMany(l => new[] { Key("boot loopback", l), Key("boot block", l), Key("boot closed", l) })];
+    static readonly Guid[] BootKeys = [.. Connect.SelectMany(l => new[] { Key("boot loopback", l), Key("boot block", l) })];
 
     static Condition Net(string field, string cidr)
     {
