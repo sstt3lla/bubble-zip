@@ -70,5 +70,9 @@ Check 'internet' ((Invoke-WebRequest https://github.com -UseBasicParsing).Status
 
 $log = "$env:APPDATA\Bubble Zip"
 if (Test-Path $log) { Get-ChildItem $log -Recurse -Filter '*.log' | ForEach-Object { "== $($_.Name)"; Get-Content $_ -Tail 40 } }
+if ($bad) {
+  '== crashes'
+  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = '.NET Runtime' } -MaxEvents 2 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message }
+}
 if ($bad) { "== $bad failed"; exit 1 }
 '== all good'
