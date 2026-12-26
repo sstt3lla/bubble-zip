@@ -12,6 +12,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The Mac app's fixtures: both ports are checked against the same files. -->
+    <None Include="..\..\..\app\Tests\BubbleZipCoreTests\Fixtures\*" LinkBase="Fixtures" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 
