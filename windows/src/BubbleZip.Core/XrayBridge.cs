@@ -24,7 +24,7 @@ public static class XrayBridge
 
     internal sealed record Endpoint(string Host, int Port);
 
-    internal const string InboundTag = "xray-in";
+    public const string InboundTag = "xray-in";
 
     /// <summary>True for a stored outbound that only Xray can carry.</summary>
     public static bool Carries(JsonValue outbound) => outbound["transport"]?["type"]?.Str == "xhttp";

@@ -116,6 +116,53 @@ public class ServiceTests
         Assert.Equal([("198.51.100.7", 1080), ("2001:db8::5", 8443)], Trouble.Servers(WithServers()).Select(s => (s.Address.ToString(), (int)s.Port)));
 
     [Fact]
+    public void AServerWrittenByNameGetsItsAddress()
+    {
+        var names = new Dictionary<string, string[]> { ["vpn.example.com"] = ["203.0.113.4", "203.0.113.5"] };
+        Assert.Equal(["198.51.100.7:1080", "203.0.113.4:443", "203.0.113.5:443", "2001:db8::5:8443"], Trouble.Servers(WithServers(), names).Select(s => $"{s.Address}:{s.Port}"));
+
+        var secrets = new MemorySecretStore();
+        var (servers, outbounds) = LinkParser.Servers([
+            "vless://0b9e4d5c-6f1a-4c55-9d1e-2f3a4b5c6d7e@a.example.com:8443?type=xhttp&security=none&path=%2Fup#A",
+            "vless://0b9e4d5c-6f1a-4c55-9d1e-2f3a4b5c6d7e@b.example.com:443?type=tcp&security=none#B",
+            "vless://0b9e4d5c-6f1a-4c55-9d1e-2f3a4b5c6d7e@lost.example.com:443?type=tcp&security=none#C"]);
+        var vpn = new VpnSubscription { Name = "x", Servers = servers };
+        secrets.Set(vpn.OutboundsSecretKey, JsonValue.Obj(outbounds).ToJson());
+        var config = new KitExporter(new() { Subscriptions = [vpn], ActiveVpnId = vpn.Id }, secrets, "c").BuildService(RoutingMode.Vpn, "/tmp/r", false, _ => true);
+        Assert.Same(config, Names.Pin(config, new Dictionary<string, string[]>()));
+        var pinned = Names.Pin(config, new Dictionary<string, string[]> { ["a.example.com"] = ["203.0.113.1"], ["b.example.com"] = ["203.0.113.2"] });
+        string? Resolver(string host) => pinned.SingBox["outbounds"]!.Items!.First(o => o["server"]?.Str == host)["domain_resolver"]?.Str;
+        Assert.Equal(("dns-pinned", "dns-server"), (Resolver("b.example.com"), Resolver("lost.example.com")));
+        var first = pinned.SingBox["route"]!["rules"]!.Items![0];
+        Assert.Equal(("resolve", "dns-pinned"), (first["action"]?.Str, first["server"]?.Str));
+        if (Environment.GetEnvironmentVariable("BZ_DUMP_CONFIGS") is { Length: > 0 } dir) File.WriteAllBytes(Path.Combine(dir, "pinned.json"), pinned.SingBox.Encode());
+    }
+
+    [Fact]
+    public void ReadsADnsAnswer()
+    {
+        var q = Names.Question("vpn.example.com")!;
+        byte[] head = [q[0], q[1], 0x81, 0x80, 0, 1, 0, 2, 0, 0, 0, 0];
+        byte[] alias = [0xc0, 12, 0, 5, 0, 1, 0, 0, 0, 60, 0, 4, 1, (byte)'x', 0xc0, 12];
+        byte[] address = [0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 203, 0, 113, 9];
+        byte[] answer = [.. head, .. q[12..], .. alias, .. address];
+        Assert.Equal(["203.0.113.9"], Names.Answers(q, answer));
+        for (var cut = 0; cut < answer.Length; cut++) Assert.Empty(Names.Answers(q, answer.AsSpan(0, cut)));
+        answer[0] ^= 1;
+        Assert.Empty(Names.Answers(q, answer));
+        Assert.Null(Names.Question(""));
+        Assert.Null(Names.Question("a..b"));
+    }
+
+    [Fact]
+    public void AServerMovedOnlyWhenNoOldAddressIsLeft()
+    {
+        Assert.Equal(["1", "2"], Names.Keep(["1", "2"], ["2", "3"]));
+        Assert.Equal(["3"], Names.Keep(["1", "2"], ["3"]));
+        Assert.Equal(["3"], Names.Keep(null, ["3"]));
+    }
+
+    [Fact]
     public void TheReasonHasNoAddresses()
     {
         string[] log =

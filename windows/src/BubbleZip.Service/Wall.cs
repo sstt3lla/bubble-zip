@@ -137,6 +137,24 @@ static unsafe class Wall
         foreach (var key in TunnelKeys) e.Delete(key);
     }
 
+    /// <summary>Lets one DNS server answer while the service looks up the names of the servers.</summary>
+    public static void OpenNames(IPAddress dns)
+    {
+        if (dns.AddressFamily != AddressFamily.InterNetwork) return;
+        using var e = new Engine();
+        e.Transaction(() =>
+        {
+            e.Delete(Key("names", Connect[0]));
+            e.Add("names", Connect[0], 15, ActionPermit, Life.Session, Net("IP_REMOTE_ADDRESS", $"{dns}/32"), new("IP_REMOTE_PORT", 2, 53), new("IP_PROTOCOL", 1, 17));
+        });
+    }
+
+    public static void CloseNames()
+    {
+        using var e = new Engine();
+        e.Delete(Key("names", Connect[0]));
+    }
+
     /// <summary>Takes the wall down. Nothing of it is left in Windows.</summary>
     public static void Remove()
     {

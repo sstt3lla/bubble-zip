@@ -13,7 +13,11 @@ sealed partial class Protection
     readonly LogFile log = new(Files.Log);
     readonly Engines engines;
 
-    public Protection() => engines = new(log);
+    public Protection()
+    {
+        engines = new(log);
+        _ = Task.Run(FollowNames);
+    }
 
     public void Note(string line) => log.Add($"[Bubble Zip] {line}");
 
@@ -30,8 +34,7 @@ sealed partial class Protection
         try
         {
             Files.RefreshEngines();
-            RaiseWall();
-            engines.Start(ServiceConfig.Decode(await File.ReadAllBytesAsync(Files.Config).ConfigureAwait(false)));
+            await Run(ServiceConfig.Decode(await File.ReadAllBytesAsync(Files.Config).ConfigureAwait(false))).ConfigureAwait(false);
         }
         catch (Exception e) { log.Add($"[Bubble Zip] start: {e.Message}"); }
         return true;
@@ -91,8 +94,46 @@ sealed partial class Protection
     void RaiseWall()
     {
         Files.RefreshEngines();
-        Wall.Raise(Files.SingBox, Saved() is { } config ? Trouble.Servers(config) : []);
+        Wall.Raise(Files.SingBox, Saved() is { } config ? Trouble.Servers(config, Names.Known()) : []);
         if (!Wall.Holds()) throw new CoreException(L("The wall did not load. Nothing is protected yet."));
+    }
+
+    /// <summary>The wall first, then the addresses of the servers, then the engines.</summary>
+    async Task Run(ServiceConfig config)
+    {
+        RaiseWall();
+        var (names, all) = await Names.Find(config).ConfigureAwait(false);
+        if (names.Count > 0) RaiseWall(); // with their addresses
+        if (!all) log.Add("[Bubble Zip] some servers have no address yet: the network or their names do not answer");
+        (pinned, allNamed) = (names, all);
+        engines.Start(Names.Pin(config, names));
+    }
+
+    Dictionary<string, string[]> pinned = [];
+    volatile bool allNamed = true;
+
+    /// <summary>A server may move to another address, and at the start of Windows there may be no network yet.</summary>
+    async Task FollowNames()
+    {
+        while (true)
+        {
+            await Task.Delay(allNamed ? TimeSpan.FromMinutes(30) : TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+            try
+            {
+                await turn.Take(false, async () =>
+                {
+                    if (!state.On || !engines.IsRunning || Saved() is not { } config) return true;
+                    var (names, all) = await Names.Find(config).ConfigureAwait(false);
+                    allNamed = all;
+                    if (Names.Same(names, pinned) || turn.OffIsWaiting) return true;
+                    log.Add("[Bubble Zip] a server has a new address, starting again");
+                    await engines.Stop().ConfigureAwait(false);
+                    await Run(config).ConfigureAwait(false);
+                    return true;
+                }).ConfigureAwait(false);
+            }
+            catch (Exception e) { log.Add($"[Bubble Zip] names: {e.Message}"); }
+        }
     }
 
     async Task Start(JsonValue request, bool check)
@@ -107,7 +148,7 @@ sealed partial class Protection
         // internet would show the real address. The person decides in the app.
         state.Installed = state.On = true;
         state.Save();
-        engines.Start(config);
+        await Run(config).ConfigureAwait(false);
         var up = await WaitTunnel().ConfigureAwait(false);
         if (!check || turn.OffIsWaiting) return;
         if (!up) throw Failed(L("The tunnel did not come up. The wall is up and your real address is hidden."), config);
@@ -128,8 +169,7 @@ sealed partial class Protection
         var (config, restart) = await SaveConfig(request).ConfigureAwait(false);
         if (!state.On || !restart) return;
         await engines.Stop().ConfigureAwait(false);
-        RaiseWall(); // it knows the servers by address
-        engines.Start(config);
+        await Run(config).ConfigureAwait(false);
         await WaitTunnel().ConfigureAwait(false);
     }
 
@@ -150,6 +190,7 @@ sealed partial class Protection
         state.Installed = false;
         state.Save();
         File.Delete(Files.Config);
+        Names.Forget();
         log.Clear();
     }
 

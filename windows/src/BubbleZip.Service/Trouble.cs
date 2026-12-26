@@ -10,12 +10,13 @@ namespace BubbleZip.Service;
 /// <summary>Why protection did not turn on, in words the person can pass on: no addresses, names or passwords in them.</summary>
 static partial class Trouble
 {
-    /// <summary>The proxy and VPN servers of a config that are written as addresses.</summary>
-    public static List<(IPAddress Address, ushort Port)> Servers(ServiceConfig config) => [.. Endpoints(config)
+    /// <summary>The proxy and VPN servers of a config: those written as addresses and those whose names have been looked up.</summary>
+    public static List<(IPAddress Address, ushort Port)> Servers(ServiceConfig config, IReadOnlyDictionary<string, string[]>? names = null) => [.. Endpoints(config)
+        .SelectMany(e => names is not null && names.TryGetValue(e.Host.ToLowerInvariant(), out var found) ? found.Select(a => (Host: a, e.Port)) : [e])
         .Where(e => IPAddress.TryParse(e.Host, out var a) && !IPAddress.IsLoopback(a) && !a.Equals(IPAddress.Any) && !a.Equals(IPAddress.IPv6Any))
         .Select(e => (IPAddress.Parse(e.Host), (ushort)e.Port)).Distinct()];
 
-    static IEnumerable<(string Host, int Port)> Endpoints(ServiceConfig config)
+    internal static IEnumerable<(string Host, int Port)> Endpoints(ServiceConfig config)
     {
         foreach (var o in config.SingBox["outbounds"]?.Items ?? [])
             if (o["server"]?.Str is { } host && o["server_port"]?.Int is > 0 and <= 65535 and { } port) yield return (host, port);
@@ -95,14 +96,14 @@ static partial class Trouble
         try
         {
             OtherPrograms.Run("netsh.exe", "wfp", "show", "netevents", $"file={file}", "timewindow=120");
-            return File.Exists(file) ? ReadDrops(XDocument.Load(file), config, Wall.NameOf) : [];
+            return File.Exists(file) ? ReadDrops(XDocument.Load(file), config, Wall.NameOf, Names.Known()) : [];
         }
         finally { File.Delete(file); }
     }
 
-    internal static List<string> ReadDrops(XDocument events, ServiceConfig config, Func<ulong, string?> filterName)
+    internal static List<string> ReadDrops(XDocument events, ServiceConfig config, Func<ulong, string?> filterName, IReadOnlyDictionary<string, string[]>? names = null)
     {
-        var servers = Servers(config).Select(s => s.Address.ToString()).ToHashSet();
+        var servers = Servers(config, names).Select(s => s.Address.ToString()).ToHashSet();
         var found = new List<string>();
         foreach (var item in events.Descendants("item"))
         {

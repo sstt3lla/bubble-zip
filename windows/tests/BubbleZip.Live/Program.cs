@@ -263,6 +263,23 @@ try
             Report("another port of it is closed", next != "open", next);
             Report("other addresses are closed", await Tcp(true) != "open");
 
+            // Some PCs do not recognise sing-box by its path. Here that permission is taken away for a while.
+            Console.WriteLine("== Windows does not recognise sing-box");
+            var gone4 = Wfp.Delete("Bubble Zip: sing-box", Run);
+            Report("the permission is gone", gone4 == 4, $"{gone4}");
+            var blind = await Tcp(true, "9.9.9.9");
+            Report("a server is open by its address", blind == "open", blind);
+            // The stand-in proxy lost its own way out too, except to that one open address.
+            foreach (var server in servers)
+            {
+                await engine.BeginServerProbe(server.Id);
+                var answer = await Open("https://9.9.9.9/", KitExporter.CheckPort);
+                Report($"VPN: {server.Name}", answer.Length == 3, answer);
+            }
+            await engine.RepairLeakProtection();
+            var back = await Open(page);
+            Report("the wall is whole again", back.Length == 3, back);
+
             Console.WriteLine("== the proxy is dead");
             proxyServer.Kill();
             vpnServer.Kill();
@@ -312,3 +329,22 @@ catch (Exception e)
 }
 Console.WriteLine(failures == 0 ? "== all good" : $"== {failures} failed");
 return failures == 0 ? 0 : 1;
+
+/// <summary>Takes single filters of the wall away, to play a PC on which they do not work.</summary>
+static class Wfp
+{
+    [System.Runtime.InteropServices.DllImport("fwpuclnt.dll")] static extern uint FwpmEngineOpen0(nint server, uint service, nint identity, nint session, out nint engine);
+    [System.Runtime.InteropServices.DllImport("fwpuclnt.dll")] static extern uint FwpmEngineClose0(nint engine);
+    [System.Runtime.InteropServices.DllImport("fwpuclnt.dll")] static extern uint FwpmFilterDeleteByKey0(nint engine, in Guid key);
+
+    public static int Delete(string name, Func<string, string[], (int, string)> run)
+    {
+        var file = Path.GetTempFileName();
+        run("netsh", ["wfp", "show", "filters", $"file={file}", "verbose=on"]);
+        var keys = System.Xml.Linq.XDocument.Load(file).Descendants("item").Where(i => i.Element("displayData")?.Element("name")?.Value == name)
+            .Select(i => Guid.Parse(i.Element("filterKey")!.Value)).ToList();
+        File.Delete(file);
+        if (FwpmEngineOpen0(0, 10, 0, 0, out var engine) != 0) return -1;
+        try { return keys.Count(k => FwpmFilterDeleteByKey0(engine, k) == 0); } finally { FwpmEngineClose0(engine); }
+    }
+}
