@@ -18,15 +18,22 @@ get() { # url sha256 file
     [ "${got}" = "$2" ] || { echo "checksum mismatch: $1 (got ${got}, want $2)" >&2; exit 1; }
 }
 
+unpack() { # zip folder: the tar of Windows and of macOS reads zip, the one in Git Bash does not
+    local tar=tar
+    [ -x /c/Windows/System32/tar.exe ] && tar=/c/Windows/System32/tar.exe
+    mkdir -p "$2"
+    (cd "$2" && "${tar}" -xf "../$1")
+}
+
 sha="SINGBOX_SHA256_windows_${ARCH}"
 name="sing-box-${SINGBOX_VERSION}-windows-${sb}"
 get "https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/${name}.zip" "${!sha}" "${TMP}/sb.zip"
-unzip -qj "${TMP}/sb.zip" "${name}/sing-box.exe" "${name}/LICENSE" -d "${TMP}/sb"
-cp "${TMP}/sb/sing-box.exe" "${OUT}/engines/"; cp "${TMP}/sb/LICENSE" "${OUT}/engines/sing-box.LICENSE"
+unpack sb.zip "${TMP}/sb"
+cp "${TMP}/sb/${name}/sing-box.exe" "${OUT}/engines/"; cp "${TMP}/sb/${name}/LICENSE" "${OUT}/engines/sing-box.LICENSE"
 
 sha="XRAY_SHA256_windows_${ARCH}"
 get "https://github.com/XTLS/Xray-core/releases/download/v${XRAY_VERSION}/Xray-windows-${xr}.zip" "${!sha}" "${TMP}/xr.zip"
-unzip -qj "${TMP}/xr.zip" xray.exe LICENSE -d "${TMP}/xr"
+unpack xr.zip "${TMP}/xr"
 cp "${TMP}/xr/xray.exe" "${OUT}/engines/"; cp "${TMP}/xr/LICENSE" "${OUT}/engines/xray.LICENSE"
 
 for entry in ${RULE_SETS}; do
