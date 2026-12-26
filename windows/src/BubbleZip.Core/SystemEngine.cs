@@ -206,6 +206,9 @@ public sealed class SystemEngine(string clashSecret, string engineFolder, string
     public async Task BeginOfflineProbe(byte[] config)
     {
         await EndOfflineProbe().ConfigureAwait(false);
+        // Tied to the network card, it would hit the wall of a running protection; untied, it goes through the tunnel.
+        if (running && ServiceConfig.Decode(config) is var c && c.SingBox["route"] is { } route)
+            config = (c with { SingBox = c.SingBox.With("route", route.With("auto_detect_interface", false)) }).Encoded();
         var check = await Ready(config).ConfigureAwait(false);
         lock (gate) offline = check;
     }

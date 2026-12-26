@@ -2,8 +2,8 @@
 """Checks a finished release package and signs it for the in-app updater.
 
 Runs on Linux in publish.yml; needs only Python and OpenSSL 3.
-    BZ_UPDATE_KEY=<base64 private key> python3 scripts/app/sign-package.py <package.pkg> <version> <sha256>
-Writes <package.pkg>.sig, the same signature as sign-update.swift.
+    BZ_UPDATE_KEY=<base64 private key> python3 scripts/app/sign-package.py <package.pkg or installer.exe> <version> <sha256>
+Writes <package>.sig, the same signature as sign-update.swift.
 Refuses a package with another checksum or version, and a key that does not
 match the public key in the app.
 """
@@ -29,8 +29,22 @@ def die(text):
     sys.exit(text)
 
 
+def installer_version(path):
+    """The product version in the resources of a Windows installer."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:2] != b"MZ":
+        die("not a Windows program")
+    found = re.search("ProductVersion".encode("utf-16-le") + rb"\0+((?:[0-9.]\0)+)", data)
+    if not found:
+        die("the installer has no version")
+    return found.group(1).decode("utf-16-le")
+
+
 def package_version(path):
     """The version in the installer's Distribution file (a .pkg is a xar archive)."""
+    if path.endswith(".exe"):
+        return installer_version(path)
     with open(path, "rb") as f:
         magic, header, _, packed, _, _ = struct.unpack(">4sHHQQI", f.read(28))
         if magic != b"xar!":

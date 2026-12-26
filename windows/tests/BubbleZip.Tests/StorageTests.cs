@@ -90,6 +90,6 @@ public sealed class StorageTests : IDisposable
             foreach (Match m in Regex.Matches(code, "\\bLF\\(\\$\"((?:[^\"{]|" + hole + ")*)\"\\)")) Check(Regex.Replace(m.Groups[1].Value, hole, "%@"));
         }
         Assert.True(checkedTexts > 80, $"only {checkedTexts} texts found");
-        Assert.Empty(missing);
+        Assert.True(missing.Count == 0, string.Join("\n", missing));
     }
 }

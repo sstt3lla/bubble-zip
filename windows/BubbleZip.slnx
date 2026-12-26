@@ -1,11 +1,13 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/BubbleZip.App/BubbleZip.App.csproj" />
     <Project Path="src/BubbleZip.Core/BubbleZip.Core.csproj" />
     <Project Path="src/BubbleZip.Service/BubbleZip.Service.csproj" />
     <Project Path="src/BubbleZip.Mcp/BubbleZip.Mcp.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BubbleZip.Live/BubbleZip.Live.csproj" />
+    <Project Path="tests/BubbleZip.Shots/BubbleZip.Shots.csproj" />
     <Project Path="tests/BubbleZip.Tests/BubbleZip.Tests.csproj" />
   </Folder>
 </Solution>

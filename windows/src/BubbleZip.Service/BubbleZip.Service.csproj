@@ -3,6 +3,9 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>BubbleZipService</AssemblyName>
     <RootNamespace>BubbleZip.Service</RootNamespace>
+    <!-- Everything it does needs an administrator, so Windows asks right at the start. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\BubbleZip.App\Assets\BubbleZip.ico</ApplicationIcon>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>

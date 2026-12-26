@@ -6,7 +6,7 @@ namespace BubbleZip.Core;
 /// <summary>Non-secret data in `%AppData%\Bubble Zip\state.json`, outside the program's folder, so updates keep it.</summary>
 public sealed class DataStore(string directory)
 {
-    static readonly JsonSerializerOptions Options = new()
+    public static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,

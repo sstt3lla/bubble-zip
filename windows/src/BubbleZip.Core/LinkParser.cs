@@ -34,7 +34,10 @@ public sealed class OtherProtocolsException(IReadOnlyList<string> protocols) : C
     public IReadOnlyList<string> Protocols { get; } = protocols;
 }
 
-public sealed class HttpStatusException(int code) : CoreException(LF($"The server answered HTTP {code}"));
+public sealed class HttpStatusException(int code) : CoreException(LF($"The server answered HTTP {code}"))
+{
+    public int Code { get; } = code;
+}
 
 /// <summary>Port of LinkParser.swift.</summary>
 public static class LinkParser

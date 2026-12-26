@@ -7,7 +7,7 @@ using BubbleZip.Core;
 namespace BubbleZip.Service;
 
 // BubbleZipService.exe: run by Windows as the service `BubbleZip`. By hand, as administrator:
-//   off        takes the protection down when the app does not open
+//   off        takes the protection down when the app does not open (`--wait`: from the Start menu, keeps the window)
 //   install    registers and starts the service (the installer calls it)
 //   uninstall  puts back everything Bubble Zip changed and removes the service
 static class Program
@@ -21,11 +21,18 @@ static class Program
                 case null: ServiceBase.Run(new WindowsService()); return 0;
                 case "install": Install(); return 0;
                 case "uninstall": await Uninstall().ConfigureAwait(false); return 0;
-                case "off": Off(); return 0;
+                case "off": Off(); Wait(arguments); return 0;
                 default: Console.Error.WriteLine("BubbleZipService install | uninstall | off"); return 2;
             }
         }
-        catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+        catch (Exception e) { Console.Error.WriteLine(e.Message); Wait(arguments); return 1; }
+    }
+
+    static void Wait(string[] arguments)
+    {
+        if (!arguments.Contains("--wait")) return;
+        Console.WriteLine("\nPress any key. Нажми любую клавишу.");
+        Console.ReadKey(true);
     }
 
     static void Sc(params string[] arguments)
@@ -74,7 +81,9 @@ static class Program
         Stop();
         Wall.Remove();
         if (Exists()) Sc("start", ServiceProtocol.ServiceName);
+        Console.OutputEncoding = System.Text.Encoding.UTF8;
         Console.WriteLine("Bubble Zip protection is off. Every app sees your real IP address until you turn it on again.");
+        Console.WriteLine("Защита Bubble Zip выключена. Все приложения видят твой настоящий IP-адрес, пока не включишь её снова.");
     }
 }
 
