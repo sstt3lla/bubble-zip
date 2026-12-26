@@ -82,7 +82,9 @@ int Filters()
 int BootFilters()
 {
     var file = Path.GetTempFileName();
-    Run("netsh", "wfp", "show", "filters", $"file={file}");
+    Run("netsh", "wfp", "show", "filters", $"file={file}", "verbose=on");
+    foreach (var part in File.ReadAllText(file).Split("<name>Bubble Zip: ").Skip(1).Where(x => x.StartsWith("boot")))
+        Console.WriteLine("--   " + System.Text.RegularExpressions.Regex.Replace(part[..Math.Min(part.Length, 1500)], @"\s+", " "));
     return File.ReadAllText(file).Split("<name>Bubble Zip: boot ").Length - 1;
 }
 async Task<bool> Until(Func<Task<bool>> what, int seconds)

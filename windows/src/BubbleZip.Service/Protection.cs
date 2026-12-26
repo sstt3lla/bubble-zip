@@ -92,6 +92,7 @@ sealed partial class Protection
     {
         Files.RefreshEngines();
         Wall.Raise(Files.SingBox);
+        Note(Wall.BootState());
         if (!Wall.Holds()) throw new CoreException(L("The wall did not load. Nothing is protected yet."));
     }
 

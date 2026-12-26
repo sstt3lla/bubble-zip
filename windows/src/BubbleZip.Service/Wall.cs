@@ -79,6 +79,7 @@ static unsafe class Wall
             {
                 e.Add("boot loopback", layer, 15, ActionPermit, Life.Boot, Loopback);
                 e.Add("boot block", layer, 0, ActionBlock, Life.Boot);
+                e.Add("boot closed", layer, 1, ActionBlock, Life.Boot, NotLoopback);
             }
             var app = AppId(singBoxPath);
             foreach (var layer in Sockets)
@@ -157,6 +158,13 @@ static unsafe class Wall
         return Sockets.All(l => e.Exists(Key("block", l))) && Connect.All(l => e.Exists(Key("sing-box", l)));
     }
 
+    /// <summary>What Windows answers about each filter for its start.</summary>
+    public static string BootState()
+    {
+        using var e = new Engine();
+        return string.Join(", ", Connect.SelectMany(l => new[] { "boot loopback", "boot block", "boot closed" }.Select(n => $"{n} {l}: {e.Exists(Key(n, l))}")));
+    }
+
     // MARK: filters
 
     /// <summary>Conditions on one field are alternatives, on different fields all must hold.
@@ -164,10 +172,11 @@ static unsafe class Wall
     readonly record struct Condition(string Field, uint Type, ulong Value, byte[]? Data = null, uint Match = 0);
 
     static readonly Condition Loopback = new("FLAGS", 3, 1, Match: 6 /* FWP_MATCH_FLAGS_ALL_SET */);
+    static readonly Condition NotLoopback = new("FLAGS", 3, 1, Match: 8 /* FWP_MATCH_FLAGS_NONE_SET */);
 
     static Guid Key(string name, string layer) => new(MD5.HashData(Encoding.UTF8.GetBytes($"bubblezip-wall|{name}|{layer}")));
     static readonly Guid[] TunnelKeys = [.. Sockets.Concat(Forward).Select(l => Key("tunnel", l))];
-    static readonly Guid[] BootKeys = [.. Connect.SelectMany(l => new[] { Key("boot loopback", l), Key("boot block", l) })];
+    static readonly Guid[] BootKeys = [.. Connect.SelectMany(l => new[] { Key("boot loopback", l), Key("boot block", l), Key("boot closed", l) })];
 
     static Condition Net(string field, string cidr)
     {
