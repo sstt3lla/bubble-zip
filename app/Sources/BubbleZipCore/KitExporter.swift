@@ -126,9 +126,21 @@ public struct KitExporter {
             let paths = values.filter { $0.hasPrefix("/") }
             let regexes = values.filter { $0.hasPrefix("^") }
             let names = values.filter { !$0.hasPrefix("/") && !$0.hasPrefix("^") }
-            if !names.isEmpty { item["process_name"] = .array(names.map(JSONValue.string)) }
-            if !paths.isEmpty { item["process_path"] = .array(paths.map(JSONValue.string)) }
-            if !regexes.isEmpty { item["process_path_regex"] = .array(regexes.map(JSONValue.string)) }
+            if [names, paths, regexes].filter({ !$0.isEmpty }).count > 1 {
+                // sing-box wants every process_* kind of a rule to match at once, so a rule with
+                // a name and an app picked from the list would match nothing: one kind for all.
+                let patterns = values.map { v in
+                    if v.hasPrefix("^") { return v }
+                    return v.hasPrefix("/") ? "^\(AppTarget.escape(v))$" : "/\(AppTarget.escape(v))$"
+                }
+                item["process_path_regex"] = .array(patterns.map(JSONValue.string))
+            } else if !names.isEmpty {
+                item["process_name"] = .array(names.map(JSONValue.string))
+            } else if !paths.isEmpty {
+                item["process_path"] = .array(paths.map(JSONValue.string))
+            } else if !regexes.isEmpty {
+                item["process_path_regex"] = .array(regexes.map(JSONValue.string))
+            }
             addSites(rule.sites)
         case .website:
             addSites(values)
