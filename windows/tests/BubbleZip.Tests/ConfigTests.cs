@@ -299,4 +299,24 @@ public class ConfigTests
         var c = Service();
         Assert.Equal(c, ServiceConfig.Decode(c.Encoded()));
     }
+
+    /// <summary>Writes configs out for a real `sing-box check`: BZ_DUMP_CONFIGS = folder, BZ_RULES = folder with .srs files.</summary>
+    [Fact]
+    public void DumpForSingBox()
+    {
+        if (Environment.GetEnvironmentVariable("BZ_DUMP_CONFIGS") is not { Length: > 0 } dir) return;
+        var rules = Environment.GetEnvironmentVariable("BZ_RULES") ?? "/tmp/r";
+        void Write(string name, RoutingMode mode, bool test = false) => File.WriteAllBytes(Path.Combine(dir, name + ".json"),
+            new KitExporter(data, secrets, "c").BuildService(mode, rules, test, _ => true).SingBox.Encode());
+        Write("split", RoutingMode.Split);
+        Write("proxy", RoutingMode.Proxy);
+        Write("vpn", RoutingMode.Vpn);
+        Write("test", RoutingMode.Split, true);
+        data.Pause = new PauseState(PauseKind.Indefinite);
+        Write("paused", RoutingMode.Split);
+        data.Pause = null;
+        UseXhttp();
+        Write("xhttp", RoutingMode.Split);
+        File.WriteAllBytes(Path.Combine(dir, "xray.json"), Service().Xray!.Encode());
+    }
 }
