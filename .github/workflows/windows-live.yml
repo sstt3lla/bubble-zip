@@ -1,0 +1,66 @@
+name: Windows
+
+# Unit tests of the Windows app, and a live check of its service and wall on a
+# throwaway GitHub machine: the check closes the network of the PC it runs on.
+on:
+  push:
+    branches: ["claude/windows-*"]
+    paths: ["windows/**", "scripts/app/vendor.lock", ".github/workflows/windows-live.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["windows/**", "scripts/app/vendor.lock", ".github/workflows/windows-live.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Unit tests
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet test windows/tests/BubbleZip.Tests --nologo
+        env: { BZ_REQUIRE_SDK: "1" }
+
+  live:
+    name: Service and wall
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - name: Build into the folder of an installed app
+        shell: bash
+        run: |
+          OUT="/c/Program Files/Bubble Zip"
+          mkdir -p "$OUT"
+          for p in src/BubbleZip.Service tests/BubbleZip.Live; do
+            dotnet publish "windows/$p" -c Release -r win-x64 --self-contained -o "$OUT" --nologo -v q
+          done
+          windows/scripts/fetch-vendor.sh x64 "$OUT"
+      - name: Install the service
+        run: '& "C:\Program Files\Bubble Zip\BubbleZipService.exe" install; exit $LASTEXITCODE'
+      - name: Check
+        timeout-minutes: 8
+        run: |
+          # If the check hangs behind the wall, this opens the network again.
+          Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','Start-Sleep 400; & "C:\Program Files\Bubble Zip\BubbleZipService.exe" off'
+          & "C:\Program Files\Bubble Zip\BubbleZip.exe"
+          exit $LASTEXITCODE
+      - name: What Windows says about the service
+        if: failure()
+        run: |
+          & "C:\Program Files\Bubble Zip\BubbleZipService.exe" off
+          sc.exe query BubbleZip
+          Get-WinEvent -LogName Application -MaxEvents 40 | Where-Object Message -match 'BubbleZip' | Format-List TimeCreated, Message
+          Get-Content "$env:ProgramData\BubbleZip\service\sing-box.log" -Tail 80 -ErrorAction SilentlyContinue

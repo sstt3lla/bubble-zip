@@ -16,6 +16,8 @@ public abstract record FindingKind(string Id)
     public sealed record ForeignTunnel(string Adapter) : FindingKind($"tun-{Adapter}");
     public sealed record SystemProxy(string Summary) : FindingKind("proxy");
     public sealed record PortBusy(int Port, string? Owner, int? Pid) : FindingKind($"port-{Port}");
+    /// <summary>Windows Firewall lets in every connection from outside.</summary>
+    public sealed record OpenFirewall() : FindingKind("firewall");
     public sealed record Tailscale() : FindingKind("tailscale");
 }
 
@@ -134,8 +136,7 @@ public static class VpnCatalog
         return [.. found.Values];
     }
 
-    public static List<int> ForeignSingBox(IEnumerable<SeenProcess> processes, string ownFolder) =>
-        processes.Where(p => Key(Base(p.Name)) == "singbox" && !IsOwn(p.Path, ownFolder)).Select(p => p.Pid).ToList();
+    public static bool IsSingBox(string processName) => Key(Base(processName)) == "singbox";
 }
 
 /// <summary>Everything the check saw.</summary>
@@ -148,6 +149,7 @@ public sealed record CompatibilityFacts
     public IReadOnlyList<string> Tunnels { get; init; } = [];
     public string? SystemProxy { get; init; }
     public IReadOnlyList<(int Port, string? Owner, int? Pid)> BusyPorts { get; init; } = [];
+    public bool FirewallOpen { get; init; }
     public bool Tailscale { get; init; }
 }
 
@@ -190,6 +192,10 @@ public static class CompatibilityReport
             Add(new FindingKind.PortBusy(port, owner, pid), FindingSeverity.Blocker, LF($"Port {port} is busy"),
                 LF($"{owner ?? L("Another program")} uses 127.0.0.1:{port}, which Bubble Zip needs."),
                 pid is not null && owner is not null ? LF($"Quit {owner}") : null);
+        // Taking over the kit closes it too.
+        if (f.FirewallOpen && f.Kit is not { TaskInstalled: true })
+            Add(new FindingKind.OpenFirewall(), FindingSeverity.Fixable, L("Windows Firewall lets everyone in"),
+                L("Programs on this PC can be reached from outside. Bubble Zip will set it back to how Windows comes: closed from outside."), L("Close it"));
         if (f.Tailscale)
             Add(new FindingKind.Tailscale(), FindingSeverity.Info, L("Tailscale is running, this is fine"),
                 L("It does not get in the way. Only your own Tailscale devices are reached directly. Nothing to do."), null);

@@ -65,7 +65,7 @@ public sealed class FileSecretStore(string path, Func<byte[], byte[]> protect, F
     }
 }
 
-static class AtomicFile
+public static class AtomicFile
 {
     /// <summary>A power cut leaves the old file or the new one, never half of it.</summary>
     public static void Write(string path, byte[] data)

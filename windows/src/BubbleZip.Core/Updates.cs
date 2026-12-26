@@ -13,6 +13,9 @@ public static class UpdateChecker
 {
     public static string LatestUrl(string repository) => $"https://api.github.com/repos/{repository}/releases/latest";
 
+    /// <summary>From the file VERSION in the root of the repository.</summary>
+    public static readonly string CurrentVersion = typeof(UpdateChecker).Assembly.GetName().Version!.ToString(3);
+
     public static bool IsNewer(string candidate, string current)
     {
         static int[] Parts(string v) => v.Trim('v', 'V', ' ').Split('.').Select(p => int.TryParse(p, out var n) ? n : 0).ToArray();

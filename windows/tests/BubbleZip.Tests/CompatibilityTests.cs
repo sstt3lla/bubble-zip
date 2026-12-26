@@ -37,7 +37,7 @@ public class CompatibilityTests
         Assert.Single(programs[0].Autostart);
         Assert.Equal([1, 2], programs[1].Pids);
         Assert.Equal(["nordvpn-service"], programs[1].Services);
-        Assert.Equal([5], VpnCatalog.ForeignSingBox([new(5, "sing-box.exe", @"C:\x\sing-box.exe"), new(6, "sing-box.exe", Own + @"\sing-box.exe")], Own));
+        Assert.True(VpnCatalog.IsSingBox("sing-box.exe") && VpnCatalog.IsSingBox("sing-box") && !VpnCatalog.IsSingBox("singer"));
     }
 
     [Fact]

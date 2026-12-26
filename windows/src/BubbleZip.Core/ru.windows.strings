@@ -6,3 +6,12 @@
 "%@ starts with Windows" = "%@ запускается вместе с Windows";
 "Another VPN or proxy app breaks routing while Bubble Zip is on. Bubble Zip closes it and turns off its autostart. The app stays installed, and removing Bubble Zip turns its autostart back on." = "Другой VPN или прокси ломает маршруты, пока включён Bubble Zip. Bubble Zip закроет его и отключит автозапуск. Программа останется на месте, а при удалении Bubble Zip автозапуск вернётся.";
 "Turn off autostart" = "Отключить автозапуск";
+"The service refused the settings: “%@” is not allowed." = "Служба не приняла настройки: «%@» не разрешено.";
+"%@ is missing from the app. Install Bubble Zip again." = "В программе нет файла %@. Установите Bubble Zip заново.";
+"The tunnel did not come up. The wall is up and your real address is hidden." = "Туннель не поднялся. Стена стоит, настоящий адрес скрыт.";
+"Windows Firewall lets everyone in" = "Брандмауэр Windows впускает всех";
+"Programs on this PC can be reached from outside. Bubble Zip will set it back to how Windows comes: closed from outside." = "К программам на этом компьютере можно подключиться снаружи. Bubble Zip вернёт как в обычной Windows: снаружи закрыто.";
+"Close it" = "Закрыть";
+"The Bubble Zip service does not answer. Restart the PC; if that does not help, install Bubble Zip again." = "Служба Bubble Zip не отвечает. Перезагрузите компьютер, а если не поможет, установите Bubble Zip заново.";
+"“%@” could not be disconnected. Turn it off in Windows Settings → Network → VPN." = "Не получилось отключить «%@». Выключите его в Параметры Windows → Сеть → VPN.";
+"The server did not answer. Check the connection and try again." = "Сервер не ответил. Проверьте подключение и попробуйте ещё раз.";

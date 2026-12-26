@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>BubbleZipService</AssemblyName>
+    <RootNamespace>BubbleZip.Service</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BubbleZip.Core\BubbleZip.Core.csproj" />
+    <InternalsVisibleTo Include="BubbleZip.Tests" />
+  </ItemGroup>
+</Project>
