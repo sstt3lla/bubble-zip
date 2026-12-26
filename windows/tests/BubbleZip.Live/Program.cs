@@ -309,6 +309,22 @@ try
         }
     }
 
+    Console.WriteLine("== the guard of the first scripts");
+    // The same task and rules the scripts made, with an address nobody uses.
+    var made1 = Run("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+        "$ErrorActionPreference='Stop';" +
+        "foreach ($g in 'ClaudeBubble','ClaudeBubbleChildren') { New-NetFirewallRule -Group $g -DisplayName \"$g test\" -Direction Outbound -Action Block -RemoteAddress 192.0.2.1 | Out-Null };" +
+        "Register-ScheduledTask -TaskName ClaudeBubbleWall -Trigger (New-ScheduledTaskTrigger -AtStartup) -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-Command Start-Sleep 600') | Out-Null;" +
+        "Start-ScheduledTask ClaudeBubbleWall");
+    string Guard() => Run("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+        "\"$(@(Get-NetFirewallRule -Group ClaudeBubble,ClaudeBubbleChildren -EA SilentlyContinue).Count) $((Get-ScheduledTask ClaudeBubbleWall).State)\"").Text.Trim();
+    Report("made", made1.Code == 0 && Guard().StartsWith("2 "), made1.Text.Trim() + Guard());
+    var guard = (await engine.InspectCompatibility()).FirstOrDefault(f => f.Kind is FindingKind.OldGuard);
+    Report("found", guard is not null);
+    if (guard is not null) await engine.Fix(guard);
+    Report("removed", Guard() == "0 Disabled", Guard());
+    Report("not found again", (await engine.InspectCompatibility()).All(f => f.Kind is not FindingKind.OldGuard));
+
     Console.WriteLine("== emergency off, without the app");
     await engine.Start(config);
     var off = Run(Path.Combine(folder, "BubbleZipService.exe"), "off");

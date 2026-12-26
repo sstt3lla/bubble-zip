@@ -18,6 +18,8 @@ public abstract record FindingKind(string Id)
     public sealed record PortBusy(int Port, string? Owner, int? Pid) : FindingKind($"port-{Port}");
     /// <summary>Windows Firewall lets in every connection from outside.</summary>
     public sealed record OpenFirewall() : FindingKind("firewall");
+    /// <summary>The guard of the very first scripts: it closes Claude and ChatGPT in Windows Firewall.</summary>
+    public sealed record OldGuard() : FindingKind("oldguard");
     public sealed record Tailscale() : FindingKind("tailscale");
 }
 
@@ -150,6 +152,7 @@ public sealed record CompatibilityFacts
     public string? SystemProxy { get; init; }
     public IReadOnlyList<(int Port, string? Owner, int? Pid)> BusyPorts { get; init; } = [];
     public bool FirewallOpen { get; init; }
+    public bool OldGuard { get; init; }
     public bool Tailscale { get; init; }
 }
 
@@ -196,6 +199,9 @@ public static class CompatibilityReport
         if (f.FirewallOpen && f.Kit is not { TaskInstalled: true })
             Add(new FindingKind.OpenFirewall(), FindingSeverity.Fixable, L("Windows Firewall lets everyone in"),
                 L("Programs on this PC can be reached from outside. Bubble Zip will set it back to how Windows comes: closed from outside."), L("Close it"));
+        if (f.OldGuard)
+            Add(new FindingKind.OldGuard(), FindingSeverity.Fixable, L("An old guard blocks Claude and ChatGPT"),
+                L("The first Bubble Zip scripts left rules in Windows Firewall that close these sites. Bubble Zip will remove the rules and stop the script: its own protection replaces them."), L("Remove it"));
         if (f.Tailscale)
             Add(new FindingKind.Tailscale(), FindingSeverity.Info, L("Tailscale is running, this is fine"),
                 L("It does not get in the way. Only your own Tailscale devices are reached directly. Nothing to do."), null);

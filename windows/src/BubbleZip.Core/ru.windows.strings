@@ -12,6 +12,9 @@
 "Windows Firewall lets everyone in" = "Брандмауэр Windows впускает всех";
 "Programs on this PC can be reached from outside. Bubble Zip will set it back to how Windows comes: closed from outside." = "К программам на этом компьютере можно подключиться снаружи. Bubble Zip вернёт как в обычной Windows: снаружи закрыто.";
 "Close it" = "Закрыть";
+"An old guard blocks Claude and ChatGPT" = "Старая защита блокирует Claude и ChatGPT";
+"The first Bubble Zip scripts left rules in Windows Firewall that close these sites. Bubble Zip will remove the rules and stop the script: its own protection replaces them." = "Самые первые скрипты Bubble Zip оставили в брандмауэре Windows правила, которые закрывают эти сайты. Bubble Zip уберёт правила и остановит скрипт: его собственная защита их заменяет.";
+"Remove it" = "Убрать";
 "The Bubble Zip service does not answer. Restart the PC; if that does not help, install Bubble Zip again." = "Служба Bubble Zip не отвечает. Перезагрузи компьютер, а если не поможет, установи Bubble Zip заново.";
 "“%@” could not be disconnected. Turn it off in Windows Settings → Network → VPN." = "Не получилось отключить «%@». Выключи его в Параметры Windows → Сеть → VPN.";
 "The server did not answer. Check the connection and try again." = "Сервер не ответил. Проверь подключение и попробуй ещё раз.";

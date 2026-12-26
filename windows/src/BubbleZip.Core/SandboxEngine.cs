@@ -30,6 +30,7 @@ public sealed class SandboxWorld
     public string? SystemProxy { get; set; }
     public int? BusyPort { get; set; }
     public bool FirewallOpen { get; set; }
+    public bool OldGuard { get; set; }
     public bool Tailscale { get; set; }
     public bool LogCleared { get; set; }
     /// <summary>IP score: the proxy's exit address looks flagged (scenario "ip-flagged").</summary>
@@ -305,7 +306,7 @@ public sealed class SandboxEngine : IProtectionEngine
             SingBoxPids = w.ForeignSingBox ? [4242] : [],
             SystemVpns = w.ConnectedSystemVpn is { } vpn ? [vpn] : [],
             Programs = [.. w.VpnPrograms.Select((name, i) => new VpnProgram(name) { Pids = [4343 + i], Services = [name + "Service"], Autostart = [new("HKLM|Run", name, name + ".exe")], IsRunning = true })],
-            SystemProxy = w.SystemProxy, FirewallOpen = w.FirewallOpen, Tailscale = w.Tailscale,
+            SystemProxy = w.SystemProxy, FirewallOpen = w.FirewallOpen, OldGuard = w.OldGuard, Tailscale = w.Tailscale,
             BusyPorts = w.BusyPort is { } port ? [(port, "Hiddify", 4444)] : [],
         });
     }
@@ -324,6 +325,7 @@ public sealed class SandboxEngine : IProtectionEngine
                 case FindingKind.PortBusy: w.BusyPort = null; break;
                 case FindingKind.SystemProxy: w.SystemProxy = null; break;
                 case FindingKind.OpenFirewall: w.FirewallOpen = false; break;
+                case FindingKind.OldGuard: w.OldGuard = false; break;
             }
         });
         Record($"fixed: {finding.Title}");

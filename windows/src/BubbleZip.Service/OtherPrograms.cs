@@ -126,10 +126,26 @@ static class OtherPrograms
     static IEnumerable<NetworkInterface> Up() => NetworkInterface.GetAllNetworkInterfaces().Where(n =>
         n.OperationalStatus == OperationalStatus.Up && n.GetIPProperties().UnicastAddresses.Any(a => a.Address.AddressFamily == AddressFamily.InterNetwork));
 
-    static bool KitTaskIsOn()
+    const string OldGuardTask = "ClaudeBubbleWall";
+    static readonly string[] OldGuardGroups = ["ClaudeBubble", "ClaudeBubbleChildren"];
+
+    /// <summary>One firewall rule as the registry keeps it: "v2.30|Action=Block|...|EmbedCtxt=group|".</summary>
+    internal static bool IsOldGuardRule(string rule) => rule.Split('|').Any(part =>
+        part.StartsWith("EmbedCtxt=", StringComparison.OrdinalIgnoreCase) && OldGuardGroups.Contains(part["EmbedCtxt=".Length..], StringComparer.OrdinalIgnoreCase));
+
+    internal static bool OldGuardIsOn()
     {
-        var file = Path.Combine(System32("Tasks"), KitInstall.TaskName);
-        try { return File.Exists(file) && ReadTask(KitInstall.TaskName, XDocument.Load(file)) is not null; }
+        if (TaskIsOn(OldGuardTask)) return true;
+        using var rules = Registry.LocalMachine.OpenSubKey($@"{FirewallPolicy}\FirewallRules");
+        return rules?.GetValueNames().Any(n => rules.GetValue(n) is string rule && IsOldGuardRule(rule)) == true;
+    }
+
+    static bool KitTaskIsOn() => TaskIsOn(KitInstall.TaskName);
+
+    static bool TaskIsOn(string name)
+    {
+        var file = Path.Combine(System32("Tasks"), name);
+        try { return File.Exists(file) && ReadTask(name, XDocument.Load(file)) is not null; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException) { return false; }
     }
 
@@ -156,6 +172,7 @@ static class OtherPrograms
             SystemProxy = SystemProxy(sid),
             BusyPorts = busy,
             FirewallOpen = FirewallIsOpen(),
+            OldGuard = OldGuardIsOn(),
             Tailscale = processes.Any(p => p.Name.Contains("tailscale", StringComparison.OrdinalIgnoreCase)),
         }, KitTaskIsOn());
     }
@@ -243,6 +260,15 @@ static class OtherPrograms
             "Get-NetFirewallRule -Group bubblezip-singbox -ErrorAction SilentlyContinue | Remove-NetFirewallRule");
         Wall.RemoveKitWall();
         CloseFirewall();
+    }
+
+    /// <summary>The script goes first, otherwise it would put its rules back in two seconds.</summary>
+    public static void RemoveOldGuard()
+    {
+        Run("schtasks.exe", "/Change", "/TN", OldGuardTask, "/DISABLE");
+        Run("schtasks.exe", "/End", "/TN", OldGuardTask);
+        Run(@"WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+            $"Get-NetFirewallRule -Group {string.Join(',', OldGuardGroups)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule");
     }
 
     // MARK: putting back

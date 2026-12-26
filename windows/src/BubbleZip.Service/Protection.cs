@@ -296,6 +296,7 @@ sealed partial class Protection
             case "proxy": if (sid is not null) OtherPrograms.TurnOffProxy(sid, Remember); break;
             case "port": if (request["port"]?.Int is { } port) OtherPrograms.FreePort(port); break;
             case "firewall": OtherPrograms.CloseFirewall(); break;
+            case "oldguard": OtherPrograms.RemoveOldGuard(); break;
         }
     }
 

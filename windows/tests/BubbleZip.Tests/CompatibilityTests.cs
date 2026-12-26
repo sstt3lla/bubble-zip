@@ -70,5 +70,6 @@ public class CompatibilityTests
         // Leftover addresses without the task do not explain a running sing-box.
         var leftover = CompatibilityReport.Findings(new() { Kit = new KitInstall(false, "x", null, []), SingBoxPids = [1], Tunnels = ["tun0"] });
         Assert.Equal(["kit", "singbox", "tun-tun0"], leftover.Select(f => f.Id));
+        Assert.Equal(["oldguard"], CompatibilityReport.Findings(new() { OldGuard = true }).Select(f => f.Id));
     }
 }

@@ -65,13 +65,21 @@ public class ServiceTests
         var facts = new CompatibilityFacts
         {
             Programs = [new VpnProgram("Happ") { Services = ["HappService"], Autostart = [new("HKLM|Run", "Happ", "happ.exe")] }],
-            BusyPorts = [(1088, "x", 7)], FirewallOpen = true,
+            BusyPorts = [(1088, "x", 7)], FirewallOpen = true, OldGuard = true,
         };
         var back = ServiceProtocol.UnpackFacts(ServiceProtocol.Pack(facts));
         Assert.Equal((1088, "x", 7), back.BusyPorts[0]);
         Assert.Equal("Happ", back.Programs[0].Autostart[0].Name);
         Assert.True(back.FirewallOpen);
+        Assert.True(back.OldGuard);
     }
+
+    [Theory]
+    [InlineData("v2.30|Action=Block|Active=TRUE|Dir=Out|RA4=192.0.2.1|Name=ClaudeBubble block 192.0.2.1|EmbedCtxt=ClaudeBubble|", true)]
+    [InlineData("v2.30|Action=Block|Active=TRUE|Dir=Out|App=C:\\git.exe|EmbedCtxt=ClaudeBubbleChildren|", true)]
+    [InlineData("v2.30|Action=Block|Active=TRUE|Dir=Out|Name=ClaudeBubble|", false)]
+    [InlineData("v2.30|Action=Allow|Active=TRUE|Dir=In|Name=Claude|EmbedCtxt=ClaudeBubbleOther|", false)]
+    public void OldGuardIsKnownByItsGroup(string rule, bool known) => Assert.Equal(known, OtherPrograms.IsOldGuardRule(rule));
 
     [Fact]
     public async Task TurningOffIsSeenByARunningStep()

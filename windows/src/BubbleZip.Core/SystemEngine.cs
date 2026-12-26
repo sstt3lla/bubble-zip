@@ -330,6 +330,7 @@ public sealed class SystemEngine(string clashSecret, string engineFolder, string
             case FindingKind.ForeignSingBox: await ServiceClient.Call("fix", ("what", "singbox")).ConfigureAwait(false); break;
             case FindingKind.VpnApp app: await ServiceClient.Call("fix", ("what", "app"), ("name", app.Program.Name)).ConfigureAwait(false); break;
             case FindingKind.PortBusy busy: await ServiceClient.Call("fix", ("what", "port"), ("port", busy.Port)).ConfigureAwait(false); break;
+            case FindingKind.OldGuard: await ServiceClient.Call("fix", ("what", "oldguard")).ConfigureAwait(false); break;
             case FindingKind.OpenFirewall: await ServiceClient.Call("fix", ("what", "firewall")).ConfigureAwait(false); break;
             case FindingKind.SystemProxy:
                 await ServiceClient.Call("fix", ("what", "proxy")).ConfigureAwait(false);
