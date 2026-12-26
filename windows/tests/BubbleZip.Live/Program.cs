@@ -201,8 +201,11 @@ try
             ("outbounds", JsonValue.Arr(JsonValue.Obj(("type", "direct"), ("tag", "out"), ("bind_interface", card.Name)))),
             ("route", JsonValue.Obj(("default_domain_resolver", "names")))).Encode());
         var vpnFile = Path.Combine(other, "vpn.json");
+        // Xray refuses servers without encryption outside the local network, so XHTTP gets the one VLESS has of its own.
+        var pair = System.Text.RegularExpressions.Regex.Matches(Run(Path.Combine(folder, "engines", "xray.exe"), "vlessenc").Text, "\"(decryption|encryption)\": \"([^\"]+)\"");
+        var (closed, opened) = (pair[0].Groups[2].Value, pair[1].Groups[2].Value);
         JsonValue Vless(int port, JsonValue? stream) => JsonValue.Obj(("listen", cardAddress.ToString()), ("port", port), ("protocol", "vless"),
-            ("settings", JsonValue.Obj(("clients", JsonValue.Arr(JsonValue.Obj(("id", id)))), ("decryption", "none"))), ("streamSettings", stream));
+            ("settings", JsonValue.Obj(("clients", JsonValue.Arr(JsonValue.Obj(("id", id)))), ("decryption", stream is null ? "none" : closed))), ("streamSettings", stream));
         File.WriteAllBytes(vpnFile, JsonValue.Obj(
             ("log", JsonValue.Obj(("loglevel", "warning"))),
             ("inbounds", JsonValue.Arr(Vless(18082, JsonValue.Obj(("network", "xhttp"), ("xhttpSettings", JsonValue.Obj(("path", "/up"))))), Vless(18083, null))),
@@ -214,8 +217,8 @@ try
         // By name, as subscriptions write them: such a name answers with the address inside it.
         var byName = $"{cardAddress.ToString().Replace('.', '-')}.sslip.io";
         var (servers, outbounds) = LinkParser.Servers([
-            $"vless://{id}@{cardAddress}:18082?type=xhttp&security=none&path=%2Fup&mode=auto#XHTTP by address",
-            $"vless://{id}@{byName}:18082?type=xhttp&security=none&path=%2Fup&mode=auto#XHTTP by name",
+            $"vless://{id}@{cardAddress}:18082?type=xhttp&encryption={opened}&security=none&path=%2Fup&mode=auto#XHTTP by address",
+            $"vless://{id}@{byName}:18082?type=xhttp&encryption={opened}&security=none&path=%2Fup&mode=auto#XHTTP by name",
             $"vless://{id}@{byName}:18083?type=tcp&security=none#TCP by name"]);
         Report("the links are read", servers.Count == 3 && servers.All(x => x.IsSupported), string.Join(", ", servers.Select(x => x.UnsupportedReason ?? x.Id)));
         var vpn = new VpnSubscription { Name = "Near", Servers = servers };
