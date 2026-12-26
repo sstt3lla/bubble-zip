@@ -67,8 +67,10 @@ public class AppModelTests
         await m.SelectServer(null, false, vpn.Id);
         await Until(() => Did(e, "config applied") > 1);
         Assert.Equal(0, Did(e, "restarted"));
-        await m.Refresh();
+        // The service writes "applied" a moment before the app hears of it; a choice made in between follows right after.
+        await Until(() => e.CurrentServer(KitExporter.VpnTag).Result == KitExporter.VpnFastestTag);
         Assert.Equal(KitExporter.VpnFastestTag, await e.CurrentServer(KitExporter.VpnTag));
+        Assert.Equal(0, Did(e, "restarted"));
     });
 
     [Fact]
