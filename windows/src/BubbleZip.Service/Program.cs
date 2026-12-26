@@ -140,11 +140,11 @@ sealed class PipeServer(Protection protection)
         pipe.Dispose();
     }
 
-    static async Task<NamedPipeServerStream> OpenFirst(CancellationToken ct)
+    async Task<NamedPipeServerStream> OpenFirst(CancellationToken ct)
     {
         while (true)
             try { return Open(first: true); }
-            catch (Exception e) when (e is UnauthorizedAccessException or IOException) { await Task.Delay(1000, ct).ConfigureAwait(false); }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException) { protection.Note($"channel is taken: {e.Message}"); await Task.Delay(1000, ct).ConfigureAwait(false); }
     }
 
     async Task Serve(NamedPipeServerStream pipe, CancellationToken ct)
@@ -152,16 +152,16 @@ sealed class PipeServer(Protection protection)
         await using var _ = pipe.ConfigureAwait(false);
         try
         {
-            if (!string.Equals(Native.ClientPath(pipe), Client, StringComparison.OrdinalIgnoreCase)) return;
+            var (path, sid) = Native.Client(pipe);
+            if (!string.Equals(path, Client, StringComparison.OrdinalIgnoreCase)) { protection.Note($"refused to answer {path}"); return; }
             var request = await ServiceProtocol.Read(pipe, ct).ConfigureAwait(false);
-            string? sid = null;
-            pipe.RunAsClient(() => sid = WindowsIdentity.GetCurrent().User?.Value);
             JsonValue answer;
             try { answer = await protection.Answer(request, sid).ConfigureAwait(false); }
             catch (Exception e) { answer = JsonValue.Obj(("error", e.Message)); }
             await ServiceProtocol.Write(pipe, answer, ct).ConfigureAwait(false);
             pipe.WaitForPipeDrain();
         }
-        catch (Exception e) when (e is IOException or OperationCanceledException or InvalidDataException or System.Text.Json.JsonException or InvalidOperationException) { }
+        catch (Exception e) when (e is IOException or OperationCanceledException) { } // the app has left
+        catch (Exception e) { protection.Note($"channel: {e.GetType().Name}: {e.Message}"); }
     }
 }

@@ -40,25 +40,41 @@ static unsafe class Native
 
     // MARK: who is on the other end of the pipe
 
-    public static string? ClientPath(NamedPipeServerStream pipe)
+    /// <summary>The program on the other end and the SID of the person who runs it.</summary>
+    public static (string? Path, string? Sid) Client(NamedPipeServerStream pipe)
     {
-        if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out var pid)) return null;
-        return ProcessPath((int)pid);
-    }
-
-    public static string? ProcessPath(int pid)
-    {
-        var h = OpenProcess(0x1000 /* QUERY_LIMITED_INFORMATION */, false, (uint)pid);
-        if (h == 0) return null;
+        if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out var pid)) throw new Win32Exception();
+        var h = OpenProcess(0x1000 /* QUERY_LIMITED_INFORMATION */, false, pid);
+        if (h == 0) throw new Win32Exception();
         try
         {
-            var buffer = new StringBuilder(32768);
-            var size = buffer.Capacity;
-            return QueryFullProcessImageNameW(h, 0, buffer, ref size) ? buffer.ToString() : null;
+            if (!OpenProcessToken(h, 8 /* TOKEN_QUERY */, out var token)) throw new Win32Exception();
+            try
+            {
+                using var person = new System.Security.Principal.WindowsIdentity(token);
+                return (PathOf(h), person.User?.Value);
+            }
+            finally { CloseHandle(token); }
         }
         finally { CloseHandle(h); }
     }
 
+    public static string? ProcessPath(int pid)
+    {
+        var h = OpenProcess(0x1000, false, (uint)pid);
+        if (h == 0) return null;
+        try { return PathOf(h); }
+        finally { CloseHandle(h); }
+    }
+
+    static string? PathOf(nint process)
+    {
+        var buffer = new StringBuilder(32768);
+        var size = buffer.Capacity;
+        return QueryFullProcessImageNameW(process, 0, buffer, ref size) ? buffer.ToString() : null;
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(nint process, uint access, out nint token);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetNamedPipeClientProcessId(nint pipe, out uint pid);
     [DllImport("kernel32.dll", SetLastError = true)] static extern nint OpenProcess(uint access, bool inherit, uint pid);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool QueryFullProcessImageNameW(nint process, uint flags, StringBuilder name, ref int size);

@@ -15,6 +15,8 @@ sealed partial class Protection
 
     public Protection() => engines = new(log);
 
+    public void Note(string line) => log.Add($"[Bubble Zip] {line}");
+
     /// <summary>At the start of Windows and after an update. The wall already stands: its filters are Windows' own.</summary>
     public Task Resume() => turn.Take(false, async () =>
     {

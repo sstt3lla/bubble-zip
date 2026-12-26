@@ -108,7 +108,7 @@ try
 {
     Console.WriteLine("== before");
     var s = await engine.Snapshot();
-    Report("the service answers", s.ServiceReady);
+    Report("the service answers", s.ServiceReady, ServiceClient.LastError);
     Report("nothing is on", s is { TurnedOn: false, WallUp: false, Running: false } && Filters() == 0);
     Report("internet, tied to the card", await Tcp(true) == "open");
     Report("DNS, tied to the card", await Dns(true) == "open");

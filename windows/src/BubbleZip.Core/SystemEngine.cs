@@ -12,6 +12,9 @@ public static class ServiceClient
 {
     public static readonly TimeSpan Patience = TimeSpan.FromMinutes(3);
 
+    /// <summary>What the pipe said, for a report: the person reads a plain text instead.</summary>
+    public static string? LastError { get; private set; }
+
     public static CoreException Unavailable => new(L("The Bubble Zip service does not answer. Restart the PC; if that does not help, install Bubble Zip again."));
 
     public static async Task<JsonValue> Call(string op, params (string, JsonValue?)[] arguments)
@@ -21,14 +24,15 @@ public static class ServiceClient
         try
         {
             using var limit = new CancellationTokenSource(Patience);
-            using var pipe = new NamedPipeClientStream(".", ServiceProtocol.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification);
+            using var pipe = new NamedPipeClientStream(".", ServiceProtocol.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
             await pipe.ConnectAsync(3000, limit.Token).ConfigureAwait(false);
+            uint session = 0;
             // Services live in session 0: another program that took the name cannot get the passwords.
-            if (OperatingSystem.IsWindows() && !(GetNamedPipeServerSessionId(pipe.SafePipeHandle.DangerousGetHandle(), out var session) && session == 0)) throw Unavailable;
+            if (OperatingSystem.IsWindows() && !(GetNamedPipeServerSessionId(pipe.SafePipeHandle.DangerousGetHandle(), out session) && session == 0)) throw new IOException($"the pipe belongs to session {session}, error {Marshal.GetLastPInvokeError()}");
             await ServiceProtocol.Write(pipe, request, limit.Token).ConfigureAwait(false);
             answer = await ServiceProtocol.Read(pipe, limit.Token).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or UnauthorizedAccessException) { throw Unavailable; }
+        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or UnauthorizedAccessException) { LastError = $"{e.GetType().Name}: {e.Message}"; throw Unavailable; }
         return answer["error"]?.Str is { } error ? throw new CoreException(error) : answer;
     }
 
