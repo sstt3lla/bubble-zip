@@ -14,15 +14,22 @@ concurrency:
 
 jobs:
   swift-test:
-    name: Swift tests
+    name: Swift tests (${{ matrix.suite }})
     runs-on: macos-26
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [BubbleZipCoreTests, BubbleZipTests]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Check the translations
         run: python3 scripts/app/l10n-keys.py
+      - name: Build the tests
+        working-directory: app
+        run: SDKROOT="$(xcrun --show-sdk-path)" swift build --build-tests
       - name: Run unit tests
         working-directory: app
-        run: SDKROOT="$(xcrun --show-sdk-path)" swift test
+        run: ../scripts/app/ci-tests.sh "${{ matrix.suite }}"
