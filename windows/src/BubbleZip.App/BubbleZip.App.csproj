@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- Must stay equal to ServiceProtocol.AppFile: the service answers only this program. -->
+    <AssemblyName>BubbleZip</AssemblyName>
+    <RootNamespace>BubbleZip.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\BubbleZip.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <!-- Reads a QR code from a picture (the Mac has this in the system). -->
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- One set of icons and coin logos for both systems: the Mac app's. -->
+    <EmbeddedResource Include="..\..\..\app\Sources\BubbleZip\Resources\Icons\**\*.svg" LogicalName="$([System.String]::Copy('Icons/%(RecursiveDir)%(Filename)').Replace('\','/'))" />
+    <EmbeddedResource Include="..\..\..\app\Sources\BubbleZip\Resources\Support\**\*" LogicalName="Support/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\Logo.png" LogicalName="Logo.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BubbleZip.Core\BubbleZip.Core.csproj" />
+    <InternalsVisibleTo Include="BubbleZip.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Mac app's fixtures: both ports are checked against the same files. -->
+    <None Include="..\..\..\app\Tests\BubbleZipCoreTests\Fixtures\*" LinkBase="Fixtures" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BubbleZip.Core\BubbleZip.Core.csproj" />
+    <ProjectReference Include="..\..\src\BubbleZip.App\BubbleZip.App.csproj" />
+    <ProjectReference Include="..\..\src\BubbleZip.Service\BubbleZip.Service.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -49,6 +49,48 @@ import Testing
         #expect(s.selection == .server(s.servers[1].id))
     }
 
+    @Test func sameNameServersStayIndependentAcrossRefresh() {
+        let old = parsed([("NL", "one.example"), ("NL", "two.example")])
+        let new = parsed([("NL", "two.example"), ("NL", "one.example")])
+        var sub = VPNSubscription(name: "VPN", servers: old.servers)
+        sub.prefersCleanestStored = true
+        let removed = sub.setAutomatic(false, server: old.servers[0])
+        let last = sub.setAutomatic(false, server: old.servers[1])
+        #expect(removed && !last && sub.choosesCleanest)
+        sub.replaceServers(new.servers, outbounds: new.outbounds, oldOutbounds: old.outbounds)
+        #expect(sub.automaticServers == [new.servers[0]])
+        sub.setAutomatic(true, server: new.servers[1])
+        #expect(sub.automaticServers.count == 2)
+    }
+
+    @Test func firstClickAfterAllSurvivorsWereExcludedWorks() {
+        let servers = [VPNServer(id: "1", name: "A"), VPNServer(id: "2", name: "B")]
+        var sub = VPNSubscription(name: "VPN", servers: servers)
+        sub.autoExcludedStored = ["A", "B", "gone"]
+        sub.setAutomatic(false, server: servers[0])
+        #expect(sub.automaticServers == [servers[1]])
+        #expect(sub.autoExcludedStored?.contains("gone") == true)
+    }
+
+    @Test func autoNeverFallsBackToAManualOnlyServer() throws {
+        let secrets = MemorySecretStore()
+        var d = try SampleData.make(secrets: secrets)
+        let i = try #require(d.subscriptions.firstIndex { $0.id == d.activeVPNID })
+        let manual = try #require(d.subscriptions[i].supportedServers.first)
+        d.subscriptions[i].servers = [manual, VPNServer(id: "missing", name: "No settings")]
+        d.subscriptions[i].setAutomatic(false, server: manual)
+        func config(_ mode: RoutingMode) throws -> JSONValue {
+            try KitExporter(data: d, secrets: secrets).buildConfig(mode: mode, rulesDir: "/r", fileExists: { _ in true })
+        }
+        let groups = try config(.split)["outbounds"]?.arrayValue?.compactMap { $0["tag"]?.stringValue } ?? []
+        #expect(!groups.contains(KitExporter.vpnFastestTag) && !groups.contains(KitExporter.vpnTag))
+        #expect(throws: KitExporter.ExportError.noServers) { try config(.vpn) }
+        d.subscriptions[i].selection = .server(manual.id)
+        let pinned = try config(.vpn)["outbounds"]?.arrayValue ?? []
+        #expect(pinned.first { $0["tag"]?.stringValue == KitExporter.vpnTag }?["default"]?.stringValue == manual.id)
+        #expect(!pinned.contains { $0["tag"]?.stringValue == KitExporter.vpnFastestTag })
+    }
+
     @Test func onlyTheServerDiffers() throws {
         let secrets = MemorySecretStore()
         var d = try SampleData.make(secrets: secrets)

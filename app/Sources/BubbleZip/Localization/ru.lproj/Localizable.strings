@@ -653,7 +653,6 @@
 "Add a VPN" = "Добавить VPN";
 "Connections → Add Subscription… Paste the link from the VPN seller. In the Split mode the proxy is the main route, and the VPN is used by the apps and sites you choose on the Rules tab." = "Подключения → «Добавить подписку…». Вставь ссылку от продавца VPN. В раздельном режиме основной путь идёт через прокси, а через VPN идут приложения и сайты, которые ты выберешь на вкладке «Маршруты».";
 "Send an app or a site another way" = "Пустить приложение или сайт другим путём";
-"Rules: open a rule set, press Add Rule…, add the app or site and choose Proxy, VPN or Direct. Direct shows your real IP address to that app or site." = "Маршруты: открой набор правил, нажми «Добавить правило…», добавь приложение или сайт и выбери «Прокси», «VPN» или «Напрямую». «Напрямую» показывает этому приложению или сайту твой настоящий IP-адрес.";
 "There is no internet" = "Нет интернета";
 "The proxy or VPN has most likely stopped, and the wall keeps everything closed so your real IP address stays hidden. The message on the Home tab says what happened and has a button to press. Choose another proxy or renew this one with the seller." = "Скорее всего, прокси или VPN перестал работать, а стена держит всё закрытым, чтобы твой настоящий IP-адрес не было видно. Сообщение на вкладке «Главная» говорит, что случилось, и там есть кнопка. Выбери другой прокси или продли этот у продавца.";
 "Turn protection off" = "Выключить защиту";
@@ -760,3 +759,24 @@
 "Leak Protection turns on first, then the connection is checked. If it does not answer, the internet stays closed and your address stays hidden." = "Сначала включается защита от утечек, потом проверяется подключение. Если оно не ответит, интернет останется закрыт, а адрес скрыт.";
 "Turning on…" = "Включаю…";
 "Names could not be resolved through the connection." = "Через подключение не удалось определить адреса сайтов.";
+
+"App routes" = "Маршруты приложений";
+"Choose a running or installed app" = "Выбери запущенное или установленное приложение";
+"Other traffic follows the remaining rules and the default route." = "Для остального трафика действуют другие правила и маршрут по умолчанию.";
+"Switch to Split" = "Включить раздельный режим";
+"Paused. Proxy traffic is blocked until you resume." = "На паузе трафик через прокси заблокирован.";
+"Protection is off. App rules work in Split mode." = "Защита выключена. Правила приложений работают в раздельном режиме.";
+"Earlier presets may override these routes." = "Наборы выше могут изменить маршрут.";
+"Move to top" = "В начало";
+"Select a VPN subscription in Connections first." = "Сначала выбери подписку VPN в «Подключениях».";
+"Select a proxy in Connections first." = "Сначала выбери прокси в «Подключениях».";
+"All apps" = "Все приложения";
+"Running" = "Запущенные";
+"Open now" = "Запущено";
+"Selected: %@" = "Выбрано: %@";
+"Remove rule" = "Снять правило";
+"This rule blocks traffic until a VPN is selected." = "Пока VPN не выбран, правило блокирует трафик.";
+"This rule blocks traffic until a proxy is selected." = "Пока прокси не выбран, правило блокирует трафик.";
+"In Split mode, open Rules and choose Add App. Select one or more apps and choose Proxy, VPN or Direct. Direct shows your real IP address. For a website, open a rule set and choose Add Rule." = "В раздельном режиме открой «Маршруты» и нажми «Добавить приложение». Выбери одно или несколько приложений и маршрут. Вариант «Напрямую» показывает твой настоящий IP-адрес. Для сайта открой набор правил и нажми «Добавить правило».";
+"Auto uses %@ of %@ servers" = "В «Авто» выбрано %@ из %@ серверов";
+"Check servers for Auto. Click a name to select it manually." = "Галочки меняют состав «Авто». Клик по названию выбирает сервер вручную.";

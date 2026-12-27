@@ -243,6 +243,7 @@ extension AppModel {
 
     func deleteRuleSet(_ id: UUID) {
         data.routing.ruleSets.removeAll { $0.id == id }
+        if data.routing.appRouteSetID == id { data.routing.appRouteSetID = nil }
         if openRuleSetID == id { openRuleSetID = nil }
     }
 

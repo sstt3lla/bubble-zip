@@ -1,0 +1,54 @@
+name: Windows installer
+
+# Builds Bubble-Zip-<version>-x64.exe and -arm64.exe, then installs, opens and removes the
+# first one on a throwaway GitHub machine. publish.yml calls it for a release.
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: ["claude/windows-*"]
+    paths: ["windows/**", "scripts/app/vendor.lock", "VERSION", ".github/workflows/windows-installer.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix: { arch: [x64, arm64] }
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - name: Inno Setup
+        shell: bash
+        run: ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" || choco install innosetup -y --no-progress
+      - name: Build
+        shell: bash
+        run: windows/installer/build.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bubble-Zip-windows-${{ matrix.arch }}
+          path: build/Bubble-Zip-*.exe*
+          compression-level: 0
+          if-no-files-found: error
+
+  try:
+    name: Install, open, remove
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: Bubble-Zip-windows-x64, path: build }
+      - name: Try it
+        shell: pwsh
+        run: windows/installer/try.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-screens, path: screens, if-no-files-found: ignore }

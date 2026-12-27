@@ -22,3 +22,7 @@ __pycache__/
 
 # Локальное, никогда не в git (common/35)
 _local/
+
+# .NET (Windows app)
+bin/
+obj/
