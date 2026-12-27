@@ -77,10 +77,15 @@ SHA="$(shasum -a 256 "${PKG}" | cut -d' ' -f1)"
 echo "== ${PKG} ${SHA}"
 [ "${2:-}" != "--build-only" ] || exit 0
 
-echo "== draft release"
+echo "== tag and draft release"
+# Only the owner may create version tags (a rule of the repository), so publish.yml cannot do it.
+if ! git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null; then
+    git tag "v${VERSION}"
+fi
+git push -q origin "refs/tags/v${VERSION}"
 gh release view "v${VERSION}" -R "${REPO}" >/dev/null 2>&1 ||
     gh release create "v${VERSION}" -R "${REPO}" --draft --target "$(git rev-parse HEAD)" \
         --title "Bubble Zip ${VERSION}" --notes-file "${NOTES}"
 gh release upload "v${VERSION}" "${PKG}" -R "${REPO}" --clobber
 gh workflow run publish.yml -R "${REPO}" --ref main -f "version=${VERSION}" -f "sha256=${SHA}"
-echo "Signing and publishing: https://github.com/${REPO}/actions/workflows/publish.yml"
+echo "Approve the run when the Windows installers are built: https://github.com/${REPO}/actions/workflows/publish.yml"

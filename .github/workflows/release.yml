@@ -23,6 +23,7 @@ permissions:
 jobs:
   build-pkg:
     runs-on: macos-26
+    environment: release # holds the update key; the owner approves every run
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
@@ -203,6 +204,6 @@ jobs:
             echo "${TAG} already exists" >&2
             exit 1
           else
-            gh release create "${TAG}" "${PKG}" "${SHA}" "${SIG}" --target "${{ github.sha }}" \
+            gh release create "${TAG}" "${PKG}" "${SHA}" "${SIG}" --verify-tag \
               --title "Bubble Zip ${VERSION}" --notes-file scripts/app/release-notes.md
           fi
