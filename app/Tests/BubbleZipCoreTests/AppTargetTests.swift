@@ -28,6 +28,19 @@ import Testing
         #expect(AppTarget.displayName(ofValue: app.ruleValues[0]) == "A.B (1)")
     }
 
+    /// sing-box joins process_name, process_path and process_path_regex with AND.
+    @Test func namesPathsAndPickedAppsWorkInOneRule() throws {
+        let rule = Rule(name: "r", kind: .app, values: ["codex", "/usr/bin/curl"] + telegram.ruleValues, route: .proxy)
+        let item = try #require(KitExporter.kitRule(rule, comment: "r"))
+        #expect(item["process_name"] == nil && item["process_path"] == nil)
+        let patterns = item["process_path_regex"]?.stringArray ?? []
+        func hit(_ path: String) -> Bool { patterns.contains { path.range(of: $0, options: .regularExpression) != nil } }
+        #expect(hit("/opt/homebrew/bin/codex") && hit("/usr/bin/curl") && hit("/Applications/Telegram.app/Contents/MacOS/Telegram"))
+        #expect(!hit("/opt/homebrew/bin/codex2") && !hit("/opt/bin/mycodex") && !hit("/opt/usr/bin/curl"))
+        let names = KitExporter.kitRule(Rule(name: "r", kind: .app, values: ["codex", "gh"], route: .proxy), comment: "r")
+        #expect(names?["process_name"]?.stringArray == ["codex", "gh"])
+    }
+
     @Test func aLinkBecomesTheNameOfItsSite() {
         #expect(RuleValidation.siteName("https://www.Example.com/a?b") == "example.com")
         #expect(RuleValidation.siteName("example.com:8080") == "example.com")
