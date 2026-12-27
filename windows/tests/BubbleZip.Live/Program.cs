@@ -200,6 +200,9 @@ try
                 ("users", JsonValue.Arr(JsonValue.Obj(("username", "live"), ("password", password))))))),
             ("outbounds", JsonValue.Arr(JsonValue.Obj(("type", "direct"), ("tag", "out"), ("bind_interface", card.Name)))),
             ("route", JsonValue.Obj(("default_domain_resolver", "names")))).Encode());
+        // The VPN server goes out by a way of its own: it must not die together with the proxy.
+        var exitFile = Path.Combine(other, "exit.json");
+        File.WriteAllText(exitFile, File.ReadAllText(proxyFile).Replace("18081", "18084"));
         var vpnFile = Path.Combine(other, "vpn.json");
         // Xray refuses servers without encryption outside the local network, so XHTTP gets the one VLESS has of its own.
         var pair = System.Text.RegularExpressions.Regex.Matches(Run(Path.Combine(folder, "engines", "xray.exe"), "vlessenc").Text, "\"(decryption|encryption)\": \"([^\"]+)\"");
@@ -210,7 +213,7 @@ try
             ("log", JsonValue.Obj(("loglevel", "warning"))),
             ("inbounds", JsonValue.Arr(Vless(18082, JsonValue.Obj(("network", "xhttp"), ("xhttpSettings", JsonValue.Obj(("path", "/up"))))), Vless(18083, null))),
             ("outbounds", JsonValue.Arr(JsonValue.Obj(("protocol", "socks"), ("settings", JsonValue.Obj(("servers", JsonValue.Arr(JsonValue.Obj(
-                ("address", cardAddress.ToString()), ("port", 18081), ("users", JsonValue.Arr(JsonValue.Obj(("user", "live"), ("pass", password))))))))))))).Encode());
+                ("address", cardAddress.ToString()), ("port", 18084), ("users", JsonValue.Arr(JsonValue.Obj(("user", "live"), ("pass", password))))))))))))).Encode());
 
         var near = new ProxyConnection { Name = "Near", Host = cardAddress.ToString(), Port = 18081, Username = "live" };
         secrets.Set(near.SecretKey, password);
@@ -244,11 +247,12 @@ try
             JsonValue.Obj(("type", "socks"), ("tag", "far"), ("server", "9.9.9.9"), ("server_port", 443))]) };
 
         using var proxyServer = Process.Start(new ProcessStartInfo(Path.Combine(bin, "sing-box.exe"), ["run", "-c", proxyFile]) { UseShellExecute = false })!;
+        using var exitServer = Process.Start(new ProcessStartInfo(Path.Combine(bin, "sing-box.exe"), ["run", "-c", exitFile]) { UseShellExecute = false })!;
         using var vpnServer = Process.Start(new ProcessStartInfo(Path.Combine(bin, "xray.exe"), ["run", "-config", vpnFile]) { UseShellExecute = false })!;
         try
         {
             await Task.Delay(1500);
-            Report("the servers run", !proxyServer.HasExited && !vpnServer.HasExited);
+            Report("the servers run", !proxyServer.HasExited && !vpnServer.HasExited && !exitServer.HasExited);
             var clock = Stopwatch.StartNew();
             try { await engine.Install(made.Encoded()); Report("turns on", true, $"{clock.Elapsed.TotalSeconds:0.0} s"); } catch (CoreException e) { Report("turns on", false, e.Message); }
             async Task<string> Open(string url, int? port = null)
@@ -329,7 +333,7 @@ try
         }
         finally
         {
-            foreach (var p in new[] { proxyServer, vpnServer }) if (!p.HasExited) p.Kill();
+            foreach (var p in new[] { proxyServer, vpnServer, exitServer }) if (!p.HasExited) p.Kill();
             await engine.Stop();
         }
     }
