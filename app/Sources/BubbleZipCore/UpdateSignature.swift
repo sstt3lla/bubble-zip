@@ -3,12 +3,12 @@ import Foundation
 
 /// Proves that a downloaded package was built by this project's release workflow.
 /// The workflow signs the version and the package's SHA-256 with an Ed25519 key kept
-/// in the repository secrets; the public half is below. The app checks it before
+/// in the GitHub environment “release”; the public half is below. The app checks it before
 /// anything else, and the root helper checks it again on its own copy.
 public enum UpdateSignature {
     /// Base64 of the raw 32-byte public key. A fork that publishes its own builds makes
     /// its own pair: `swift scripts/app/new-update-key.swift <owner/repo>`.
-    public static let publicKey = "Ii9I0Tm3yQ/jnq6nG4dQ07AH4nHpPRo8lQzJo1LVFJo="
+    public static let publicKey = "CisbTa2LkhO0m4Q5a3CMnfTuWnq5X09CcZzcs8OXz/A="
 
     public enum Failure: LocalizedError, CustomStringConvertible, Equatable {
         case noKey, invalid, badVersion, notNewer(String)

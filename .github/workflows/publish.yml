@@ -31,6 +31,7 @@ jobs:
     if: github.actor == github.repository_owner && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: release # holds the update key; the owner approves every run
     permissions:
       contents: write
     env:

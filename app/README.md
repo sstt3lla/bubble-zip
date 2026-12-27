@@ -118,9 +118,9 @@ The package carries everything the app runs: the app, the helper, `bubblezip-mcp
 
 1. Raise the version (`build-app.sh`, `AppModel.swift`, `BubbleZipMCP/main.swift`, both READMEs), write `scripts/app/release-notes.md`, merge into `main`.
 2. On a Mac, on the latest `main`: `scripts/app/release.sh <version>`. It tests, builds the universal package, uploads it to a draft release and starts `publish.yml`.
-3. `publish.yml` runs on Linux: it checks the package against the checksum from step 2, signs it with the update key (a repository secret that never leaves GitHub) and publishes. A published version is never replaced.
+3. `publish.yml` runs on Linux: it checks the package against the checksum from step 2, signs it with the update key (a secret of the environment `release` that never leaves GitHub; the owner approves every run) and publishes. A published version is never replaced.
 
-No Mac at hand: run `release.yml` by hand on `main`; it builds on a GitHub Mac runner.
+No Mac at hand: push the tag `v<version>` and run `release.yml` by hand on `main`; it builds on a GitHub Mac runner.
 
 ## Before a public release
 

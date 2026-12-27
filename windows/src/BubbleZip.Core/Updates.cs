@@ -67,7 +67,7 @@ public sealed class UpdateRefusedException(UpdateRefusedException.Reason why, st
 /// </summary>
 public static partial class UpdateSignature
 {
-    public const string PublicKey = "Ii9I0Tm3yQ/jnq6nG4dQ07AH4nHpPRo8lQzJo1LVFJo=";
+    public const string PublicKey = "CisbTa2LkhO0m4Q5a3CMnfTuWnq5X09CcZzcs8OXz/A=";
 
     /// <summary>The version is a part of what is signed, so an old package cannot pass for a new one.</summary>
     public static byte[] Message(string version, string sha256) =>
