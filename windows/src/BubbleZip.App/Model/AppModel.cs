@@ -113,6 +113,8 @@ public sealed partial class AppModel
         var refused = false;
         if (options.Sandbox)
         {
+            // Sample subscriptions include translated reasons for unsupported servers.
+            Localizer.Choice = options.Language;
             var folder = options.DataFolder ?? DataStore.SandboxDirectory;
             if (options.Scenario is not null && Directory.Exists(folder) && File.Exists(Path.Combine(folder, "world.json"))) Directory.Delete(folder, recursive: true);
             var engine = new SandboxEngine(folder, options.EngineDelay);

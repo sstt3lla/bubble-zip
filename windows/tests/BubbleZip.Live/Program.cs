@@ -229,6 +229,15 @@ try
             new() { Name = "Mine", Rules = [new() { Name = "VPN", Kind = MatchKind.Website, Values = ["example.com"], Route = RouteTarget.Vpn }] },
             new() { Name = "Russia", Remote = new() { Tags = ["geosite-category-ru"], Route = RouteTarget.Direct } },
         ];
+        // Three programs, each sent its own way on the Rules tab.
+        var tools = new Dictionary<RouteTarget, string>();
+        foreach (var route in new[] { RouteTarget.Proxy, RouteTarget.Vpn, RouteTarget.Direct })
+        {
+            tools[route] = Path.Combine(Directory.CreateTempSubdirectory($"bz-{route}-").FullName, "curl.exe");
+            File.Copy(Path.Combine(Environment.SystemDirectory, "curl.exe"), tools[route]);
+            both.Routing.RouteApps([new AppTarget(tools[route], $"App {route}")], route, "App routes");
+        }
+        string App(RouteTarget route, string url) => Run(tools[route], "-s", "-k", "-m", "8", "-o", "NUL", "-w", "%{http_code}", url).Text.Trim();
         var made = new KitExporter(both, secrets, "live-test").BuildService(RoutingMode.Split, Path.Combine(folder, "rules"));
         // One more server, never used: the wall must open its exact address and port and nothing next to it.
         made = made with { SingBox = made.SingBox.With("outbounds", (JsonValue[])[.. made.SingBox["outbounds"]!.Items!,
@@ -283,9 +292,25 @@ try
             var back = await Open(page);
             Report("the wall is whole again", back.Length == 3, back);
 
-            Console.WriteLine("== the proxy is dead");
+            Console.WriteLine("== every app goes its own way");
+            foreach (var route in tools.Keys) { var code = App(route, page); Report($"{route}", code == "204", code); }
             proxyServer.Kill();
+            await Task.Delay(500);
+            // By address: names are looked up through the proxy.
+            foreach (var (route, opens) in new[] { (RouteTarget.Proxy, false), (RouteTarget.Vpn, true), (RouteTarget.Direct, true) })
+            {
+                var code = App(route, "https://1.1.1.1/");
+                Report($"the proxy is gone, {route} {(opens ? "works" : "is closed")}", code != "000" == opens, code);
+            }
             vpnServer.Kill();
+            await Task.Delay(500);
+            foreach (var (route, opens) in new[] { (RouteTarget.Vpn, false), (RouteTarget.Direct, true) })
+            {
+                var code = App(route, "https://1.1.1.1/");
+                Report($"the VPN is gone, {route} {(opens ? "works" : "is closed")}", code != "000" == opens, code);
+            }
+
+            Console.WriteLine("== the proxy is dead");
             clock.Restart();
             try { await engine.Install(made.Encoded()); Report("says so", false); }
             catch (CoreException e) { Report("says so", e.Message.Contains("What happened") && !e.Message.Contains(cardAddress.ToString()), $"{clock.Elapsed.TotalSeconds:0.0} s: {e.Message}"); }

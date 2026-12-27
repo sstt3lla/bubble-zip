@@ -131,13 +131,15 @@ struct ConnectionsView: View {
         if expanded && s.isEnabled {
             RowDivider()
             selectionRow(s)
+            let supported = s.supportedServers
+            let included = Set(s.automaticServers.map(\.id))
             if s.kind == .subscription {
                 RowDivider()
-                serverListRow(s)
+                serverListRow(s, included: included.count, total: supported.count)
             }
-            ForEach(s.supportedServers) { server in
+            ForEach(supported) { server in
                 RowDivider()
-                serverRow(server, in: s)
+                serverRow(server, in: s, included: included.contains(server.id))
             }
             if !s.unsupportedServers.isEmpty {
                 RowDivider()
@@ -167,8 +169,9 @@ struct ConnectionsView: View {
     }
 
     /// A visible way to fetch the server list now; the context menu has the same action.
-    private func serverListRow(_ s: VPNSubscription) -> some View {
-        FormRow(title: L("Server list"), subtitle: s.lastUpdated.map { L("Updated \(Self.relative($0))") } ?? L("Not updated yet")) {
+    private func serverListRow(_ s: VPNSubscription, included: Int, total: Int) -> some View {
+        let title = s.selection == .automatic && total > 0 ? L("Auto uses \(included) of \(total) servers") : L("Server list")
+        return FormRow(title: title, subtitle: s.lastUpdated.map { L("Updated \(Self.relative($0))") } ?? L("Not updated yet")) {
             if model.busy.contains("sub-\(s.id)") {
                 ProgressView().controlSize(.small)
             } else {
@@ -196,7 +199,7 @@ struct ConnectionsView: View {
             }
         )
         let note = s.selection != .automatic ? L("Click a server in the list to use it")
-            : s.choosesCleanest ? cleanestNote(s) : L("The fastest of the servers with a check mark")
+            : s.choosesCleanest ? cleanestNote(s) : L("Check servers for Auto. Click a name to select it manually.")
         return FormRow(title: L("Selection"), subtitle: note) {
             RowPicker(selection: binding, options: [(.fastest, L("Auto (fastest)")), (.cleanest, L("Auto (cleanest)")), (.manual, L("Manual"))])
         }
@@ -211,17 +214,18 @@ struct ConnectionsView: View {
             : L("The best IP score among the servers with a check mark. Changes only for one better by \(CleanestServer.margin) points")
     }
 
-    private func serverRow(_ server: VPNServer, in s: VPNSubscription) -> some View {
+    private func serverRow(_ server: VPNServer, in s: VPNSubscription, included: Bool) -> some View {
         let auto: Bool = { if case .automatic = s.selection { return true }; return false }()
         let isActiveSub = s.id == model.data.activeVPNID
         let current: Bool = {
             if case .server(let id) = s.selection { return id == server.id }
-            return isActiveSub && model.chosenVPNServerID == server.id
+            return isActiveSub && included && model.chosenVPNServerID == server.id
         }()
         let target = AppModel.ScoreTarget.vpn(s.id, server: server.id)
+        let checked = Binding(get: { included }, set: { model.setAutomatic($0, server: server, in: s.id) })
         return HStack(spacing: Theme.Gap.inlineLg) {
             Text(server.name).font(Theme.Font.body).foregroundStyle(Theme.labelPrimary)
-            if auto && !s.isAutomatic(server) {
+            if auto && !included {
                 Text(L("Manual only")).font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
             }
             // Each server has its own exit address, so its own score (gray until measured).
@@ -241,7 +245,7 @@ struct ConnectionsView: View {
             if let lat = model.latency[server.id], isActiveSub { LatencyLabel(state: lat) }
             // On the right, as in Proxies: the server in use, or the servers Auto chooses from.
             if auto {
-                Toggle("", isOn: automaticBinding(server, in: s))
+                Toggle("", isOn: checked)
                     .labelsHidden()
                     .toggleStyle(CheckMarkToggleStyle())
                     .help(L("Use this server in Auto"))
@@ -261,14 +265,10 @@ struct ConnectionsView: View {
             Button(L("Auto (fastest)")) { model.selectServer(.automatic, in: s.id) }
             Button(L("Auto (cleanest)")) { model.selectServer(.automatic, cleanest: true, in: s.id) }
             Divider()
-            Toggle(L("Include in Auto"), isOn: automaticBinding(server, in: s))
+            Toggle(L("Include in Auto"), isOn: checked)
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(current ? .isSelected : [])
-    }
-
-    private func automaticBinding(_ server: VPNServer, in s: VPNSubscription) -> Binding<Bool> {
-        Binding(get: { s.isAutomatic(server) }, set: { model.setAutomatic($0, server: server, in: s.id) })
     }
 
     // MARK: Local proxy

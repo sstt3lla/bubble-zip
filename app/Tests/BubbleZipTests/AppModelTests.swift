@@ -43,6 +43,49 @@ import Testing
         #expect(await engine.currentServer(group: KitExporter.vpnTag) == KitExporter.vpnFastestTag)
     }
 
+    @Test func autoKeepsItsLastServerAndLetsTheUserReplaceIt() async throws {
+        let (model, engine) = await model("vpn")
+        defer { clean(engine) }
+        let vpn = try #require(model.data.activeVPN)
+        let first = try #require(vpn.supportedServers.first)
+        let last = try #require(vpn.supportedServers.last)
+        for server in vpn.supportedServers { model.setAutomatic(false, server: server, in: vpn.id) }
+        #expect(model.data.activeVPN?.automaticServers.map(\.id) == [last.id])
+        #expect(model.alert?.title == L("At least one server must stay"))
+        model.alert = nil
+        model.setAutomatic(true, server: first, in: vpn.id)
+        model.setAutomatic(false, server: last, in: vpn.id)
+        #expect(model.data.activeVPN?.automaticServers.map(\.id) == [first.id])
+        #expect(model.data.activeVPN?.selection == .automatic)
+        #expect(model.alert == nil)
+        await model.applyNow()
+        #expect(model.lastError == nil)
+    }
+
+    @Test func removingAnAppRouteRestoresTheOriginalPreset() async throws {
+        let (model, engine) = await model("demo")
+        defer { clean(engine) }
+        let app = AppTarget(path: "/Applications/Telegram.app", name: "Telegram")
+        func route() -> String {
+            RouteExplainer(data: model.data).explain(.init(process: app.path + "/Contents/MacOS/Telegram")).route
+        }
+        #expect(route() == "vpn")
+        model.data.routing.routeApps([app], via: .proxy, presetName: "Apps")
+        await model.applyNow()
+        #expect(model.lastError == nil)
+        #expect(engine.load().actions.contains { $0.contains("config applied") })
+        #expect(route() == "proxy")
+        let set = try #require(model.data.routing.appRouteSet)
+        let rule = try #require(set.rules.first)
+        model.deleteRule(rule.id, in: set.id)
+        #expect(route() == "vpn")
+        model.deleteRuleSet(set.id)
+        #expect(model.data.routing.appRouteSetID == nil)
+        await model.applyNow()
+        #expect(model.lastError == nil)
+        #expect(route() == "vpn")
+    }
+
     @Test func theLastOfTwoQuickChoicesWins() async throws {
         let (model, engine) = await model("vpn")
         defer { clean(engine) }

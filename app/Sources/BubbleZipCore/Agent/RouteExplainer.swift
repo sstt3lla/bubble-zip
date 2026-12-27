@@ -37,7 +37,10 @@ public struct RouteExplainer {
         if let ip = q.ip, SystemSnapshot.isPrivate(ip), data.routing.localNetworkDirect {
             return Result(route: "direct", decidedBy: "Local network goes direct", possible: [])
         }
+        func paused(_ route: RouteTarget) -> Bool { route == .proxy && data.pause != nil }
         switch data.mode {
+        case .proxy where data.pause != nil:
+            return Result(route: "block", decidedBy: "Proxy traffic is paused", possible: [])
         case .proxy: return Result(route: "proxy", decidedBy: "Proxy mode: everything goes through the active proxy", possible: [])
         case .vpn: return Result(route: "vpn", decidedBy: "VPN mode: everything goes through the active VPN", possible: [])
         case .off: return Result(route: "direct", decidedBy: "Protection is off: apps connect directly", possible: [])
@@ -47,19 +50,27 @@ public struct RouteExplainer {
         for set in data.routing.ruleSets where set.isEnabled {
             if let remote = set.remote {
                 possible.append(Step(ruleSet: set.name, rule: "preset databases \(remote.tags.joined(separator: ", "))",
-                                     route: remote.route, certain: false, why: "matches if the target is in these databases"))
+                                     route: paused(remote.route) ? .block : remote.route, certain: false,
+                                     why: paused(remote.route) ? "proxy paused if the target is in these databases" : "matches if the target is in these databases"))
                 continue
             }
             for rule in set.rules where rule.isEnabled {
+                let missing = data.routing.missingAppRoute(set, rule, hasProxy: data.activeProxy != nil,
+                                                           hasVPN: data.activeVPN?.supportedServers.isEmpty == false)
+                let route: RouteTarget = missing || paused(rule.route) ? .block : rule.route
+                let reason = missing ? ", connection unavailable" : (paused(rule.route) ? ", proxy paused" : "")
                 switch match(rule, q) {
                 case .yes(let why):
-                    return Result(route: rule.route.rawValue, decidedBy: "\(set.name) → \(rule.name) (\(why))", possible: possible)
+                    return Result(route: route.rawValue, decidedBy: "\(set.name) → \(rule.name) (\(why)\(reason))", possible: possible)
                 case .maybe(let why):
-                    possible.append(Step(ruleSet: set.name, rule: rule.name, route: rule.route, certain: false, why: why))
+                    possible.append(Step(ruleSet: set.name, rule: rule.name, route: route, certain: false, why: why + reason))
                 case .no:
                     continue
                 }
             }
+        }
+        if paused(data.routing.defaultRoute) {
+            return Result(route: "block", decidedBy: "No rule matched: the default proxy is paused", possible: possible)
         }
         return Result(route: data.routing.defaultRoute.rawValue, decidedBy: "No rule matched: the default route", possible: possible)
     }

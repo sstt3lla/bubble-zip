@@ -141,7 +141,7 @@ public sealed class KitExporter(AppData data, ISecretStore secrets, string? clas
     }
 
     /// <summary>The kit's rule list for the Split mode: rule sets from top to bottom.</summary>
-    public static List<JsonValue> KitRules(RoutingSettings routing)
+    public static List<JsonValue> KitRules(RoutingSettings routing, bool hasProxy = true, bool hasVpn = true)
     {
         var result = new List<JsonValue>();
         foreach (var set in routing.RuleSets.Where(s => s.IsEnabled))
@@ -156,7 +156,16 @@ public sealed class KitExporter(AppData data, ISecretStore secrets, string? clas
                     ("rule_set", JsonValue.Strings(remote.Tags))));
             }
             else
-                result.AddRange(set.Rules.Where(r => r.IsEnabled).Select(r => KitRule(r, $"{set.Name}: {r.Name}")).OfType<JsonValue>());
+            {
+                foreach (var rule in set.Rules.Where(r => r.IsEnabled))
+                {
+                    if (KitRule(rule, $"{set.Name}: {rule.Name}") is not { } item) continue;
+                    // If the chosen connection is removed, an explicit app route must
+                    // not fall through to a different route (possibly Direct).
+                    if (routing.MissingAppRoute(set, rule, hasProxy, hasVpn)) item = item.With("outbound", "block");
+                    result.Add(item);
+                }
+            }
         }
         return result;
     }
@@ -190,6 +199,7 @@ public sealed class KitExporter(AppData data, ISecretStore secrets, string? clas
             var stored = Secret(vpn.OutboundsSecretKey) is { } text ? JsonValue.TryParse(text) : null;
             var tags = new List<string>();
             var automatic = new List<string>();
+            var eligible = vpn.AutomaticServers.Select(s => s.Id).ToHashSet();
             foreach (var server in vpn.SupportedServers)
             {
                 if (stored?[server.Id] is not { Fields: not null } outbound) continue;
@@ -201,10 +211,11 @@ public sealed class KitExporter(AppData data, ISecretStore secrets, string? clas
                 else
                     proxies.Add((server.Id, outbound.With("enabled", true)));
                 tags.Add(server.Id);
-                if (vpn.IsAutomatic(server)) automatic.Add(server.Id);
+                if (eligible.Contains(server.Id)) automatic.Add(server.Id);
             }
-            if (automatic.Count == 0) automatic = tags;
-            if (tags.Count > 0)
+            // Missing connection data must never put a manual-only server back into Auto.
+            var pinned = vpn.SelectedServer is { } id && tags.Contains(id) ? id : null;
+            if (automatic.Count > 0)
             {
                 // Fastest server, tested against web.telegram.org as in the kit.
                 proxies.Add((VpnFastestTag, JsonValue.Obj(
@@ -214,14 +225,18 @@ public sealed class KitExporter(AppData data, ISecretStore secrets, string? clas
                     ("url", "https://web.telegram.org/"),
                     ("interval", "2m"),
                     ("tolerance", 150))));
+                tags.Insert(0, VpnFastestTag);
+            }
+            if (automatic.Count > 0 || pinned is not null)
+            {
                 // A selector on top lets the app switch servers live through the Clash API.
                 // Neither group drops open connections: a switch nobody asked for must not break
                 // a download. When the user picks a server, the app closes them itself.
                 proxies.Add((VpnTag, JsonValue.Obj(
                     ("enabled", true),
                     ("type", "selector"),
-                    ("outbounds", JsonValue.Strings(tags.Prepend(VpnFastestTag))),
-                    ("default", vpn.SelectedServer is { } id && tags.Contains(id) ? id : VpnFastestTag))));
+                    ("outbounds", JsonValue.Strings(tags)),
+                    ("default", pinned ?? VpnFastestTag))));
             }
             else if (mode == RoutingMode.Vpn) throw new ExportException(Problem.NoServers);
         }
@@ -236,7 +251,7 @@ public sealed class KitExporter(AppData data, ISecretStore secrets, string? clas
         };
         if (defaultOutbound == ProxyTag && !hasProxy) throw new ExportException(Problem.NoProxy);
         if (defaultOutbound == VpnTag && !hasVpn) throw new ExportException(Problem.NoVpn);
-        var rules = mode is RoutingMode.Split or RoutingMode.Off ? KitRules(data.Routing) : [];
+        var rules = mode is RoutingMode.Split or RoutingMode.Off ? KitRules(data.Routing, hasProxy, hasVpn) : [];
 
         // A pause closes the proxy's traffic instead of letting it out directly.
         // What goes through the VPN or directly keeps working. The proxy outbound

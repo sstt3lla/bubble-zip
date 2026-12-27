@@ -31,7 +31,7 @@ public static class InstalledApps
         if (sandbox || !OperatingSystem.IsWindows())
             return [.. new[] { ("Discord", @"C:\Users\alex\AppData\Local\Discord\app-1.0.9\Discord.exe"), ("Google Chrome", @"C:\Program Files\Google\Chrome\Application\chrome.exe"),
                 ("Microsoft Edge", @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"), ("Mozilla Firefox", @"C:\Program Files\Mozilla Firefox\firefox.exe"),
-                ("Steam", @"C:\Program Files (x86)\Steam\steam.exe"), ("Telegram Desktop", @"C:\Users\alex\AppData\Roaming\Telegram Desktop\Telegram.exe") }.Select(a => new AppTarget(a.Item2, a.Item1))];
+                ("Steam", @"C:\Program Files (x86)\Steam\steam.exe"), ("Telegram Desktop", @"C:\Users\alex\AppData\Roaming\Telegram Desktop\Telegram.exe") }.Select((a, i) => new AppTarget(a.Item2, a.Item1) { Running = i is 1 or 5 })];
         List<AppTarget> found = [];
         // The shell wants a thread of its own kind.
         var t = new Thread(() => { if (OperatingSystem.IsWindows()) found = Find(); });
@@ -46,14 +46,19 @@ public static class InstalledApps
     {
         var all = new Dictionary<string, AppTarget>(StringComparer.OrdinalIgnoreCase);
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\";
-        void Add(string? path, string? name)
+        void Add(string? path, string? name, bool running = false)
         {
             path = Environment.ExpandEnvironmentVariables(path ?? "").Trim('"', ' ');
-            if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || all.ContainsKey(path) || path.StartsWith(windows, StringComparison.OrdinalIgnoreCase)) return;
+            if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || path.StartsWith(windows, StringComparison.OrdinalIgnoreCase)) return;
+            if (all.TryGetValue(path, out var existing))
+            {
+                if (running) all[path] = existing with { Running = true };
+                return;
+            }
             // Uninstallers and helpers are not what one routes.
             if (new[] { "unins", "uninstall", "setup", "crash", "update" }.Any(w => Path.GetFileName(path).StartsWith(w, StringComparison.OrdinalIgnoreCase)) || !File.Exists(path)) return;
             if (Path.GetDirectoryName(path)?.Equals(AppContext.BaseDirectory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) == true) return;
-            all[path] = new(path, name ?? Name(path));
+            all[path] = new(path, name ?? Name(path)) { Running = running };
             Pixels.GetOrAdd(path, Read);
         }
         foreach (var folder in new[] { Environment.SpecialFolder.CommonPrograms, Environment.SpecialFolder.Programs })
@@ -69,8 +74,8 @@ public static class InstalledApps
         }
         foreach (var p in Process.GetProcesses())
             using (p)
-                try { if (p.MainWindowHandle != 0) Add(p.MainModule?.FileName, null); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
-        return [.. all.Values.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)];
+                try { if (p.MainWindowHandle != 0) Add(p.MainModule?.FileName, null, running: true); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+        return [.. all.Values.OrderByDescending(a => a.Running).ThenBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)];
     }
 
     // MARK: shortcuts

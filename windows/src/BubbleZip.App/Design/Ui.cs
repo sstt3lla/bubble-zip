@@ -229,7 +229,9 @@ public class Tap : Button
                 [!ContentPresenter.VerticalContentAlignmentProperty] = b[!VerticalContentAlignmentProperty],
             },
         });
-        if (action is not null) Click += (_, _) => action();
+        // Click bubbles from child buttons too. A server check or IP score
+        // must never activate the enclosing row and pin a manual server.
+        if (action is not null) Click += (_, e) => { if (ReferenceEquals(e.Source, this)) action(); };
     }
 
     /// <summary>The button Enter presses: the last such one of the top sheet (see `Shell`).</summary>

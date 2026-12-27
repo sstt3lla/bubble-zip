@@ -7,6 +7,8 @@ namespace BubbleZip.Core;
 /// <summary>An installed app the person can add to a rule.</summary>
 public sealed record AppTarget(string Path, string Name)
 {
+    public bool Running { get; init; }
+
     /// <summary>Folders with programs of many makers: a rule for one of them must not take the neighbours along.</summary>
     static readonly string[] Shared =
     [

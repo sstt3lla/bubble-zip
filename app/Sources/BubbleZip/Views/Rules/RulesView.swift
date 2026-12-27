@@ -45,6 +45,7 @@ struct RulesView: View {
                     .padding(.horizontal, Theme.Pad.sectionHeaderX)
             }
 
+            AppRoutesView()
             FormSection(title: L("Default Route")) {
                 FormRow(title: L("Everything else goes through")) {
                     RowPicker(selection: $model.data.routing.defaultRoute, options: [

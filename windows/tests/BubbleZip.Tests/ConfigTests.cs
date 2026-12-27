@@ -178,6 +178,172 @@ public class ConfigTests
     }
 
     [Fact]
+    public void AutoNeverFallsBackToAManualOnlyServer()
+    {
+        var vpn = data.ActiveVpn!;
+        var manual = vpn.SupportedServers.First();
+        vpn.Servers = [manual, new() { Id = "missing", Name = "No settings" }];
+        Assert.True(vpn.SetAutomatic(false, manual));
+        Assert.Null(Outbound(Build(), KitExporter.VpnFastestTag));
+        Assert.Null(Outbound(Build(), KitExporter.VpnTag));
+        Assert.Equal(KitExporter.Problem.NoServers, Assert.Throws<KitExporter.ExportException>(() => Build(RoutingMode.Vpn)).Problem);
+        vpn.SelectedServer = manual.Id;
+        var config = Build(RoutingMode.Vpn);
+        Assert.Equal(manual.Id, Outbound(config, KitExporter.VpnTag)?["default"]?.Str);
+        Assert.Null(Outbound(config, KitExporter.VpnFastestTag));
+    }
+
+    [Fact]
+    public void QuickRoutesPreserveDefaultsAndPriority()
+    {
+        var before = data.Routing.RuleSets.Select(s => s.Id).ToArray();
+        var app = new AppTarget(@"C:\Program Files\Chat\Chat.exe", "Chat");
+        var second = new AppTarget(@"C:\Tools\Player\Player.exe", "Player");
+        data.Mode = RoutingMode.Split;
+        data.Routing.RouteApps([app, second], RouteTarget.Vpn, "Apps");
+        var set = data.Routing.AppRouteSet!;
+        var id = set.Rules.Single(r => r.Name == "Chat").Id;
+        data.Routing.RouteApps([app with { Path = app.Path.ToLowerInvariant() }], RouteTarget.Direct, "Other");
+        Assert.Equal(2, set.Rules.Count);
+        Assert.Equal(RouteTarget.Direct, DataStore.Copy(data).Routing.AppRouteSet!.Rules.Single(r => r.Id == id).Route);
+        Assert.Equal(before, data.Routing.RuleSets.Skip(1).Select(s => s.Id));
+        Assert.Equal("isp-main", Build()["route"]?["final"]?.Str);
+        Assert.Equal(RouteTarget.Direct, new RouteExplainer(data).Explain(new(Process: app.Path)).Route);
+        Assert.Equal(RouteTarget.Vpn, new RouteExplainer(data).Explain(new(Process: second.Path)).Route);
+        Assert.Equal(RouteTarget.Proxy, new RouteExplainer(data).Explain(new(Process: @"C:\Other\Chat.exe")).Route);
+        Assert.DoesNotContain(Rules(Build(RoutingMode.Proxy)), r => r["process_path_regex"] is not null);
+        data.Routing.RouteApps([app], RouteTarget.Proxy, "Apps");
+        Assert.Equal("isp-main", KitExporter.KitRules(data.Routing).Single(r => r["comment"]?.Str == "Apps: Chat")["outbound"]?.Str);
+        set.IsEnabled = false;
+        data.Routing.RouteApps([app], RouteTarget.Direct, "Apps");
+        Assert.Equal(RouteTarget.Proxy, set.Rules.Single(r => r.Id == id).Route);
+        data.Routing.RuleSets.Remove(set);
+        Assert.Null(data.Routing.AppRouteSet);
+    }
+
+    [Theory]
+    [InlineData(RouteTarget.Vpn, "vpn-auto")]
+    [InlineData(RouteTarget.Proxy, "isp-main")]
+    public void MissingAppRouteCannotFallThroughToDirect(RouteTarget target, string tag)
+    {
+        data.Mode = RoutingMode.Split;
+        data.Routing.DefaultRoute = RouteTarget.Direct;
+        var app = new AppTarget(@"C:\Tools\Chat\chat.exe", "Chat");
+        data.Routing.RouteApps([app], target, "Apps");
+        JsonValue Match() => Rules(Build()).First(r => r["process_path_regex"]?.StringItems.Contains(app.RuleValues[0]) == true);
+        var (proxy, vpn) = (data.ActiveProxyId, data.ActiveVpnId);
+        Assert.Equal(tag, Match()["outbound"]?.Str);
+        if (target == RouteTarget.Vpn) data.ActiveVpnId = null; else data.ActiveProxyId = null;
+        Assert.Equal("reject", Match()["action"]?.Str);
+        Assert.Equal(RouteTarget.Block, new RouteExplainer(data).Explain(new(Process: app.Path)).Route);
+        (data.ActiveProxyId, data.ActiveVpnId) = (proxy, vpn);
+        Assert.Equal(tag, Match()["outbound"]?.Str);
+    }
+
+    [Fact]
+    public void AppRoutesAndAutoWorkTogether()
+    {
+        data.Mode = RoutingMode.Split;
+        data.Routing = new RoutingSettings(); // No external rule databases needed.
+        // Loopback fixtures are valid for sing-box check. The UI demo has dummy keys.
+        var proxy = new ProxyConnection { Host = "127.0.0.1", Port = 12000 };
+        data.Proxies = [proxy];
+        data.ActiveProxyId = proxy.Id;
+        var vpn = data.ActiveVpn!;
+        var local = vpn.SupportedServers.Select((s, i) => new KeyValuePair<string, JsonValue>(s.Id,
+            JsonValue.Obj(("type", "socks"), ("server", "127.0.0.1"), ("server_port", 12001 + i))));
+        secrets.Set(vpn.OutboundsSecretKey, JsonValue.Obj(local).ToJson());
+        var excluded = vpn.SupportedServers.First();
+        Assert.True(vpn.SetAutomatic(false, excluded));
+        var chat = new AppTarget(@"C:\Program Files (x86)\Тест+\Chat.exe", "Chat");
+        var browser = new AppTarget(@"C:\Program Files\Browser\Application\browser.exe", "Browser");
+        var player = new AppTarget(@"C:\Media\player.exe", "Player");
+        data.Routing.RouteApps([chat], RouteTarget.Vpn, "Apps");
+        data.Routing.RouteApps([browser], RouteTarget.Proxy, "Apps");
+        data.Routing.RouteApps([player], RouteTarget.Direct, "Apps");
+        JsonValue Config(string name)
+        {
+            var c = Build();
+            if (Environment.GetEnvironmentVariable("BZ_DUMP_CONFIGS") is { Length: > 0 } dir)
+                File.WriteAllBytes(Path.Combine(dir, $"windows-apps-{name}.json"), c.Encode());
+            return c;
+        }
+        JsonValue Match(JsonValue c, AppTarget app) => Rules(c).First(r => r["process_path_regex"]?.StringItems.Contains(app.RuleValues[0]) == true);
+        var c = Config("auto");
+        Assert.DoesNotContain(excluded.Id, Outbound(c, KitExporter.VpnFastestTag)!["outbounds"]!.StringItems);
+        Assert.Contains(excluded.Id, Outbound(c, KitExporter.VpnTag)!["outbounds"]!.StringItems);
+        Assert.Equal(KitExporter.VpnTag, Match(c, chat)["outbound"]?.Str);
+        Assert.Equal(KitExporter.ProxyTag, Match(c, browser)["outbound"]?.Str);
+        Assert.Equal("direct", Match(c, player)["outbound"]?.Str);
+        data.Pause = new PauseState(PauseKind.Indefinite);
+        Assert.Equal("reject", Match(Config("paused"), browser)["action"]?.Str);
+        data.Pause = null;
+        data.ActiveVpnId = null;
+        Assert.Equal("reject", Match(Config("missing"), chat)["action"]?.Str);
+    }
+
+    [Fact]
+    public void PausedAppRouteMatchesTheGeneratedConfig()
+    {
+        var app = new AppTarget(@"C:\Chat\chat.exe", "Chat");
+        data.Mode = RoutingMode.Split;
+        data.Routing.RouteApps([app], RouteTarget.Proxy, "Apps");
+        data.Pause = new PauseState(PauseKind.Indefinite);
+        RouteTarget Explain(string path) => new RouteExplainer(data).Explain(new(Process: path)).Route;
+        Assert.Equal("reject", Rules(Build()).First(r => r["process_path_regex"]?.StringItems.Contains(app.RuleValues[0]) == true)["action"]?.Str);
+        Assert.Equal(RouteTarget.Block, Explain(app.Path));
+        Assert.Equal(RouteTarget.Block, Explain(@"C:\Other\other.exe"));
+        data.Routing.RouteApps([app], RouteTarget.Vpn, "Apps");
+        Assert.Equal(RouteTarget.Vpn, Explain(app.Path));
+        data.Routing.RouteApps([app], RouteTarget.Direct, "Apps");
+        Assert.Equal(RouteTarget.Direct, Explain(app.Path));
+        data.Mode = RoutingMode.Proxy;
+        Assert.Equal(RouteTarget.Block, Explain(app.Path));
+        data.Pause = null;
+        Assert.Equal(RouteTarget.Proxy, Explain(app.Path));
+    }
+
+    [Fact]
+    public void QuickAppEditingLeavesSiteAndGroupRulesAlone()
+    {
+        var app = new AppTarget(@"C:\Chat\chat.exe", "Chat");
+        data.Routing.RouteApps([app], RouteTarget.Vpn, "Apps");
+        var set = data.Routing.AppRouteSet!;
+        var site = Assert.Single(set.Rules);
+        site.Sites = ["example.com"];
+        set.Rules.Add(new Rule { Kind = MatchKind.App, Name = "Group", Values = [.. app.RuleValues, "helper.exe"], Route = RouteTarget.Block });
+        set.Rules.Add(new Rule { Kind = MatchKind.App, Name = "Off", Values = ["other.exe"], IsEnabled = false, Route = RouteTarget.Proxy });
+        data.Routing.RouteApps([app], RouteTarget.Direct, "Apps");
+        Assert.Equal(4, set.Rules.Count);
+        Assert.Equal(RouteTarget.Vpn, site.Route);
+        Assert.Equal(RouteTarget.Direct, Assert.Single(set.Rules, r => r.IsSingleAppRoute).Route);
+    }
+
+    [Fact]
+    public void SameNameServersStayIndependentAcrossRefresh()
+    {
+        VpnServer a = new() { Id = "a", Name = "NL" }, b = new() { Id = "b", Name = "NL" };
+        var sub = new VpnSubscription { Servers = [a, b], PrefersCleanest = true };
+        Assert.True(sub.SetAutomatic(false, a));
+        Assert.True(sub.ChoosesCleanest);
+        Assert.False(sub.SetAutomatic(false, b));
+        sub.ReplaceServers([a, b], new Dictionary<string, JsonValue> { ["a"] = "two", ["b"] = "one" },
+            new Dictionary<string, JsonValue> { ["a"] = "one", ["b"] = "two" });
+        Assert.Equal("a", Assert.Single(sub.AutomaticServers).Id);
+        Assert.True(sub.SetAutomatic(true, b));
+        Assert.Equal(2, sub.AutomaticServers.Count);
+    }
+
+    [Fact]
+    public void FirstClickAfterAllSurvivorsWereExcludedWorks()
+    {
+        var sub = new VpnSubscription { Servers = [new() { Id = "1", Name = "A" }, new() { Id = "2", Name = "B" }], AutoExcluded = ["A", "B", "gone"] };
+        Assert.True(sub.SetAutomatic(false, sub.Servers[0]));
+        Assert.Equal("B", Assert.Single(sub.AutomaticServers).Name);
+        Assert.Contains("gone", sub.AutoExcluded);
+    }
+
+    [Fact]
     public void MissingConnectionsAreReported()
     {
         data.ActiveProxyId = null;

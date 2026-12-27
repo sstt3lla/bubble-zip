@@ -85,10 +85,13 @@ public static class ConnectionsView
             ]).Tip(expanded ? L("Collapse servers") : L("Show servers"));
         if (!expanded || !s.IsEnabled) yield break;
         yield return SelectionRow(s);
+        var supported = s.SupportedServers;
+        var included = s.AutomaticServers.Select(server => server.Id).ToHashSet();
         if (s.Kind == SubscriptionKind.Subscription)
-            yield return FormRow(() => L("Server list"), () => s.LastUpdated is { } d ? LF($"Updated {Relative(d)}") : L("Not updated yet"),
+            yield return FormRow(() => s.IsAutomaticSelection && supported.Count > 0
+                ? LF($"Auto uses {included.Count} of {supported.Count} servers") : L("Server list"), () => s.LastUpdated is { } d ? LF($"Updated {Relative(d)}") : L("Not updated yet"),
                 accessory: busy ? new Spinner() : Capsule(L("Update Now"), () => _ = Model.RefreshSubscription(s.Id)));
-        foreach (var server in s.SupportedServers) yield return ServerRow(server, s);
+        foreach (var server in supported) yield return ServerRow(server, s, included.Contains(server.Id));
         if (s.UnsupportedServers.Count > 0)
             yield return FormRow(LF($"{s.UnsupportedServers.Count} servers not supported"), WhyUnsupported(s), accessory: Chevron(), action: () => Unsupported(s));
     }
@@ -116,7 +119,7 @@ public static class ConnectionsView
             var now = s.Id == Model.Data.ActiveVpnId ? Model.ActiveVpnServerId : null;
             if (s.SelectedServer is null && (now ?? (s.AutomaticServers.FirstOrDefault() ?? s.SupportedServers.FirstOrDefault())?.Id) is { } id) _ = Model.SelectServer(id, false, s.Id);
         }
-        var note = Now() switch { Choice.Manual => L("Click a server in the list to use it"), Choice.Cleanest => CleanestNote(s), _ => L("The fastest of the servers with a check mark") };
+        var note = Now() switch { Choice.Manual => L("Click a server in the list to use it"), Choice.Cleanest => CleanestNote(s), _ => L("Check servers for Auto. Click a name to select it manually.") };
         return FormRow(L("Selection"), note, accessory: Picker(Now, () => [(Choice.Fastest, L("Auto (fastest)")), (Choice.Cleanest, L("Auto (cleanest)")), (Choice.Manual, L("Manual"))], Choose, L("Selection")));
     }
 
@@ -129,20 +132,21 @@ public static class ConnectionsView
             : LF($"The best IP score among the servers with a check mark. Changes only for one better by {CleanestServer.Margin} points");
     }
 
-    static Control ServerRow(VpnServer server, VpnSubscription s)
+    static Control ServerRow(VpnServer server, VpnSubscription s, bool included)
     {
         var auto = s.SelectedServer is null;
         var inUse = s.Id == Model.Data.ActiveVpnId;
-        var current = auto ? inUse && Model.ChosenVpnServerId == server.Id : s.SelectedServer == server.Id;
+        var current = auto ? inUse && included && Model.ChosenVpnServerId == server.Id : s.SelectedServer == server.Id;
         var target = ScoreTarget.Vpn(s.Id, server.Id);
         var cleanest = Model.CleanestServerId == server.Id;
         var badge = auto && current ? Box(H(3, new Icon(cleanest ? "filled/trophy" : "filled/bolt", 10), Text(cleanest ? L("Cleanest") : L("Fastest"), 11, FontWeight.SemiBold)),
             Th.Faded(Th.Blue, .14), 10, new(8, 1, 8, 2)).Align(v: VerticalAlignment.Center) : null;
         // On the right, as in Proxies: the server in use, or the servers Auto chooses from.
-        Control? mark = auto ? CheckButton(() => s.IsAutomatic(server), on => Model.SetAutomatic(on, server, s.Id), L("Use this server in Auto")) : current ? CheckMark().Named(L("Active")) : null;
-        var name = H(10, Text(server.Name).With(t => t.MaxWidth = 170), auto && !s.IsAutomatic(server) ? Sub(L("Manual only")) : null, ScoreView.Button(target));
+        Control? mark = auto ? CheckButton(() => included, on => Model.SetAutomatic(on, server, s.Id), LF($"Use {server.Name} in Auto"))
+            .With(t => { t.Width = 34; t.Height = 34; }) : current ? CheckMark().Named(L("Active")) : null;
+        var name = H(10, Text(server.Name).With(t => t.MaxWidth = 170), auto && !included ? Sub(L("Manual only")) : null, ScoreView.Button(target));
         var row = Row(10, name.Align(HorizontalAlignment.Left).Grow(), badge, inUse ? Latency(() => Model.Latency.TryGetValue(server.Id, out var l) ? l : null) : null, mark).With(g => g.MinHeight = 20);
-        return new Tap(row, () => _ = Model.SelectServer(server.Id, false, s.Id), 0, new(12, 11))
+        return new Tap(row, () => _ = Model.SelectServer(server.Id, false, s.Id), 0, auto ? new(12, 4, 4, 4) : new(12, 11))
         {
             HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch, Dims = false,
         }.Fills(Th.Clear, Th.Fill4, Th.Fill3).Named(server.Name).Menu(() =>
@@ -153,7 +157,7 @@ public static class ConnectionsView
             new(L("Auto (fastest)"), () => _ = Model.SelectServer(null, false, s.Id)),
             new(L("Auto (cleanest)"), () => _ = Model.SelectServer(null, true, s.Id)),
             MenuEntry.Line,
-            new(L("Include in Auto"), () => Model.SetAutomatic(!s.IsAutomatic(server), server, s.Id), Checked: s.IsAutomatic(server)),
+            new(L("Include in Auto"), () => Model.SetAutomatic(!included, server, s.Id), Checked: included),
         ]);
     }
 

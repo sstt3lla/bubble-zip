@@ -85,3 +85,5 @@
 "Blocked by “%@”: %@, %@, port %@" = "Закрыто фильтром «%@»: %@, %@, порт %@";
 "your server" = "твой сервер";
 "another address" = "другой адрес";
+
+"For apps with manual proxy settings" = "Ручная настройка прокси";

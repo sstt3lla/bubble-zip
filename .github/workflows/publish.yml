@@ -71,5 +71,9 @@ jobs:
           PKG="Bubble-Zip-${VERSION}.pkg"
           sha256sum "${PKG}" > "${PKG}.sha256"
           # The checked copy goes back, so the draft cannot differ from what was signed.
-          gh release upload "v${VERSION}" "${PKG}" "${PKG}.sha256" "${PKG}.sig" Bubble-Zip-"${VERSION}"-*.exe* --clobber
+          # Labels are what people see in the list of files; the updaters look at the names.
+          X64="Bubble-Zip-${VERSION}-x64.exe"; ARM="Bubble-Zip-${VERSION}-arm64.exe"
+          gh release upload "v${VERSION}" --clobber \
+            "${X64}#Скачать для Windows (${X64})" "${PKG}#Скачать для Mac (${PKG})" "${ARM}#Для ноутбуков с Windows на процессоре ARM (${ARM})" \
+            "${PKG}.sha256" "${PKG}.sig" "${X64}.sha256" "${X64}.sig" "${ARM}.sha256" "${ARM}.sig"
           gh release edit "v${VERSION}" --draft=false --latest

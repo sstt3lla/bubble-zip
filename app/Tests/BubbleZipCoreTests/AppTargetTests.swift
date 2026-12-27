@@ -41,6 +41,143 @@ import Testing
         #expect(names?["process_name"]?.stringArray == ["codex", "gh"])
     }
 
+    @Test func appShortcutsUseOrdinaryRules() throws {
+        let secrets = MemorySecretStore()
+        var d = try SampleData.make(secrets: secrets)
+        d.mode = .split
+        let before = d.routing.ruleSets
+        let safari = AppTarget(path: "/Applications/Safari.app", name: "Safari")
+        d.routing.routeApps([telegram, safari], via: .vpn, presetName: "Apps")
+        let id = try #require(d.routing.appRouteSet?.rules.first { $0.name == "Telegram" }?.id)
+        d.routing.routeApps([telegram], via: .direct, presetName: "Other")
+        let restored = try JSONDecoder().decode(AppData.self, from: JSONEncoder().encode(d))
+        #expect(restored.routing.appRouteSet?.rules.count == 2)
+        #expect(restored.routing.appRouteSet?.rules.first { $0.id == id }?.route == .direct)
+        #expect(Array(d.routing.ruleSets.dropFirst()) == before)
+        #expect(d.routing.defaultRoute == .proxy)
+        let explain = RouteExplainer(data: d)
+        #expect(explain.explain(.init(process: "/Applications/Telegram.app/Contents/MacOS/Telegram")).route == "direct")
+        #expect(explain.explain(.init(process: "/Applications/Safari.app/Contents/MacOS/Safari")).route == "vpn")
+        #expect(explain.explain(.init(process: "/Applications/Other.app/Contents/MacOS/Other")).route == "proxy")
+        d.routing.ruleSets[0].isEnabled = false
+        d.routing.routeApps([telegram], via: .proxy, presetName: "Apps")
+        #expect(d.routing.appRouteSet?.rules.first { $0.id == id }?.route == .direct)
+        d.routing.ruleSets.removeFirst()
+        #expect(d.routing.appRouteSet == nil)
+    }
+
+    @Test func missingConnectionCannotFallThroughToDirect() throws {
+        for target in [RouteTarget.vpn, .proxy] {
+            let secrets = MemorySecretStore()
+            var d = try SampleData.make(secrets: secrets)
+            d.mode = .split
+            d.routing.defaultRoute = .direct
+            let app = AppTarget(path: "/Applications/Chat.app", name: "Chat")
+            d.routing.routeApps([app], via: target, presetName: "Apps")
+            func match() throws -> JSONValue? {
+                let c = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .split, rulesDir: "/r", fileExists: { _ in true })
+                return c["route"]?["rules"]?.arrayValue?.first { $0["process_path_regex"]?.stringArray == app.ruleValues }
+            }
+            let saved = (d.activeVPNID, d.activeProxyID)
+            let tag = target == .vpn ? "vpn-auto" : "isp-main"
+            #expect(try match()?["outbound"]?.stringValue == tag)
+            if target == .vpn { d.activeVPNID = nil } else { d.activeProxyID = nil }
+            #expect(try match()?["action"]?.stringValue == "reject")
+            #expect(RouteExplainer(data: d).explain(.init(process: app.path + "/Contents/MacOS/Chat")).route == "block")
+            (d.activeVPNID, d.activeProxyID) = saved
+            #expect(try match()?["outbound"]?.stringValue == tag)
+        }
+    }
+
+    @Test func appRoutesAndAutoWorkTogether() throws {
+        let secrets = MemorySecretStore()
+        var d = try SampleData.make(secrets: secrets)
+        d.mode = .split
+        d.routing = RoutingSettings() // No external rule databases needed.
+        // Loopback fixtures are valid for sing-box check. The UI demo has dummy keys.
+        let proxy = ProxyConnection(name: "Local", host: "127.0.0.1", port: 12000)
+        d.proxies = [proxy]
+        d.activeProxyID = proxy.id
+        let i = try #require(d.subscriptions.firstIndex { $0.id == d.activeVPNID })
+        var local: [String: JSONValue] = [:]
+        for (index, server) in d.subscriptions[i].supportedServers.enumerated() {
+            local[server.id] = ["type": "socks", "server": "127.0.0.1", "server_port": JSONValue(12001 + index)]
+        }
+        try secrets.set(d.subscriptions[i].outboundsSecretKey, String(decoding: try JSONValue.object(local).encoded(), as: UTF8.self))
+        let excluded = try #require(d.subscriptions[i].supportedServers.first)
+        let changed = d.subscriptions[i].setAutomatic(false, server: excluded)
+        #expect(changed)
+        let chat = AppTarget(path: "/Applications/Тест+ (Chat).app", name: "Chat")
+        let browser = AppTarget(path: "/Applications/Safari.app", name: "Safari")
+        let player = AppTarget(path: "/Applications/Player.app", name: "Player")
+        d.routing.routeApps([chat], via: .vpn, presetName: "Apps")
+        d.routing.routeApps([browser], via: .proxy, presetName: "Apps")
+        d.routing.routeApps([player], via: .direct, presetName: "Apps")
+        func config(_ name: String) throws -> JSONValue {
+            let c = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .split, rulesDir: "/r")
+            if let dir = ProcessInfo.processInfo.environment["BZ_DUMP_CONFIGS"], !dir.isEmpty {
+                try c.encoded().write(to: URL(fileURLWithPath: dir).appendingPathComponent("mac-apps-\(name).json"))
+            }
+            return c
+        }
+        func match(_ c: JSONValue, _ app: AppTarget) -> JSONValue? {
+            c["route"]?["rules"]?.arrayValue?.first { $0["process_path_regex"]?.stringArray == app.ruleValues }
+        }
+        let c = try config("auto")
+        func group(_ tag: String) -> [String]? {
+            c["outbounds"]?.arrayValue?.first { $0["tag"]?.stringValue == tag }?["outbounds"]?.stringArray
+        }
+        #expect(group(KitExporter.vpnFastestTag)?.contains(excluded.id) == false)
+        #expect(group(KitExporter.vpnTag)?.contains(excluded.id) == true)
+        #expect(match(c, chat)?["outbound"]?.stringValue == KitExporter.vpnTag)
+        #expect(match(c, browser)?["outbound"]?.stringValue == KitExporter.proxyTag)
+        #expect(match(c, player)?["outbound"] == "direct")
+        d.pause = .indefinite
+        #expect(try match(config("paused"), browser)?["action"] == "reject")
+        d.pause = nil
+        d.activeVPNID = nil
+        #expect(try match(config("missing"), chat)?["action"] == "reject")
+    }
+
+    @Test func pausedAppRouteMatchesTheGeneratedConfig() throws {
+        let secrets = MemorySecretStore()
+        var d = try SampleData.make(secrets: secrets)
+        d.mode = .split
+        d.routing.routeApps([telegram], via: .proxy, presetName: "Apps")
+        d.pause = .indefinite
+        let config = try KitExporter(data: d, secrets: secrets).buildConfig(mode: .split, rulesDir: "/r", fileExists: { _ in true })
+        let match = config["route"]?["rules"]?.arrayValue?.first { $0["process_path_regex"]?.stringArray == telegram.ruleValues }
+        #expect(match?["action"] == "reject")
+        func explain(_ process: String = "/Applications/Telegram.app/Contents/MacOS/Telegram") -> String {
+            RouteExplainer(data: d).explain(.init(process: process)).route
+        }
+        #expect(explain() == "block")
+        #expect(explain("/Applications/Other.app/Contents/MacOS/Other") == "block")
+        d.routing.routeApps([telegram], via: .vpn, presetName: "Apps")
+        #expect(explain() == "vpn")
+        d.routing.routeApps([telegram], via: .direct, presetName: "Apps")
+        #expect(explain() == "direct")
+        d.mode = .proxy
+        #expect(explain() == "block")
+        d.pause = nil
+        #expect(explain() == "proxy")
+    }
+
+    @Test func quickAppEditingLeavesSiteAndGroupRulesAlone() throws {
+        var routing = RoutingSettings()
+        let safari = AppTarget(path: "/Applications/Safari.app", name: "Safari")
+        routing.routeApps([telegram, safari], via: .vpn, presetName: "Apps")
+        let i = try #require(routing.ruleSets[0].rules.firstIndex { $0.name == "Telegram" })
+        routing.ruleSets[0].rules[i].sites = ["example.com"]
+        routing.ruleSets[0].rules.append(Rule(name: "Group", kind: .app, values: telegram.ruleValues + ["helper"], route: .block))
+        routing.ruleSets[0].rules.append(Rule(name: "Off", kind: .app, values: ["other"], route: .proxy, isEnabled: false))
+        routing.routeApps([telegram], via: .direct, presetName: "Apps")
+        let rules = try #require(routing.appRouteSet?.rules)
+        #expect(rules.count == 5)
+        #expect(rules.first { !$0.sites.isEmpty }?.route == .vpn)
+        #expect(rules.filter(\.isSingleAppRoute).map(\.name) == ["Telegram", "Safari"])
+    }
+
     @Test func aLinkBecomesTheNameOfItsSite() {
         #expect(RuleValidation.siteName("https://www.Example.com/a?b") == "example.com")
         #expect(RuleValidation.siteName("example.com:8080") == "example.com")

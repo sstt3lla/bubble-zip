@@ -3,8 +3,8 @@
 #   scripts/app/release.sh <version>
 # Tests, builds the universal package, uploads it to a draft GitHub release and
 # starts publish.yml, which signs and publishes it. Nothing is installed here.
-# Before running: the version is raised in the file VERSION, release-notes.md is written, all of it
-# is merged into main, and this folder is on that commit without changes.
+# Before running: the version is raised in the file VERSION, release-notes.md is written, the
+# download links in README.md are changed, all of it is merged into main, and this folder is on that commit without changes.
 #   --build-only   stop after the package is built and checked
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -14,6 +14,11 @@ NOTES="scripts/app/release-notes.md"
 die() { echo "$*" >&2; exit 1; }
 [[ "${VERSION}" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || die "usage: scripts/app/release.sh <version> [--build-only]"
 grep -qxF "## What's new in ${VERSION}" "${NOTES}" || die "${NOTES} is not about ${VERSION}"
+for f in "${NOTES}" README.md; do # the download links at the top
+    for end in .pkg -x64.exe -arm64.exe; do
+        grep -qF "/releases/download/v${VERSION}/Bubble-Zip-${VERSION}${end})" "${f}" || die "${f} has no link to Bubble-Zip-${VERSION}${end}"
+    done
+done
 [ "$(cat VERSION)" = "${VERSION}" ] || die "the file VERSION says $(cat VERSION), not ${VERSION}"
 
 if [ "${2:-}" != "--build-only" ]; then

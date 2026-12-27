@@ -183,6 +183,8 @@ public struct VPNSubscription: Codable, Identifiable, Hashable, Sendable {
     /// Names of servers left out of Auto. Names, because the ids
     /// change when the subscription updates. Optional so older saved data still loads.
     public var autoExcludedStored: [String]?
+    /// Only same-name siblings need IDs. Replace them on subscription refresh.
+    public var autoExcludedIDs: [String]?
     /// Auto goes by the IP score, not the speed. A field of its own and
     /// not a `ServerSelection` case: an older version could not read the saved data then.
     public var prefersCleanestStored: Bool?
@@ -205,8 +207,11 @@ public struct VPNSubscription: Codable, Identifiable, Hashable, Sendable {
     /// Servers Auto may use. Never empty while there are supported
     /// servers: if an update removes the last allowed one, all of them count again.
     public var automaticServers: [VPNServer] {
-        let allowed = supportedServers.filter { !(autoExcludedStored ?? []).contains($0.name) }
-        return allowed.isEmpty ? supportedServers : allowed
+        let supported = supportedServers
+        let names = Set(autoExcludedStored ?? []), ids = Set(autoExcludedIDs ?? [])
+        guard !names.isEmpty || !ids.isEmpty else { return supported }
+        let allowed = supported.filter { !names.contains($0.name) && !ids.contains($0.id) }
+        return allowed.isEmpty ? supported : allowed
     }
 
     public var choosesCleanest: Bool { selection == .automatic && prefersCleanestStored == true }
@@ -235,6 +240,7 @@ public struct VPNSubscription: Codable, Identifiable, Hashable, Sendable {
             let kept = moved[id].flatMap { id in new.first { $0.id == id && $0.isSupported } }
             selection = kept.map { .server($0.id) } ?? .automatic
         }
+        autoExcludedIDs = autoExcludedIDs?.compactMap { moved[$0] }
         servers = new
         return moved
     }
@@ -242,13 +248,25 @@ public struct VPNSubscription: Codable, Identifiable, Hashable, Sendable {
     /// False when nothing changed: the last automatic server cannot be excluded.
     @discardableResult
     public mutating func setAutomatic(_ allowed: Bool, server: VPNServer) -> Bool {
-        var names = autoExcludedStored ?? []
-        if allowed {
-            names.removeAll { $0 == server.name }
-        } else {
-            guard automaticServers.contains(where: { $0.name != server.name }) else { return false }
-            if !names.contains(server.name) { names.append(server.name) }
+        let supported = supportedServers, pool = automaticServers
+        guard supported.contains(where: { $0.id == server.id && $0.name == server.name }),
+              allowed || pool.contains(where: { $0.id != server.id }) else { return false }
+        var names = autoExcludedStored ?? [], ids = autoExcludedIDs ?? []
+        // After a refresh, every survivor may be excluded. Start from the visible pool.
+        if pool.count == supported.count {
+            names.removeAll { name in supported.contains { $0.name == name } }
+            ids.removeAll { id in supported.contains { $0.id == id } }
         }
+        let siblings = supported.filter { $0.name == server.name && $0.id != server.id }
+        if names.contains(server.name) {
+            names.removeAll { $0 == server.name }
+            for other in siblings where !ids.contains(other.id) { ids.append(other.id) }
+        }
+        ids.removeAll { $0 == server.id }
+        if !allowed {
+            if siblings.isEmpty { names.append(server.name) } else { ids.append(server.id) }
+        }
+        autoExcludedIDs = ids.isEmpty ? nil : ids
         autoExcludedStored = names.isEmpty ? nil : names
         return true
     }
@@ -326,6 +344,34 @@ public struct RoutingSettings: Codable, Hashable, Sendable {
     public var localNetworkDirect: Bool
     public var blockQUIC: Bool
     public var ruleSets: [RuleSet]
+    /// Points to an ordinary, visible preset. No separate routing order.
+    public var appRouteSetID: UUID?
+    public var appRouteSet: RuleSet? { ruleSets.first { $0.id == appRouteSetID && $0.isOwn } }
+
+    func missingAppRoute(_ set: RuleSet, _ rule: Rule, hasProxy: Bool, hasVPN: Bool) -> Bool {
+        set.id == appRouteSetID && rule.kind == .app &&
+            ((rule.route == .proxy && !hasProxy) || (rule.route == .vpn && !hasVPN))
+    }
+
+    public mutating func routeApps(_ apps: [AppTarget], via route: RouteTarget, presetName: String) {
+        guard !apps.isEmpty, appRouteSet?.isEnabled != false else { return }
+        if appRouteSet == nil {
+            let set = RuleSet(name: presetName)
+            appRouteSetID = set.id
+            ruleSets.insert(set, at: 0)
+        }
+        guard let i = ruleSets.firstIndex(where: { $0.id == appRouteSetID }) else { return }
+        for app in apps {
+            let values = app.ruleValues
+            if let j = ruleSets[i].rules.firstIndex(where: { $0.kind == .app && $0.sites.isEmpty && $0.values == values }) {
+                ruleSets[i].rules[j].route = route
+                ruleSets[i].rules[j].isEnabled = true
+            } else {
+                ruleSets[i].rules.insert(Rule(name: app.name, kind: .app, values: values, route: route), at: 0)
+            }
+        }
+    }
+
     public var presetsAutoUpdate: Bool
     /// Optional so older saved data still loads.
     public var appleDirectStored: Bool?

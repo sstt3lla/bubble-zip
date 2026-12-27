@@ -21,8 +21,10 @@ public sealed class RouteExplainer(AppData data)
     public Result Explain(Query q)
     {
         if (q.Ip is { } ip && IsPrivate(ip) && data.Routing.LocalNetworkDirect) return new(RouteTarget.Direct, "Local network goes direct", []);
+        bool Paused(RouteTarget route) => route == RouteTarget.Proxy && data.Pause is not null;
         switch (data.Mode)
         {
+            case RoutingMode.Proxy when data.Pause is not null: return new(RouteTarget.Block, "Proxy traffic is paused", []);
             case RoutingMode.Proxy: return new(RouteTarget.Proxy, "Proxy mode: everything goes through the active proxy", []);
             case RoutingMode.Vpn: return new(RouteTarget.Vpn, "VPN mode: everything goes through the active VPN", []);
             case RoutingMode.Off: return new(RouteTarget.Direct, "Protection is off: apps connect directly", []);
@@ -32,16 +34,22 @@ public sealed class RouteExplainer(AppData data)
         {
             if (group.Remote is { } remote)
             {
-                possible.Add(new(group.Name, $"preset databases {string.Join(", ", remote.Tags)}", remote.Route, "matches if the target is in these databases"));
+                possible.Add(new(group.Name, $"preset databases {string.Join(", ", remote.Tags)}", Paused(remote.Route) ? RouteTarget.Block : remote.Route,
+                    Paused(remote.Route) ? "proxy paused if the target is in these databases" : "matches if the target is in these databases"));
                 continue;
             }
             foreach (var rule in group.Rules.Where(r => r.IsEnabled))
             {
                 var (hit, why) = Match(rule, q);
-                if (hit == true) return new(rule.Route, $"{group.Name} → {rule.Name} ({why})", possible);
-                if (hit is null) possible.Add(new(group.Name, rule.Name, rule.Route, why));
+                var missing = data.Routing.MissingAppRoute(group, rule, data.ActiveProxy is not null, data.ActiveVpn?.SupportedServers.Count > 0);
+                var route = missing || Paused(rule.Route) ? RouteTarget.Block : rule.Route;
+                if (missing) why += ", connection unavailable";
+                else if (Paused(rule.Route)) why += ", proxy paused";
+                if (hit == true) return new(route, $"{group.Name} → {rule.Name} ({why})", possible);
+                if (hit is null) possible.Add(new(group.Name, rule.Name, route, why));
             }
         }
+        if (Paused(data.Routing.DefaultRoute)) return new(RouteTarget.Block, "No rule matched: the default proxy is paused", possible);
         return new(data.Routing.DefaultRoute, "No rule matched: the default route", possible);
     }
 

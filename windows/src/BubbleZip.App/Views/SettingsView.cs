@@ -217,7 +217,7 @@ public static class HelpSheet
     [
         (L("Add a proxy"), L("Connections → Add Proxy… Paste the line from the seller and press Add. Then choose the Proxy mode on the Home tab.")),
         (L("Add a VPN"), L("Connections → Add Subscription… Paste the link from the VPN seller. In the Split mode the proxy is the main route, and the VPN is used by the apps and sites you choose on the Rules tab.")),
-        (L("Send an app or a site another way"), L("Rules: open a rule set, press Add Rule…, add the app or site and choose Proxy, VPN or Direct. Direct shows your real IP address to that app or site.")),
+        (L("Send an app or a site another way"), L("In Split mode, open Rules and choose Add App. Select one or more apps and choose Proxy, VPN or Direct. Direct shows your real IP address. For a website, open a rule set and choose Add Rule.")),
         (L("There is no internet"), L("The proxy or VPN has most likely stopped, and the wall keeps everything closed so your real IP address stays hidden. The message on the Home tab says what happened and has a button to press. Choose another proxy or renew this one with the seller.")),
         (L("Turn protection off"), L("Home → choose Off in the mode switch and confirm. The wall comes down, and all apps and sites see your real IP address until you turn protection on again. A pause (in the menu near the clock) stops only what goes through the proxy.")),
         (L("Remove the app"), L("Windows Settings → Apps → Bubble Zip → Uninstall. The wall and the service are removed, the programs Bubble Zip had turned off are as they were, and the internet works directly again.")),

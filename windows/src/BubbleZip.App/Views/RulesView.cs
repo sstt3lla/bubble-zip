@@ -32,6 +32,12 @@ public static class RulesView
         Dyn(() => Model.Data.Mode, m => m is RoutingMode.Proxy or RoutingMode.Vpn ? Text(m == RoutingMode.Proxy
             ? L("Proxy mode is on: everything goes through the proxy. The choices below work in Split mode.")
             : L("VPN mode is on: everything goes through the VPN. The choices below work in Split mode."), 11, color: Th.Orange, wrap: true).Pad(4, 0) : null),
+        Dyn(() => (Model.Data.Mode, Model.Data.Pause is not null), state =>
+            state.Item2 ? Sub(L("Paused. Proxy traffic is blocked until you resume."), true)
+            : state.Mode == RoutingMode.Off ? Sub(L("Protection is off. App rules work in Split mode."), true)
+            : state.Mode != RoutingMode.Split ? Capsule(L("Switch to Split"), () => Model.RequestMode(RoutingMode.Split)).Align(HorizontalAlignment.Left) : null),
+        Dyn(() => (JsonSerializer.Serialize(Model.Data.Routing.AppRouteSet), Sets.FirstOrDefault()?.Id,
+            Model.Data.ActiveProxy?.Id, Model.Data.ActiveVpn?.SupportedServers.Count), _ => AppRoutes()),
         Section(L("Default Route"),
         [
             FormRow(L("Everything else goes through"), accessory: RoutePicker(() => Model.Data.Routing.DefaultRoute, r => Model.Edit(d => d.Routing.DefaultRoute = r), block: false)),
@@ -40,6 +46,52 @@ public static class RulesView
                 accessory: new Switch(() => Model.Data.Routing.BlockQuic, on => Model.Edit(d => d.Routing.BlockQuic = on), L("Block QUIC"))),
         ], iconInset: false),
         Dyn(() => JsonSerializer.Serialize(Sets) + Model.Data.ActiveProxy?.Name + Model.Data.ActiveVpn?.Name, _ => List()));
+
+    internal static string RouteName(RouteTarget route) => route switch
+    {
+        RouteTarget.Proxy => L("Proxy"), RouteTarget.Vpn => "VPN", _ => L("Direct"),
+    };
+
+    internal static string? RouteNote(RouteTarget route, bool saved = false) => route switch
+    {
+        RouteTarget.Vpn when Model.Data.ActiveVpn?.SupportedServers.Count is not > 0 =>
+            saved ? L("This rule blocks traffic until a VPN is selected.") : L("Select a VPN subscription in Connections first."),
+        RouteTarget.Proxy when Model.Data.ActiveProxy is null =>
+            saved ? L("This rule blocks traffic until a proxy is selected.") : L("Select a proxy in Connections first."),
+        RouteTarget.Direct => L("Direct shows your real IP address"),
+        _ => null,
+    };
+
+    static Control AppRoutes()
+    {
+        var set = Model.Data.Routing.AppRouteSet;
+        if (set is { IsEnabled: false })
+            return Section(L("App routes"), [FormRow(set.Name, L("Off"), accessory: Capsule(L("Turn On"), () => Change(set.Id, s => s.IsEnabled = true)))]);
+        List<Control> rows = [];
+        if (set is not null)
+        {
+            if (Sets.First().Id != set.Id)
+                rows.Add(FormRow(L("Earlier presets may override these routes."), accessory: Capsule(L("Move to top"), () => Model.SetPriority(set.Id, 0))));
+            // Group and site-specific rules belong in the full editor.
+            foreach (var rule in set.Rules.Where(r => r.IsSingleAppRoute))
+            {
+                void Update(RouteTarget route)
+                {
+                    if (route == rule.Route) return;
+                    void Apply() => Change(set.Id, s => { if (s.Rules.FirstOrDefault(r => r.Id == rule.Id) is { } current) current.Route = route; });
+                    if (route == RouteTarget.Direct) Model.Alert = new(rule.Name, RouteNote(route)!, L("Direct"), false, Apply);
+                    else if (RouteNote(route) is { } note) Model.Alert = new(rule.Name, note);
+                    else Apply();
+                }
+                var route = ConnectionForm.Choose(() => rule.Route, AppPicker.Routes, RouteName, Update, L("Route"));
+                rows.Add(FormRow(rule.Name, RouteNote(rule.Route, saved: true), accessory: H(10, route,
+                    LinkButton(L("Remove rule"), () => Model.DeleteRule(rule.Id, set.Id)))).Tip(string.Join(", ", rule.Values.Select(AppTarget.Label))));
+            }
+        }
+        rows.Add(FormRow(L("Add App…"), L("Choose a running or installed app"), "filled/apps", Th.Blue, Chevron(),
+            action: AppPicker.RouteApps));
+        return Section(L("App routes"), rows, L("Other traffic follows the remaining rules and the default route."), iconInset: false);
+    }
 
     static Control List()
     {
@@ -260,18 +312,46 @@ public static class RuleEditor
 /// <summary>The installed apps with a search. Any number of them joins the rule being edited.</summary>
 public static class AppPicker
 {
-    public static void Open(IReadOnlyList<string> existing, Action<IReadOnlyList<AppTarget>> done) => Desktop.Sheet(close =>
+    internal static readonly RouteTarget[] Routes = [RouteTarget.Proxy, RouteTarget.Vpn, RouteTarget.Direct];
+
+    public static void RouteApps() => Open([], (apps, route) =>
+        Model.Edit(d => d.Routing.RouteApps(apps, route, L("App routes"))), true);
+
+    public static void Open(IReadOnlyList<string> existing, Action<IReadOnlyList<AppTarget>> done) =>
+        Open(existing, (apps, _) => done(apps), false);
+
+    static void Open(IReadOnlyList<string> existing, Action<IReadOnlyList<AppTarget>, RouteTarget> done, bool routing) => Desktop.Sheet(close =>
     {
         List<AppTarget>? apps = null;
-        var picked = new HashSet<string>();
+        var picked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var route = Model.Data.ActiveVpn?.SupportedServers.Count > 0 ? RouteTarget.Vpn : RouteTarget.Proxy;
+        var runningOnly = false;
         var search = "";
         var list = new StackPanel();
-        var add = Capsule(L("Add"), () => { var chosen = (apps ?? []).Where(a => picked.Contains(a.Path)).ToList(); close(); done(chosen); }, Kind.Prominent).Default();
-        add.IsEnabled = false;
+        var count = Sub("");
+        var note = Text("", 11, color: Th.Orange, wrap: true);
+        Tap add = null!;
+        add = Capsule(L("Add"), () =>
+        {
+            if (routing && route != RouteTarget.Direct && RulesView.RouteNote(route) is not null) { Check(); return; }
+            var chosen = (apps ?? []).Where(a => picked.Contains(a.Path)).ToList();
+            close();
+            done(chosen, route);
+        }, Kind.Prominent).Default();
+        void Check()
+        {
+            count.Text = picked.Count == 0 ? "" : LF($"Selected: {picked.Count}");
+            var warning = routing ? RulesView.RouteNote(route) : null;
+            note.Text = warning;
+            note.IsVisible = warning is not null;
+            add.IsEnabled = picked.Count > 0 && (warning is null || route == RouteTarget.Direct);
+        }
+        Check();
 
         void Show()
         {
-            var shown = (apps ?? []).Where(a => !a.RuleValues.All(existing.Contains) && a.Name.Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToList();
+            var shown = (apps ?? []).Where(a => (!runningOnly || a.Running) && !a.RuleValues.All(existing.Contains) &&
+                (a.Name.Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase) || Path.GetFileName(a.Path).Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase))).ToList();
             list.Children.Clear();
             if (shown.Count == 0) list.Children.Add(FormRow(apps is null ? L("Looking for apps…") : L("No app with this name")));
             foreach (var app in shown)
@@ -279,11 +359,11 @@ public static class AppPicker
                 if (list.Children.Count > 0) list.Children.Add(Divider(iconInset: true));
                 var mark = new ContentControl { Content = CheckMark(picked.Contains(app.Path)), Focusable = false };
                 Control icon = InstalledApps.Icon(app.Path) is { } picture ? new Image { Source = picture, Width = 22, Height = 22 } : IconTile("filled/apps", Th.Gray);
-                list.Children.Add(new Tap(Row(10, icon, Text(app.Name).Grow(), mark), () =>
+                list.Children.Add(new Tap(Row(10, icon, Text(app.Name).Grow(), app.Running ? Sub(L("Open now")) : null, mark), () =>
                 {
                     if (!picked.Remove(app.Path)) picked.Add(app.Path);
                     mark.Content = CheckMark(picked.Contains(app.Path));
-                    add.IsEnabled = picked.Count > 0;
+                    Check();
                 }, 0, new(12, 8)) { HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch, Dims = false }
                     .Fills(Th.Clear, Th.Fill4, Th.Fill3).Tip(app.Path).Named(app.Name));
             }
@@ -293,24 +373,33 @@ public static class AppPicker
         {
             var sandbox = Model.IsSandbox;
             var found = await Task.Run(() => InstalledApps.Scan(sandbox));
-            apps = [.. apps ?? [], .. found.Where(f => apps?.Any(a => a.Path == f.Path) != true)];
+            apps = [.. apps ?? [], .. found.Where(f => apps?.Any(a => a.Path.Equals(f.Path, StringComparison.OrdinalIgnoreCase)) != true)];
             Show();
         }
         var input = Input("", L("Find an app"), t => { search = t; Show(); }).Named(L("Find an app"));
         Show();
         Load();
         input.AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => input.Focus());
-        return Shell.Sheet(L("Add App"), null, V(12, Framed(input, new Icon("outline/search", 14, Th.Label2)),
-            new Border { Background = Th.Fill4, CornerRadius = new(12), ClipToBounds = true, Height = 300, Child = new ScrollViewer { Content = list } }),
+        return Shell.Sheet(L("Add App"), null, V(10,
+            routing ? Row(8, Text(L("Route")).Grow(), Segments(() => route,
+                [.. Routes.Select(r => (r, RulesView.RouteName(r)))], r => { route = r; Check(); Model.Notify(); })) : null,
+            routing ? note : null,
+            routing ? Sub(L("A rule covers every program in the folder of the app."), true) : null,
+            Row(8, Framed(input, new Icon("outline/search", 14, Th.Label2)).Grow(),
+                Segments(() => runningOnly, [(false, L("All apps")), (true, L("Running"))],
+                    on => { runningOnly = on; Show(); Model.Notify(); })),
+            new Border { Background = Th.Fill4, CornerRadius = new(12), ClipToBounds = true, Height = routing ? 230 : 300, Child = new ScrollViewer { Content = list } }),
             Capsule(L("Other…"), async () =>
             {
                 // A program outside the usual places.
                 if (await Desktop.PickFile(L("Add App"), "*.exe") is not { } path) return;
                 if (apps?.Any(a => a.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) != true) apps = [InstalledApps.Target(path), .. apps ?? []];
                 picked.Add(apps!.First(a => a.Path.Equals(path, StringComparison.OrdinalIgnoreCase)).Path);
-                add.IsEnabled = true;
+                runningOnly = false;
+                Check();
+                Model.Notify();
                 input.Text = "";
                 Show();
-            }), Spacer(), Capsule(L("Cancel"), close), add);
+            }), Spacer(), count, Capsule(L("Cancel"), close), add);
     });
 }

@@ -227,7 +227,11 @@ public sealed partial class AppModel
     public void DeleteRuleSet(Guid id)
     {
         if (OpenRuleSetId == id) OpenRuleSetId = null;
-        Edit(d => d.Routing.RuleSets.RemoveAll(s => s.Id == id));
+        Edit(d =>
+        {
+            d.Routing.RuleSets.RemoveAll(s => s.Id == id);
+            if (d.Routing.AppRouteSetId == id) d.Routing.AppRouteSetId = null;
+        });
     }
 
     public void ConfirmDeleteRuleSet(RuleSet s) => Alert = new(LF($"Delete “{s.Name}”?"),

@@ -17,13 +17,12 @@ public struct AppTarget: Hashable, Identifiable, Sendable {
     /// What a rule for this app matches: every program inside the bundle. Safari
     /// loads pages in a system process outside its bundle, so that one is added.
     public var ruleValues: [String] {
-        if isSafari {
-            return [Self.webKitPattern, #"^/(System/Cryptexes/App/System/)?Applications/Safari\.app/"#]
-        }
+        if isSafari { return Self.safariPatterns }
         return ["^" + Self.escape(path) + "/"]
     }
 
     static let webKitPattern = #"^/System/.*/com\.apple\.WebKit\.Networking$"#
+    static let safariPatterns = [webKitPattern, #"^/(System/Cryptexes/App/System/)?Applications/Safari\.app/"#]
 
     /// Escapes for a regular expression both Go (sing-box) and Foundation read alike.
     static func escape(_ s: String) -> String {
@@ -40,6 +39,14 @@ public struct AppTarget: Hashable, Identifiable, Sendable {
         let plain = v.hasPrefix("^") ? String(v.dropFirst()).replacingOccurrences(of: "\\", with: "") : v
         if let app = plain.split(separator: "/").last(where: { $0.hasSuffix(".app") }) { return String(app.dropLast(4)) }
         return (plain as NSString).lastPathComponent
+    }
+}
+
+extension Rule {
+    /// Group and site-specific rules belong in the full editor. Safari alone uses two patterns.
+    public var isSingleAppRoute: Bool {
+        isEnabled && kind == .app && sites.isEmpty && route != .block &&
+            (values.count == 1 || values == AppTarget.safariPatterns)
     }
 }
 

@@ -1,14 +1,20 @@
-## What's new in 2.7.4
+### [⬇ Скачать для Windows](https://github.com/sstt3lla/bubble-zip/releases/download/v2.7.5/Bubble-Zip-2.7.5-x64.exe)
 
-- The IP score can be trusted: one address always has one score, a service that did not answer no longer changes it, and a rented address range no longer loses points for the country it is registered in
-- “Check Again” always works: for every proxy and every VPN server, in use or not. It ends with a score or with the reason. The details always open below the score
-- VPN servers: “Selection” has Auto (fastest), Auto (cleanest) and Manual; to use a server, click it in the list. One check mark in all lists
-- Passwords, addresses and links are shown right in their field. Screenshots and screen sharing still do not see them
-- The mode “Mixed” is now called “Split”: the rules decide what goes through the proxy and what through the VPN
-- Setup Assistant is one step shorter and also fits those who have only a VPN
-- The bubble on Home blinks, looks around and breathes now and then
-- Settings are tidier, the window is taller (540 × 675), “Auto” instead of “Automatic”
+Windows 10 (1809 и новее) и Windows 11
+
+### [⬇ Скачать для Mac](https://github.com/sstt3lla/bubble-zip/releases/download/v2.7.5/Bubble-Zip-2.7.5.pkg)
+
+macOS 26 и новее, Apple Silicon и Intel
+
+Для ноутбука с Windows на процессоре ARM нужен [другой файл](https://github.com/sstt3lla/bubble-zip/releases/download/v2.7.5/Bubble-Zip-2.7.5-arm64.exe). Если система не даёт открыть установщик, помогут [подсказки для Windows](https://github.com/sstt3lla/bubble-zip/blob/main/windows/INSTALL.md) и [для Mac](https://github.com/sstt3lla/bubble-zip/blob/main/README.md).
+
+## What's new in 2.7.5
+
+- Bubble Zip for Windows 10 and 11: the same app, with its own protection, updates and a setup that moves the old script version over
+- Send any app its own way: Rules → Add App, pick running or installed apps and choose Proxy, VPN or Direct
+- If the VPN or proxy chosen for an app is gone, that app is blocked and does not go out with your real address
+- VPN servers: Auto shows how many servers it uses, and servers with the same name can be ticked one by one
+- Rules that mix a program name and a chosen app now work on the Mac
 
 ### Package
-- Universal installer for macOS 26 and later (Apple Silicon and Intel)
 - Everything is inside: sing-box 1.14.9, Xray-core 26.11.9 and the rule databases. Nothing to download after installing

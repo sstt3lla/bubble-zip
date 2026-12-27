@@ -88,6 +88,8 @@ public sealed class VpnSubscription
     public bool IsEnabled { get; set; } = true;
     /// <summary>Names of servers left out of Auto. Names, because the ids change when the subscription updates.</summary>
     public List<string> AutoExcluded { get; set; } = [];
+    // Only same-name siblings need IDs. ReplaceServers remaps these on refresh.
+    public List<string> AutoExcludedIds { get; set; } = [];
     /// <summary>Auto goes by the IP score, not the speed.</summary>
     public bool PrefersCleanest { get; set; }
 
@@ -107,8 +109,12 @@ public sealed class VpnSubscription
     {
         get
         {
-            var allowed = SupportedServers.Where(s => !AutoExcluded.Contains(s.Name)).ToList();
-            return allowed.Count == 0 ? SupportedServers : allowed;
+            var supported = SupportedServers;
+            if (AutoExcluded.Count == 0 && AutoExcludedIds.Count == 0) return supported;
+            var names = AutoExcluded.ToHashSet();
+            var ids = AutoExcludedIds.ToHashSet();
+            var allowed = supported.Where(s => !names.Contains(s.Name) && !ids.Contains(s.Id)).ToList();
+            return allowed.Count == 0 ? supported : allowed;
         }
     }
     [JsonIgnore] public bool ChoosesCleanest => IsAutomaticSelection && PrefersCleanest;
@@ -136,6 +142,7 @@ public sealed class VpnSubscription
         foreach (var old in Servers) Take(old, s => Same(old, s));
         if (SelectedServer is { } pinned)
             SelectedServer = moved.TryGetValue(pinned, out var id) && fresh.Any(s => s.Id == id && s.IsSupported) ? id : null;
+        AutoExcludedIds = AutoExcludedIds.Where(moved.ContainsKey).Select(id => moved[id]).ToList();
         Servers = fresh;
         return moved;
     }
@@ -143,9 +150,27 @@ public sealed class VpnSubscription
     /// <summary>False when nothing changed: the last automatic server cannot be excluded.</summary>
     public bool SetAutomatic(bool allowed, VpnServer server)
     {
-        if (allowed) { AutoExcluded.RemoveAll(n => n == server.Name); return true; }
-        if (!AutomaticServers.Any(s => s.Name != server.Name)) return false;
-        if (!AutoExcluded.Contains(server.Name)) AutoExcluded.Add(server.Name);
+        var supported = SupportedServers;
+        var pool = AutomaticServers;
+        if (!supported.Any(s => s.Id == server.Id && s.Name == server.Name) ||
+            (!allowed && !pool.Any(s => s.Id != server.Id))) return false;
+        // A refresh may have left every surviving server excluded. Start from
+        // the pool actually shown, preserving exclusions for absent servers.
+        if (pool.Count == supported.Count)
+        {
+            AutoExcluded.RemoveAll(n => supported.Any(s => s.Name == n));
+            AutoExcludedIds.RemoveAll(id => supported.Any(s => s.Id == id));
+        }
+        var siblings = supported.Where(s => s.Name == server.Name && s.Id != server.Id).ToList();
+        if (AutoExcluded.Remove(server.Name))
+            foreach (var other in siblings)
+                if (!AutoExcludedIds.Contains(other.Id)) AutoExcludedIds.Add(other.Id);
+        AutoExcludedIds.RemoveAll(id => id == server.Id);
+        if (!allowed)
+        {
+            if (siblings.Count == 0) AutoExcluded.Add(server.Name);
+            else AutoExcludedIds.Add(server.Id);
+        }
         return true;
     }
 }
@@ -164,6 +189,9 @@ public sealed class Rule
     public List<string> Sites { get; set; } = [];
     public RouteTarget Route { get; set; }
     public bool IsEnabled { get; set; } = true;
+
+    [JsonIgnore] public bool IsSingleAppRoute => IsEnabled && Kind == MatchKind.App &&
+        Sites.Count == 0 && Values.Count == 1 && Route != RouteTarget.Block;
 }
 
 public sealed class RemotePreset
@@ -193,6 +221,35 @@ public sealed class RoutingSettings
     public bool LocalNetworkDirect { get; set; } = true;
     public bool BlockQuic { get; set; } = true;
     public List<RuleSet> RuleSets { get; set; } = [];
+    // Points to an ordinary, visible preset. No separate routing order.
+    public Guid? AppRouteSetId { get; set; }
+    [JsonIgnore] public RuleSet? AppRouteSet => RuleSets.FirstOrDefault(s => s.Id == AppRouteSetId && s.IsOwn);
+
+    internal bool MissingAppRoute(RuleSet set, Rule rule, bool hasProxy, bool hasVpn) =>
+        set.Id == AppRouteSetId && rule.Kind == MatchKind.App &&
+        ((rule.Route == RouteTarget.Proxy && !hasProxy) || (rule.Route == RouteTarget.Vpn && !hasVpn));
+
+    public void RouteApps(IEnumerable<AppTarget> apps, RouteTarget route, string presetName)
+    {
+        if (AppRouteSet is { IsEnabled: false }) return;
+        foreach (var app in apps)
+        {
+            var set = AppRouteSet;
+            if (set is null)
+            {
+                set = new RuleSet { Name = presetName };
+                AppRouteSetId = set.Id;
+                RuleSets.Insert(0, set);
+            }
+            var values = app.RuleValues;
+            var rule = set.Rules.FirstOrDefault(r => r.Kind == MatchKind.App && r.Sites.Count == 0 &&
+                r.Values.SequenceEqual(values, StringComparer.OrdinalIgnoreCase));
+            if (rule is null)
+                set.Rules.Insert(0, new Rule { Kind = MatchKind.App, Name = app.Name, Values = [.. values], Route = route });
+            else { rule.Route = route; rule.IsEnabled = true; }
+        }
+    }
+
     public bool PresetsAutoUpdate { get; set; } = true;
 }
 

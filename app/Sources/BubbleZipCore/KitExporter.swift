@@ -162,7 +162,7 @@ public struct KitExporter {
     }
 
     /// The kit's rule list for the Split mode: rule sets from top to bottom.
-    public static func kitRules(_ routing: RoutingSettings) -> [JSONValue] {
+    public static func kitRules(_ routing: RoutingSettings, hasProxy: Bool = true, hasVPN: Bool = true) -> [JSONValue] {
         var out: [JSONValue] = []
         for set in routing.ruleSets where set.isEnabled {
             if let remote = set.remote {
@@ -175,6 +175,9 @@ public struct KitExporter {
                 ])
             } else {
                 for rule in set.rules where rule.isEnabled {
+                    // An explicit app route must not fall through to Direct if its connection disappears.
+                    var rule = rule
+                    if routing.missingAppRoute(set, rule, hasProxy: hasProxy, hasVPN: hasVPN) { rule.route = .block }
                     if let item = kitRule(rule, comment: "\(set.name): \(rule.name)") { out.append(item) }
                 }
             }
@@ -206,6 +209,7 @@ public struct KitExporter {
             let stored = (try? secrets.get(vpn.outboundsSecretKey)).flatMap { try? JSONValue.parse(Data($0.utf8)) }
             var tags: [String] = []
             var automatic: [String] = []
+            let eligible = Set(vpn.automaticServers.map(\.id))
             for server in vpn.supportedServers {
                 guard let outbound = stored?[server.id], case .object(var ob) = outbound else { continue }
                 if XrayBridge.carries(outbound) {
@@ -216,10 +220,12 @@ public struct KitExporter {
                     proxies.append((server.id, .object(ob)))
                 }
                 tags.append(server.id)
-                if vpn.isAutomatic(server) { automatic.append(server.id) }
+                if eligible.contains(server.id) { automatic.append(server.id) }
             }
-            if automatic.isEmpty { automatic = tags }
-            if !tags.isEmpty {
+            // Missing connection data must never put a manual-only server back into Auto.
+            let pinned: String?
+            if case .server(let id) = vpn.selection, tags.contains(id) { pinned = id } else { pinned = nil }
+            if !automatic.isEmpty {
                 // Fastest server, tested against web.telegram.org as in the kit.
                 proxies.append((Self.vpnFastestTag, [
                     "enabled": true,
@@ -229,16 +235,17 @@ public struct KitExporter {
                     "interval": "2m",
                     "tolerance": 150,
                 ]))
-                var preferred = Self.vpnFastestTag
-                if case .server(let id) = vpn.selection, tags.contains(id) { preferred = id }
+                tags.insert(Self.vpnFastestTag, at: 0)
+            }
+            if !automatic.isEmpty || pinned != nil {
                 // A selector on top lets the app switch servers live through the Clash API.
                 // Neither group drops open connections: a switch nobody asked for must not break
                 // a download. When the user picks a server, the app closes them itself.
                 proxies.append((Self.vpnTag, [
                     "enabled": true,
                     "type": "selector",
-                    "outbounds": .array(([Self.vpnFastestTag] + tags).map(JSONValue.string)),
-                    "default": .string(preferred),
+                    "outbounds": .array(tags.map(JSONValue.string)),
+                    "default": .string(pinned ?? Self.vpnFastestTag),
                 ]))
             } else if mode == .vpn {
                 throw ExportError.noServers
@@ -260,7 +267,7 @@ public struct KitExporter {
             defaultOutbound = Self.outboundTag(data.routing.defaultRoute)
             if defaultOutbound == Self.proxyTag, !hasProxy { throw ExportError.noProxy }
             if defaultOutbound == Self.vpnTag, !hasVPN { throw ExportError.noVPN }
-            rules = Self.kitRules(data.routing)
+            rules = Self.kitRules(data.routing, hasProxy: hasProxy, hasVPN: hasVPN)
         }
         // A pause closes the proxy's traffic instead of letting it out directly.
         // What goes through the VPN or directly keeps working. The proxy outbound

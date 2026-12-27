@@ -74,6 +74,45 @@ public class AppModelTests
     });
 
     [Fact]
+    public void AutoKeepsItsLastServerAndLetsTheUserReplaceIt() => Check("vpn", async (m, e) =>
+    {
+        var vpn = m.Data.ActiveVpn!;
+        var servers = vpn.SupportedServers;
+        foreach (var server in servers) m.SetAutomatic(false, server, vpn.Id);
+        Assert.Equal(servers.Last().Id, Assert.Single(vpn.AutomaticServers).Id);
+        Assert.Equal("At least one server must stay", m.Alert?.Title);
+        m.Alert = null;
+        m.SetAutomatic(true, servers.First(), vpn.Id);
+        m.SetAutomatic(false, servers.Last(), vpn.Id);
+        Assert.Equal(servers.First().Id, Assert.Single(vpn.AutomaticServers).Id);
+        Assert.True(vpn.IsAutomaticSelection);
+        Assert.Null(m.Alert);
+        await m.ApplyNow();
+        Assert.Null(m.LastError);
+    });
+
+    [Fact]
+    public void RemovingAnAppRouteRestoresTheOriginalPreset() => Check("demo", async (m, e) =>
+    {
+        var app = new AppTarget(@"C:\Program Files\Telegram Desktop\Telegram.exe", "Telegram");
+        RouteTarget Route() => new RouteExplainer(m.Data).Explain(new(Process: app.Path)).Route;
+        Assert.Equal(RouteTarget.Vpn, Route());
+        m.Edit(d => d.Routing.RouteApps([app], RouteTarget.Proxy, "Apps"));
+        await m.ApplyNow();
+        Assert.Null(m.LastError);
+        Assert.True(Did(e, "config applied") > 0);
+        Assert.Equal(RouteTarget.Proxy, Route());
+        var set = m.Data.Routing.AppRouteSet!;
+        m.DeleteRule(Assert.Single(set.Rules).Id, set.Id);
+        Assert.Equal(RouteTarget.Vpn, Route());
+        m.DeleteRuleSet(set.Id);
+        Assert.Null(m.Data.Routing.AppRouteSetId);
+        await m.ApplyNow();
+        Assert.Null(m.LastError);
+        Assert.Equal(RouteTarget.Vpn, Route());
+    });
+
+    [Fact]
     public void TheLastOfTwoQuickChoicesWins() => Check("vpn", async (m, e) =>
     {
         var vpn = m.Data.ActiveVpn!;
