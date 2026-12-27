@@ -5,7 +5,9 @@
 set -euo pipefail
 LIMIT="${BZ_TEST_LIMIT:-240}"
 SDKROOT="$(xcrun --show-sdk-path)"; export SDKROOT
-swift test --skip-build --filter "^$1\\." &
+# One at a time: some tests block their thread (a socket, a child process), and the runner
+# has only three. Three of them together leave nobody to answer, and all wait forever.
+swift test --skip-build --no-parallel --filter "^$1\\." &
 TESTS=$!
 for ((i = 0; i < LIMIT; i++)); do
     kill -0 "${TESTS}" 2>/dev/null || { wait "${TESTS}"; exit; }
