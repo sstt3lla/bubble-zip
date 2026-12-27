@@ -44,7 +44,7 @@ jobs:
       - name: Run unit tests
         run: |
           cd app
-          SDKROOT="$(xcrun --show-sdk-path)" swift test
+          SDKROOT="$(xcrun --show-sdk-path)" swift test --no-parallel
 
       - name: Resolve version
         id: meta
