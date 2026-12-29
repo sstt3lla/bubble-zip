@@ -201,6 +201,13 @@ extension AppModel {
         }
     }
 
+    /// A choice made in the window. Choosing inside a subscription also starts using it:
+    /// otherwise the check mark moves and the traffic stays on the other subscription.
+    func pickServer(_ selection: ServerSelection, cleanest: Bool = false, in subscriptionID: UUID) {
+        selectServer(selection, cleanest: cleanest, in: subscriptionID)
+        if data.activeVPNID != subscriptionID { useVPN(subscriptionID) }
+    }
+
     /// Lets Auto use a server, or keeps it out. The server can
     /// still be chosen by hand. The last automatic server stays in.
     func setAutomatic(_ allowed: Bool, server: VPNServer, in subscriptionID: UUID) {

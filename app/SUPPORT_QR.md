@@ -9,6 +9,10 @@ Follow these rules when you add a currency or change a code. Data: `Sources/Bubb
 3. Add `amountURI` only if the link has been tried on a real phone and opens the right coin, network, address and amount. Without it the window offers "Custom" only.
 4. Run the tests, then scan each code with a phone before release.
 
+## Payment by card
+
+`cardURL` in the same file is a page that opens in the browser. It has its own button under the card and no code: the code always holds an address. Without `cardURL` there is no button.
+
 ## Names
 
 `SYMBOL(NETWORK)`, no spaces: `USDT(TRC-20)`, `USDC(Solana)`, `ETH(Arbitrum)`. A coin on its own chain is just the symbol: `BTC`, `TON`. The app builds the name; it is not written in the file.

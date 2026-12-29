@@ -70,7 +70,7 @@ public static class ConnectionsView
         var active = s.Id == Model.Data.ActiveVpnId;
         var busy = Model.Busy.Contains($"sub-{s.Id}");
         yield return FormRow(() => s.Name, () => Subtitle(s), "filled/shield-lock", s.IsEnabled ? Th.Purple : Th.Gray,
-            H(8, busy ? new Spinner() : null, active ? CheckMark().Named(L("Active")) : null, Chevron(expanded)), dimmed: !s.IsEnabled,
+            H(8, busy ? new Spinner() : null, active ? CheckMark().Named(L("Active")) : s.IsEnabled ? Capsule(L("Use"), () => Model.UseVpn(s.Id)).Tip(LF($"Use {s.Name}")) : null, Chevron(expanded)), dimmed: !s.IsEnabled,
             tag: active && Model.VpnScoreTarget is { } t ? ScoreView.Button(t) : null,
             action: () => { if (!Model.ExpandedSubscriptions.Remove(s.Id)) Model.ExpandedSubscriptions.Add(s.Id); Model.Notify(); })
             .Menu(() =>
@@ -114,10 +114,10 @@ public static class ConnectionsView
         Choice Now() => s.SelectedServer is not null ? Choice.Manual : s.ChoosesCleanest ? Choice.Cleanest : Choice.Fastest;
         void Choose(Choice c)
         {
-            if (c != Choice.Manual) { _ = Model.SelectServer(null, c == Choice.Cleanest, s.Id); return; }
+            if (c != Choice.Manual) { _ = Model.PickServer(null, c == Choice.Cleanest, s.Id); return; }
             // Nothing changes for the traffic: the server in use now stays.
             var now = s.Id == Model.Data.ActiveVpnId ? Model.ActiveVpnServerId : null;
-            if (s.SelectedServer is null && (now ?? (s.AutomaticServers.FirstOrDefault() ?? s.SupportedServers.FirstOrDefault())?.Id) is { } id) _ = Model.SelectServer(id, false, s.Id);
+            if (s.SelectedServer is null && (now ?? (s.AutomaticServers.FirstOrDefault() ?? s.SupportedServers.FirstOrDefault())?.Id) is { } id) _ = Model.PickServer(id, false, s.Id);
         }
         var note = Now() switch { Choice.Manual => L("Click a server in the list to use it"), Choice.Cleanest => CleanestNote(s), _ => L("Check servers for Auto. Click a name to select it manually.") };
         return FormRow(L("Selection"), note, accessory: Picker(Now, () => [(Choice.Fastest, L("Auto (fastest)")), (Choice.Cleanest, L("Auto (cleanest)")), (Choice.Manual, L("Manual"))], Choose, L("Selection")));
@@ -146,16 +146,16 @@ public static class ConnectionsView
             .With(t => { t.Width = 34; t.Height = 34; }) : current ? CheckMark().Named(L("Active")) : null;
         var name = H(10, Text(server.Name).With(t => t.MaxWidth = 170), auto && !included ? Sub(L("Manual only")) : null, ScoreView.Button(target));
         var row = Row(10, name.Align(HorizontalAlignment.Left).Grow(), badge, inUse ? Latency(() => Model.Latency.TryGetValue(server.Id, out var l) ? l : null) : null, mark).With(g => g.MinHeight = 20);
-        return new Tap(row, () => _ = Model.SelectServer(server.Id, false, s.Id), 0, auto ? new(12, 4, 4, 4) : new(12, 11))
+        return new Tap(row, () => _ = Model.PickServer(server.Id, false, s.Id), 0, auto ? new(12, 4, 4, 4) : new(12, 11))
         {
             HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch, Dims = false,
         }.Fills(Th.Clear, Th.Fill4, Th.Fill3).Named(server.Name).Menu(() =>
         [
-            new(LF($"Use {server.Name}"), () => _ = Model.SelectServer(server.Id, false, s.Id)),
+            new(LF($"Use {server.Name}"), () => _ = Model.PickServer(server.Id, false, s.Id)),
             new(L("Check IP Score"), () => _ = Model.CheckIpScore(target)),
             MenuEntry.Line,
-            new(L("Auto (fastest)"), () => _ = Model.SelectServer(null, false, s.Id)),
-            new(L("Auto (cleanest)"), () => _ = Model.SelectServer(null, true, s.Id)),
+            new(L("Auto (fastest)"), () => _ = Model.PickServer(null, false, s.Id)),
+            new(L("Auto (cleanest)"), () => _ = Model.PickServer(null, true, s.Id)),
             MenuEntry.Line,
             new(L("Include in Auto"), () => Model.SetAutomatic(!included, server, s.Id), Checked: included),
         ]);

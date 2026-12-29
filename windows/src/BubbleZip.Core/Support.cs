@@ -4,7 +4,7 @@ namespace BubbleZip.Core;
 
 /// <summary>What the Support window offers (`support.json`, one file for Mac and Windows) and the QR
 /// codes it shows. The rules for both are in `app/SUPPORT_QR.md`.</summary>
-public sealed record SupportConfig(string Title, string Message, int[] AmountsUSD, int? DefaultAmountUSD, SupportCurrency[] Currencies)
+public sealed record SupportConfig(string Title, string Message, int[] AmountsUSD, int? DefaultAmountUSD, SupportCurrency[] Currencies, string? CardURL = null)
 {
     static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true };
     public static SupportConfig Parse(string json) => JsonSerializer.Deserialize<SupportConfig>(json, Options)!;

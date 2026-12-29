@@ -197,6 +197,15 @@ public sealed partial class AppModel
         if (sub.ChoosesCleanest) await RefreshIpScores();
     }
 
+    /// <summary>A choice made in the window. Choosing inside a subscription also starts using it: otherwise the
+    /// check mark moves and the traffic stays on the other subscription.</summary>
+    public Task PickServer(string? server, bool cleanest, Guid subscription)
+    {
+        var chosen = SelectServer(server, cleanest, subscription);
+        if (Data.ActiveVpnId != subscription) UseVpn(subscription);
+        return chosen;
+    }
+
     /// <summary>Lets Auto use a server, or keeps it out. The server can still be chosen by hand. The last automatic server stays in.</summary>
     public void SetAutomatic(bool allowed, VpnServer server, Guid subscription) => Edit(d =>
     {

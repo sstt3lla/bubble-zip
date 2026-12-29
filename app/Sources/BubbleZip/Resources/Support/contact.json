@@ -1,0 +1,5 @@
+{
+  "_readme": "Help → Contact support. The bot name without @. An empty value hides its button; release.sh refuses to release with an empty value.",
+  "telegramBot": "",
+  "email": ""
+}

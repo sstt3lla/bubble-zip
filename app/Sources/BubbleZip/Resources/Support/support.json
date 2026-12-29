@@ -1,7 +1,7 @@
 {
   "_readme": "Support window. Rules for currencies, names, icons and QR codes: app/SUPPORT_QR.md. The app reads this file at launch.",
   "title": "Support Bubble Zip",
-  "message": "Bubble Zip is free. If it helps you, you can support its development with crypto.",
+  "message": "Bubble Zip is free. If it helps you, you can support its development by card or with crypto.",
   "amountsUSD": [
     5,
     10,
@@ -16,6 +16,47 @@
       "address": "TAfimtp7Sgmp3vRuFkSueodFGbK6xhz5YE",
       "amountURI": "https://link.trustwallet.com/send?asset=c195_tTR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&address={address}&amount={amount}",
       "amountWallet": "Trust Wallet"
+    },
+    {
+      "symbol": "USDT",
+      "network": "ton",
+      "address": "UQAmO6VoV71dGuF6hyOuHZDQlmLFi7KQ2gyi8rYAdZ5vZ4jB"
+    },
+    {
+      "symbol": "USDT",
+      "network": "bsc",
+      "address": "0xfbcb5bf36fb610c653021009e7d45cbefd7243bb"
+    },
+    {
+      "symbol": "USDT",
+      "network": "solana",
+      "address": "31ohknf73ozrrwDmwUGbKkC1EjXg6iaaEmAArQmxXDWG"
+    },
+    {
+      "symbol": "USDC",
+      "network": "solana",
+      "address": "31ohknf73ozrrwDmwUGbKkC1EjXg6iaaEmAArQmxXDWG"
+    },
+    {
+      "symbol": "USDC",
+      "network": "base",
+      "address": "0xfbcb5bf36fb610c653021009e7d45cbefd7243bb"
+    },
+    {
+      "symbol": "TON",
+      "network": "ton",
+      "address": "UQAmO6VoV71dGuF6hyOuHZDQlmLFi7KQ2gyi8rYAdZ5vZ4jB"
+    },
+    {
+      "symbol": "SOL",
+      "network": "solana",
+      "address": "31ohknf73ozrrwDmwUGbKkC1EjXg6iaaEmAArQmxXDWG"
+    },
+    {
+      "symbol": "ETH",
+      "network": "ethereum",
+      "address": "0xfbcb5bf36fb610c653021009e7d45cbefd7243bb"
     }
-  ]
+  ],
+  "cardURL": "https://t.me/tribute/app?startapp=dXNs"
 }

@@ -19,6 +19,11 @@ for f in "${NOTES}" README.md; do # the download links at the top
         grep -qF "/releases/download/v${VERSION}/Bubble-Zip-${VERSION}${end})" "${f}" || die "${f} has no link to Bubble-Zip-${VERSION}${end}"
     done
 done
+python3 - <<'PY' || die "contact.json has no bot or no email: Help → Contact support would be incomplete"
+import json, sys
+c = json.load(open("app/Sources/BubbleZip/Resources/Support/contact.json"))
+sys.exit(0 if c["telegramBot"] and c["email"] else 1)
+PY
 [ "$(cat VERSION)" = "${VERSION}" ] || die "the file VERSION says $(cat VERSION), not ${VERSION}"
 
 if [ "${2:-}" != "--build-only" ]; then

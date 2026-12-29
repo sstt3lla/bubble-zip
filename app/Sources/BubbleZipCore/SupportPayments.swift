@@ -49,6 +49,8 @@ public struct SupportConfig: Decodable, Sendable {
     public var amountsUSD: [Int]
     public var defaultAmountUSD: Int?
     public var currencies: [Currency]
+    /// Payment by card, a page in the browser. No code: it is a link, not an address.
+    public var cardURL: URL?
 
     public init(title: String, message: String, amountsUSD: [Int], defaultAmountUSD: Int?, currencies: [Currency]) {
         self.title = title
@@ -68,6 +70,10 @@ public enum SupportQR {
     }
 
     public static func grid(_ text: String, version: Int) -> [[Bool]]? { QREncoder.grid(text, version: version) }
+    /// The smallest grid that holds the text.
+    public static func grid(_ text: String) -> [[Bool]]? {
+        QREncoder.version(forBytes: text.utf8.count).flatMap { QREncoder.grid(text, version: $0) }
+    }
 
     /// The corner squares, 7 × 7 each, by their upper left module.
     public static func corners(_ n: Int) -> [(Int, Int)] { [(0, 0), (n - 7, 0), (0, n - 7)] }
