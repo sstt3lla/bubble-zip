@@ -126,10 +126,10 @@ public static class Parts
     // MARK: choices
 
     /// <summary>A trailing menu (`Main Proxy ⌃⌄`).</summary>
-    public static Control Picker<T>(Func<T> value, Func<IReadOnlyList<(T Value, string Title)>> options, Action<T> change, string name, double maxWidth = 210) where T : notnull
+    public static Control Picker<T>(Func<T> value, Func<IReadOnlyList<(T Value, string Title)>> options, Action<T> change, string name, double maxWidth = 210, string? caption = null) where T : notnull
     {
         string Title() => options().FirstOrDefault(o => o.Value.Equals(value())).Title ?? "";
-        var label = Text(Title, 13).With(t => t.MaxWidth = maxWidth);
+        var label = Text(() => caption ?? Title(), 13).With(t => t.MaxWidth = maxWidth);
         var tap = new Tap(H(5, label, new Icon("outline/selector", 12, Th.Label2)), null, 6, new(9, 3, 6, 3)) { Dims = false }.Fills(Th.Fill3, Th.Fill1, Th.Fill1).Named(name);
         tap.Click += (_, _) => ShowMenu(tap, [.. options().Select(o => new MenuEntry(o.Title, () => change(o.Value), Checked: o.Value.Equals(value())))]);
         return tap;

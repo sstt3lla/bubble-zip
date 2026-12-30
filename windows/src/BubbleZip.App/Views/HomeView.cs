@@ -101,7 +101,7 @@ public static class HomeView
             () => Model.Data.ActiveVpn is { } v ? string.Join(" · ", new[] { Model.CurrentServerName, v.IsAutomaticSelection ? L("Auto") : L("Manual") }.OfType<string>()) : L("Server link or subscription"),
             // With two or more: change over without leaving Home.
             Picker(() => Model.Data.ActiveVpnId ?? Guid.Empty,
-                () => [.. Model.Data.Subscriptions.Where(s => s.IsEnabled).Select(s => (s.Id, s.Name))], Model.UseVpn, L("Choose another VPN"), 80).VisibleWhen(() => Model.Data.Subscriptions.Count(s => s.IsEnabled) > 1));
+                () => [.. Model.Data.Subscriptions.Where(s => s.IsEnabled).Select(s => (s.Id, s.Name))], Model.UseVpn, L("Choose another VPN"), caption: L("Change")).VisibleWhen(() => Model.Data.Subscriptions.Count(s => s.IsEnabled) > 1));
         g.Children.Add(Card("filled/server", () => Model.Data.ActiveProxy is not null, Th.Blue, () => Model.Data.ActiveProxy?.Name ?? L("Add Proxy"),
             () => Model.Data.ActiveProxy is not { } p ? null : InUse().Proxy ? Model.LatencyOf(p.Id.ToString()) ?? LatencyState.Testing : LatencyState.NotInUse,
             () => Model.ProxyScoreTarget,
