@@ -240,12 +240,14 @@ struct ConnectionCards: View {
             let state: LatencyState = !inUse.vpn ? .notInUse : (model.latency["vpn"] ?? .testing)
             ConnectionCard(icon: "filled/shield-lock", tint: Theme.purple, title: v.name, latency: state,
                            score: model.vpnScoreTarget.map { ScoreInfo(report: model.ipScores[$0.key], checking: model.scoring.contains($0.key)) },
-                           subtitle: [model.currentServerName, mode].compactMap { $0 }.joined(separator: " · ")) {
+                           subtitle: [model.currentServerName, mode].compactMap { $0 }.joined(separator: " · "),
+                           choices: model.data.subscriptions.filter(\.isEnabled).map { .init(id: $0.id, name: $0.name) },
+                           chosen: v.id, choose: { model.useVPN($0) }) {
                 model.selectedTab = .connections
             }
         } else {
             ConnectionCard(icon: "filled/shield-lock", tint: Theme.gray, title: L("Add VPN"), latency: nil,
-                           subtitle: L("VLESS link or subscription")) { model.selectedTab = .connections }
+                           subtitle: L("Server link or subscription")) { model.selectedTab = .connections }
         }
     }
 }
@@ -262,22 +264,55 @@ struct ConnectionCard: View {
     let latency: LatencyState?
     var score: ScoreInfo? = nil
     let subtitle: String
+    /// With two or more the card gets a menu to change over without leaving Home.
+    var choices: [Choice] = []
+    var chosen: UUID? = nil
+    var choose: (UUID) -> Void = { _ in }
     let action: () -> Void
     @State private var hover = false
 
+    struct Choice: Identifiable {
+        let id: UUID
+        let name: String
+    }
+
     var body: some View {
+        card.overlay(alignment: .topTrailing) {
+            if choices.count > 1 {
+                Menu {
+                    Picker(L("VPN"), selection: Binding(get: { chosen }, set: { if let id = $0 { choose(id) } })) {
+                        ForEach(choices) { Text($0.name).tag(Optional($0.id)) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    Text(L("Change"))
+                }
+                .menuStyle(.button)
+                .controlSize(.small)
+                .fixedSize()
+                .padding(Theme.Pad.card)
+                .help(L("Choose another VPN"))
+            }
+        }
+    }
+
+    private var card: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: Theme.Gap.stackMd) {
                 HStack {
                     IconTile(icon: icon, tint: tint, size: .md)
                     Spacer()
-                    if let score { ScoreTag(report: score.report, checking: score.checking) }
-                    Icon("outline/chevron-right", size: 16).foregroundStyle(Theme.labelTertiary)
+                    if choices.count < 2 {
+                        if let score { ScoreTag(report: score.report, checking: score.checking) }
+                        Icon("outline/chevron-right", size: 16).foregroundStyle(Theme.labelTertiary)
+                    }
                 }
                 VStack(alignment: .leading, spacing: Theme.Gap.stackXxs) {
                     HStack(spacing: Theme.Gap.inlineMd) {
                         Text(title).font(Theme.Font.title3).foregroundStyle(Theme.labelPrimary).lineLimit(1)
                         if let latency { LatencyLabel(state: latency).fixedSize() }
+                        if choices.count > 1, let score { ScoreTag(report: score.report, checking: score.checking).fixedSize() }
                     }
                     Text(subtitle)
                         .font(Theme.Font.subheadline)

@@ -160,7 +160,6 @@
 "this build is not signed with a Developer ID" = "эта сборка без подписи Developer ID";
 "different team" = "другая команда разработчика";
 "Add Connection" = "Добавить подключение";
-"Paste a proxy address as your provider gave it, a VLESS link or a subscription link (a Happ link works too)." = "Вставь адрес прокси, как его дал продавец, ссылку VLESS или ссылку подписки (ссылка из Happ тоже подойдёт).";
 "Scan QR Code…" = "Считать QR-код…";
 "Cancel" = "Отмена";
 "Add" = "Добавить";
@@ -208,7 +207,6 @@
 "VPN Subscriptions" = "Подписки VPN";
 "Add Subscription…" = "Добавить подписку…";
 "No VPN yet" = "VPN пока нет";
-"Paste a VLESS link or a subscription URL" = "Вставь ссылку VLESS или адрес подписки";
 "Update Now" = "Обновить сейчас";
 "Collapse servers" = "Свернуть серверы";
 "Show servers" = "Показать серверы";
@@ -238,7 +236,6 @@
 "HTTP and SOCKS5 · this Mac only" = "HTTP и SOCKS5 · только этот Мак";
 "just now" = "только что";
 "Servers not supported" = "Серверы не поддерживаются";
-"sing-box cannot connect to these servers of %@. Ask your provider for VLESS over TCP, WebSocket or gRPC." = "sing-box не может подключиться к этим серверам: %@. Попроси у продавца VLESS через TCP, WebSocket или gRPC.";
 "Done" = "Готово";
 "Checking the address…" = "Проверяю адрес…";
 "The address is not checked yet. Open Connections and press the score." = "Адрес ещё не проверен. Открой подключения и нажми на оценку.";
@@ -276,7 +273,6 @@
 "Manual" = "Вручную";
 "Auto" = "Авто";
 "Add VPN" = "Добавить VPN";
-"VLESS link or subscription" = "Ссылка VLESS или подписка";
 "Opens Connections" = "Откроет подключения";
 "Traffic by Route" = "Трафик по маршрутам";
 "%@ · %@ apps" = "%@ · приложений: %@";
@@ -465,7 +461,6 @@
 "No per-app setup: browsers, apps and Terminal all follow" = "Приложения не надо настраивать по одному: браузеры, программы и Терминал идут сами";
 "Leak Protection" = "Защита от утечек";
 "Add Your First Connection" = "Добавь первое подключение";
-"Paste your proxy as the provider gave it, a VLESS link or a subscription link (a Happ link works too)." = "Вставь адрес прокси, как его дал продавец, ссылку VLESS или ссылку подписки (ссылка из Happ тоже подойдёт).";
 "Your Bubble Zip kit is on this Mac" = "На этом Маке уже есть набор Bubble Zip";
 "Import its proxy and VPN subscription instead of pasting them again." = "Перенеси его прокси и подписку VPN, чтобы не вставлять их заново.";
 "Import" = "Перенести";
@@ -589,7 +584,6 @@
 "There is no active proxy. Add one in Connections." = "Нет активного прокси. Добавь его в подключениях.";
 "There is no active VPN. Add a subscription in Connections." = "Нет активного VPN. Добавь подписку в подключениях.";
 "The active VPN has no working servers." = "У активного VPN нет рабочих серверов.";
-"VLESS server" = "Сервер VLESS";
 "VPN subscription" = "Подписка VPN";
 "Not recognized" = "Не распознано";
 "Paste a link" = "Вставь ссылку";
@@ -608,8 +602,6 @@
 "They use the xhttp transport over HTTP/3" = "Они работают через xhttp поверх HTTP/3";
 "The xhttp settings in the link cannot be read" = "Не удаётся прочитать настройки xhttp в ссылке";
 "They use the %@ transport" = "Они работают через транспорт %@";
-"The subscription has no vless:// servers" = "В подписке нет серверов vless://";
-"The subscription has %@ servers only. Bubble Zip supports VLESS: ask your provider for a VLESS subscription." = "В подписке только серверы %@. Bubble Zip работает с VLESS: попроси у продавца подписку VLESS.";
 "The server answered HTTP %@" = "Сервер ответил HTTP %@";
 "The rule database %@ is not inside the app, and download links are not active in this build yet." = "Базы правил %@ нет внутри приложения, а загрузка в этой сборке ещё не работает.";
 "Split" = "Раздельный";
@@ -780,3 +772,30 @@
 "In Split mode, open Rules and choose Add App. Select one or more apps and choose Proxy, VPN or Direct. Direct shows your real IP address. For a website, open a rule set and choose Add Rule." = "В раздельном режиме открой «Маршруты» и нажми «Добавить приложение». Выбери одно или несколько приложений и маршрут. Вариант «Напрямую» показывает твой настоящий IP-адрес. Для сайта открой набор правил и нажми «Добавить правило».";
 "Auto uses %@ of %@ servers" = "В «Авто» выбрано %@ из %@ серверов";
 "Check servers for Auto. Click a name to select it manually." = "Галочки меняют состав «Авто». Клик по названию выбирает сервер вручную.";
+
+/* VPN servers of every kind */
+"“%@” could not be turned on" = "Не получилось включить «%@»";
+"“%@” keeps working. Reason: %@" = "Продолжает работать «%@». Причина: %@";
+"Paste a proxy address as your provider gave it, a VPN server link or a subscription link (a Happ link works too)." = "Вставь адрес прокси, как его дал продавец, ссылку на сервер VPN или ссылку подписки (ссылка из Happ тоже подойдёт).";
+"Paste a server link or a subscription link" = "Вставь ссылку на сервер или ссылку подписки";
+"Not verified" = "Без проверки";
+"The provider turned off the certificate check, so this server cannot prove that it is the real one. Auto uses it only if you allow it." = "Продавец отключил проверку сертификата, поэтому сервер не может доказать, что он настоящий. «Авто» берёт его, только если ты разрешишь.";
+"Bubble Zip cannot connect to these servers of %@. The reason is under each name. The other servers work as usual." = "К этим серверам Bubble Zip подключиться не может: %@. Причина написана под каждым названием. Остальные серверы работают как обычно.";
+"Server link or subscription" = "Ссылка на сервер или подписка";
+"VPN" = "VPN";
+"Change" = "Сменить";
+"Choose another VPN" = "Выбрать другой VPN";
+"Paste your proxy as the provider gave it, a VPN server link or a subscription link (a Happ link works too)." = "Вставь адрес прокси, как его дал продавец, ссылку на сервер VPN или ссылку подписки (ссылка из Happ тоже подойдёт).";
+"%@ server" = "Сервер %@";
+"No VPN servers were found in the subscription" = "В подписке не нашлось серверов VPN";
+"The subscription has %@ servers only. Bubble Zip supports VLESS, VMess, Trojan, Shadowsocks and Hysteria2: ask your provider for one of these." = "В подписке только серверы %@. Bubble Zip работает с VLESS, VMess, Trojan, Shadowsocks и Hysteria2: попроси у продавца один из этих видов.";
+"This is a Clash subscription, and Bubble Zip cannot read this format yet. Ask your provider for a link for Happ or v2rayNG." = "Это подписка в формате Clash, его Bubble Zip пока не читает. Попроси у продавца ссылку для Happ или v2rayNG.";
+"The settings of this server do not fit: %@" = "Настройки этого сервера не подходят: %@";
+"%@ is not supported" = "%@ не поддерживается";
+"This %@ link is not complete" = "Ссылка %@ неполная";
+"They use the %@ plugin" = "Нужен плагин %@";
+"They use %@ security" = "Нужна защита %@";
+"They use the %@ obfuscation" = "Нужна маскировка %@";
+"They go through a chain of servers" = "Подключение идёт через цепочку серверов";
+"The server has no address" = "У сервера нет адреса";
+"They use the setting “%@”, which Bubble Zip does not know" = "Нужна настройка «%@», Bubble Zip её не знает";

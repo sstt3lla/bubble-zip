@@ -89,7 +89,7 @@ struct ConnectionsView: View {
     private var subscriptions: some View {
         FormSection(title: L("VPN Subscriptions"), actionTitle: L("Add Subscription…"), action: { addPrompt = .vpn }) {
             if model.data.subscriptions.isEmpty {
-                FormRow(title: L("No VPN yet"), subtitle: L("Paste a VLESS link or a subscription URL"))
+                FormRow(title: L("No VPN yet"), subtitle: L("Paste a server link or a subscription link"))
             }
             ForEach(Array(model.data.subscriptions.enumerated()), id: \.element.id) { i, s in
                 if i > 0 { RowDivider(iconInset: true) }
@@ -229,6 +229,10 @@ struct ConnectionsView: View {
             if auto && !included {
                 Text(L("Manual only")).font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
             }
+            if server.isUnverified == true {
+                Text(L("Not verified")).font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
+                    .help(L("The provider turned off the certificate check, so this server cannot prove that it is the real one. Auto uses it only if you allow it."))
+            }
             // Each server has its own exit address, so its own score (gray until measured).
             ScoreTagButton(target: target)
             Spacer()
@@ -309,7 +313,7 @@ struct UnsupportedServersSheet: View {
 
     var body: some View {
         SheetScaffold(title: L("Servers not supported"),
-                      message: L("sing-box cannot connect to these servers of \(subscription.name). Ask your provider for VLESS over TCP, WebSocket or gRPC.")) {
+                      message: L("Bubble Zip cannot connect to these servers of \(subscription.name). The reason is under each name. The other servers work as usual.")) {
             FormSection {
                 ForEach(Array(subscription.unsupportedServers.enumerated()), id: \.element.id) { i, s in
                     if i > 0 { RowDivider() }

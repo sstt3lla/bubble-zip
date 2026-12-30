@@ -143,7 +143,7 @@ extension AppModel {
         else if case .server = LinkParser.detect(link), let inner = LinkParser.unwrapClientLinkText(link) { stored = inner }
         try secrets.set(sub.urlSecretKey, stored)
         try secrets.set(sub.outboundsSecretKey, String(decoding: try JSONValue.object(parsed.outbounds).encoded(pretty: false), as: UTF8.self))
-        if sub.supportedServers.isEmpty { sub.isEnabled = true }
+        sub.keepUnverifiedOutOfAuto(sub.servers)
         data.subscriptions.append(sub)
         if data.activeVPNID == nil { data.activeVPNID = sub.id }
         expandedSubscriptions.insert(sub.id)
@@ -161,6 +161,8 @@ extension AppModel {
         defer { busy.remove("sub-\(id)") }
         do {
             let parsed = try await loadServers(from: link)
+            // An answer without one usable server must not take the working list away.
+            guard sub.supportedServers.isEmpty || parsed.servers.contains(where: \.isSupported) else { throw LinkError.noServers }
             let oldNames = Set(sub.servers.map(\.name))
             let oldOutbounds = ((try? secrets.get(sub.outboundsSecretKey)) ?? nil)
                 .flatMap { try? JSONValue.parse(Data($0.utf8)).objectValue } ?? [:]
@@ -169,6 +171,7 @@ extension AppModel {
             var updated = data.subscriptions[i]
             let old = updated.servers
             let moved = updated.replaceServers(parsed.servers, outbounds: parsed.outbounds, oldOutbounds: oldOutbounds)
+            updated.keepUnverifiedOutOfAuto(parsed.servers.filter { $0.isSupported && !oldNames.contains($0.name) })
             updated.lastUpdated = Date()
             data.subscriptions[i] = updated
             serversMoved(moved, from: old, in: id)

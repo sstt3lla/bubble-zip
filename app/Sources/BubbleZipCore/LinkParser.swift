@@ -306,7 +306,10 @@ public enum LinkParser {
         for (i, p) in parsed.enumerated() {
             let tag = slug(p.name, index: i + 1)
             servers.append(VPNServer(id: tag, name: p.name, isSupported: p.outbound != nil, unsupportedReason: p.outbound == nil ? p.unsupportedReason : nil))
-            if let ob = p.outbound { outbounds[tag] = XrayBridge.sealed(ob) }
+            if let ob = p.outbound {
+                outbounds[tag] = XrayBridge.sealed(ob)
+                if ob["tls"]?["insecure"]?.isTruthy == true { servers[i].isUnverified = true }
+            }
         }
         return (servers, outbounds)
     }

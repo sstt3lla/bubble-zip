@@ -25,9 +25,9 @@ struct AddConnectionSheet: View {
 
     var body: some View {
         SheetScaffold(title: L("Add Connection"),
-                      message: L("Paste a proxy address as your provider gave it, a VLESS link or a subscription link (a Happ link works too).")) {
+                      message: L("Paste a proxy address as your provider gave it, a VPN server link or a subscription link (a Happ link works too).")) {
             VStack(spacing: Theme.Gap.stackMd) {
-                LinkField(text: $link, prompt: kind == .vpn ? "https://…, happ://… or vless://…" : "user:password@host:port")
+                LinkField(text: $link, prompt: kind == .vpn ? "https://…, vless://…, trojan://…, hy2://…" : "user:password@host:port")
                 ConnectionPreview(link: link, scheme: $scheme, name: $name, nameEdited: $nameEdited, interval: $interval, state: $preview)
                 if let error {
                     Text(error).font(Theme.Font.callout).foregroundStyle(Theme.red)
@@ -304,7 +304,7 @@ struct EditSubscriptionSheet: View {
 
     var body: some View {
         SheetScaffold(title: subscription.kind == .single ? L("Edit VPN Server") : L("Edit Subscription")) {
-            LinkField(text: $link, prompt: "https://… or vless://…")
+            LinkField(text: $link, prompt: "https://…, vless://…, trojan://…, hy2://…")
             FormSection {
                 FormRow(title: L("Name")) {
                     TextField("", text: $subscription.name).textFieldStyle(.plain).multilineTextAlignment(.trailing)

@@ -136,7 +136,7 @@ struct SetupAssistantView: View {
     private var connect: some View {
         VStack(spacing: Theme.Gap.stackLg) {
             IconTile(icon: "filled/server", tint: Theme.blue, size: .md)
-            title(L("Add Your First Connection"), L("Paste your proxy as the provider gave it, a VLESS link or a subscription link (a Happ link works too)."))
+            title(L("Add Your First Connection"), L("Paste your proxy as the provider gave it, a VPN server link or a subscription link (a Happ link works too)."))
             if let kit = kitWithConnections, !kitImported {
                 IssueBannerView(issue: Issue(id: "kit", severity: .info, title: L("Your Bubble Zip kit is on this Mac"),
                                              message: L("Import its proxy and VPN subscription instead of pasting them again."),
