@@ -352,7 +352,7 @@ struct SetupAssistantView: View {
         if link.isEmpty, model.data.activeProxy != nil || model.data.activeVPN != nil { return true }
         return switch LinkParser.detect(link, proxyScheme: scheme) {
         case .proxy: true
-        case .vless(let s): s.outbound != nil
+        case .server(let s): s.outbound != nil
         case .subscription: if case .loaded(let l) = preview { l.servers.contains(where: \.isSupported) } else { false }
         case .invalid: false
         }
@@ -371,7 +371,7 @@ struct SetupAssistantView: View {
             case .proxy(let d):
                 try model.addProxy(d, name: name, makeActive: true)
                 model.data.routing.defaultRoute = .proxy
-            case .vless, .subscription:
+            case .server, .subscription:
                 var pre: (servers: [VPNServer], outbounds: [String: JSONValue])?
                 if case .loaded(let l) = preview { pre = (l.servers, l.outbounds) }
                 let sub = try await model.addSubscription(link: trimmed, name: name, interval: interval, preloaded: pre)

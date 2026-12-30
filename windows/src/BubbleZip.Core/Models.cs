@@ -68,7 +68,7 @@ public sealed class VpnServer
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public bool IsSupported { get; set; } = true;
-    /// <summary>Why the engine cannot use it (for example the kcp transport).</summary>
+    /// <summary>Why the engine cannot use it (for example the quic transport).</summary>
     public string? UnsupportedReason { get; set; }
 }
 

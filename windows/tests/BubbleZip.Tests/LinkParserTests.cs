@@ -84,10 +84,10 @@ public class LinkParserTests
         Assert.Equal("NL 2", ok.Name);
         Assert.Equal("KEY", ok.Outbound?["tls"]?["reality"]?["public_key"]?.Str);
         Assert.Equal("svc", ok.Outbound?["transport"]?["service_name"]?.Str);
-        var x = LinkParser.ParseVless("vless://u@h.example:443?type=kcp#X");
+        var x = LinkParser.ParseVless("vless://u@h.example:443?type=quic#X");
         Assert.Null(x.Outbound);
         Assert.False(x.IsMalformed);
-        Assert.Equal("They use the kcp transport", x.UnsupportedReason);
+        Assert.Equal("They use the quic transport", x.UnsupportedReason);
         Assert.Null(LinkParser.ParseVless("vless://u@h.example:443?security=reality#R").Outbound);
     }
 

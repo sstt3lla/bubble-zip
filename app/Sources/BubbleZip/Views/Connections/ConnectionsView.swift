@@ -108,6 +108,7 @@ struct ConnectionsView: View {
             HStack(spacing: Theme.Gap.inlineMd) {
                 if model.busy.contains("sub-\(s.id)") { ProgressView().controlSize(.small) }
                 if active { CheckMark().accessibilityLabel(L("Active")) }
+                else if s.isEnabled { Button(L("Use")) { model.useVPN(s.id) }.capsuleButton().help(L("Use \(s.name)")) }
                 Chevron(down: expanded)
             }
         }
@@ -188,13 +189,13 @@ struct ConnectionsView: View {
             get: { s.selection != .automatic ? .manual : s.choosesCleanest ? .cleanest : .fastest },
             set: { choice in
                 switch choice {
-                case .fastest: model.selectServer(.automatic, in: s.id)
-                case .cleanest: model.selectServer(.automatic, cleanest: true, in: s.id)
+                case .fastest: model.pickServer(.automatic, in: s.id)
+                case .cleanest: model.pickServer(.automatic, cleanest: true, in: s.id)
                 case .manual:
-                    // Nothing changes for the traffic: the server in use now stays.
+                    // In the subscription in use nothing changes for the traffic: its server stays.
                     let now = s.id == model.data.activeVPNID ? model.activeVPNServerID : nil
                     guard s.selection == .automatic, let id = now ?? s.automaticServers.first?.id ?? s.supportedServers.first?.id else { return }
-                    model.selectServer(.server(id), in: s.id)
+                    model.pickServer(.server(id), in: s.id)
                 }
             }
         )
@@ -257,13 +258,13 @@ struct ConnectionsView: View {
         .padding(.horizontal, Theme.Pad.rowX)
         .padding(.vertical, Theme.Pad.rowY)
         .contentShape(Rectangle())
-        .onTapGesture { model.selectServer(.server(server.id), in: s.id) }
+        .onTapGesture { model.pickServer(.server(server.id), in: s.id) }
         .contextMenu {
-            Button(L("Use \(server.name)")) { model.selectServer(.server(server.id), in: s.id) }
+            Button(L("Use \(server.name)")) { model.pickServer(.server(server.id), in: s.id) }
             Button(L("Check IP Score")) { Task { await model.checkIPScore(target) } }
             Divider()
-            Button(L("Auto (fastest)")) { model.selectServer(.automatic, in: s.id) }
-            Button(L("Auto (cleanest)")) { model.selectServer(.automatic, cleanest: true, in: s.id) }
+            Button(L("Auto (fastest)")) { model.pickServer(.automatic, in: s.id) }
+            Button(L("Auto (cleanest)")) { model.pickServer(.automatic, cleanest: true, in: s.id) }
             Divider()
             Toggle(L("Include in Auto"), isOn: checked)
         }

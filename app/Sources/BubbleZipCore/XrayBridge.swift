@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// XHTTP is a transport sing-box does not have, so Xray-core carries it as a second
-/// process that has no way out of its own:
+/// Some servers need what sing-box does not have (XHTTP, mKCP, VLESS encryption, …), so
+/// Xray-core carries them as a second process that has no way out of its own:
 ///
 ///     program → sing-box → Xray (127.0.0.1) → sing-box → the VPN server
 ///
@@ -22,10 +22,24 @@ public enum XrayBridge {
 
     static let inboundTag = "xray-in"
 
-    /// True for a stored outbound that only Xray can carry.
+    /// True for an outbound that only Xray can carry.
     public static func carries(_ outbound: JSONValue) -> Bool {
-        outbound["transport"]?["type"]?.stringValue == "xhttp"
+        if ["xhttp", "mkcp", "raw-http"].contains(outbound["transport"]?["type"]?.stringValue ?? "") { return true }
+        if outbound["transport"]?["service_name"]?.stringValue?.hasPrefix("/") == true { return true }
+        if let e = outbound["encryption"]?.stringValue, e != "none" { return true }
+        return outbound["tls"]?["pin"] != nil || outbound["tls"]?["verify_name"] != nil
     }
+
+    /// The form an outbound is saved in. Versions up to 2.7.6 know Xray for VLESS over XHTTP only, and
+    /// one server they cannot start stops all of them. They skip what is not an object, so the
+    /// other Xray servers are put into an array: going back to an old version stays safe.
+    static func sealed(_ outbound: JSONValue) -> JSONValue {
+        let known = outbound["type"]?.stringValue == "vless" && outbound["transport"]?["type"]?.stringValue == "xhttp"
+            && outbound["tls"]?["pin"] == nil && outbound["tls"]?["verify_name"] == nil
+        return carries(outbound) && !known ? [outbound] : outbound
+    }
+
+    static func opened(_ saved: JSONValue) -> JSONValue { saved.arrayValue?.first ?? saved }
 
     /// Local credentials come from the server's own secret: the same subscription gives
     /// the same config, and another program cannot guess them.
@@ -33,8 +47,13 @@ public enum XrayBridge {
         Array(SHA256.hash(data: Data("bubblezip-xray|\(purpose)|\(seed)".utf8)))
     }
 
+    /// The server's own secret: its uuid, or all of its settings when it has none.
+    private static func seed(_ outbound: JSONValue) -> String {
+        outbound["uuid"]?.stringValue ?? (try? outbound.encoded(pretty: false)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+
     static func localUUID(tag: String, outbound: JSONValue) -> String {
-        var b = Array(secret("uuid|\(tag)", outbound["uuid"]?.stringValue ?? "").prefix(16))
+        var b = Array(secret("uuid|\(tag)", seed(outbound)).prefix(16))
         b[6] = (b[6] & 0x0f) | 0x40
         b[8] = (b[8] & 0x3f) | 0x80
         return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
@@ -42,7 +61,7 @@ public enum XrayBridge {
     }
 
     static func password(_ servers: [(String, JSONValue)]) -> String {
-        secret("socks", servers.map { $0.1["uuid"]?.stringValue ?? "" }.joined(separator: "|"))
+        secret("socks", servers.map { seed($0.1) }.joined(separator: "|"))
             .map { String(format: "%02x", $0) }.joined()
     }
 
@@ -77,29 +96,62 @@ public enum XrayBridge {
 
     static func streamSettings(_ ob: JSONValue) -> JSONValue {
         let transport = ob["transport"]
-        var xhttp: [String: JSONValue] = [
-            "path": transport?["path"] ?? "/",
-            "mode": transport?["mode"] ?? "auto",
-        ]
-        if let host = transport?["host"] { xhttp["host"] = host }
-        if case .object(var extra)? = transport?["extra"] {
-            // The download half must not find its own way out.
-            if case .object(var down)? = extra["downloadSettings"] {
-                down["sockopt"] = ["dialerProxy": "via"]
-                extra["downloadSettings"] = .object(down)
+        let hysteria = ob["type"]?.stringValue == "hysteria2"
+        var stream: [String: JSONValue] = ["security": "none", "sockopt": ["dialerProxy": "via"]]
+        switch hysteria ? "hysteria" : transport?["type"]?.stringValue ?? "tcp" {
+        case "hysteria":
+            stream["network"] = "hysteria"
+            stream["hysteriaSettings"] = ["version": 2, "auth": ob["password"] ?? ""]
+            if let secret = ob["obfs"]?["password"] {
+                stream["finalmask"] = ["udp": [["type": "salamander", "settings": ["password": secret]]]]
             }
-            xhttp["extra"] = .object(extra)
+        case "xhttp":
+            var xhttp: [String: JSONValue] = [
+                "path": transport?["path"] ?? "/",
+                "mode": transport?["mode"] ?? "auto",
+            ]
+            if let host = transport?["host"] { xhttp["host"] = host }
+            if case .object(var extra)? = transport?["extra"] {
+                // The download half must not find its own way out.
+                if case .object(var down)? = extra["downloadSettings"] {
+                    down["sockopt"] = ["dialerProxy": "via"]
+                    extra["downloadSettings"] = .object(down)
+                }
+                xhttp["extra"] = .object(extra)
+            }
+            stream["network"] = "xhttp"
+            stream["xhttpSettings"] = .object(xhttp)
+        case "mkcp":
+            stream["network"] = "mkcp"
+            stream["kcpSettings"] = [:]
+            if let masks = transport?["masks"], masks.isTruthy { stream["finalmask"] = ["udp": masks] }
+        case "raw-http":
+            var request: [String: JSONValue] = ["path": [transport?["path"] ?? "/"]]
+            if let hosts = transport?["host"], hosts.isTruthy { request["headers"] = ["Host": hosts] }
+            stream["network"] = "tcp"
+            stream["tcpSettings"] = ["header": ["type": "http", "request": .object(request)]]
+        case "ws":
+            var ws: [String: JSONValue] = ["path": transport?["path"] ?? "/"]
+            if let host = transport?["headers"]?["Host"] { ws["host"] = host }
+            stream["network"] = "ws"
+            stream["wsSettings"] = .object(ws)
+        case "httpupgrade":
+            var up: [String: JSONValue] = ["path": transport?["path"] ?? "/"]
+            if let host = transport?["host"] { up["host"] = host }
+            stream["network"] = "httpupgrade"
+            stream["httpupgradeSettings"] = .object(up)
+        case "grpc":
+            var grpc: [String: JSONValue] = ["serviceName": transport?["service_name"] ?? ""]
+            if let a = transport?["authority"] { grpc["authority"] = a }
+            stream["network"] = "grpc"
+            stream["grpcSettings"] = .object(grpc)
+        case let other:   // Xray refuses what it does not have, and the server is marked (`ServerCheck`)
+            stream["network"] = .string(other)
         }
-        var stream: [String: JSONValue] = [
-            "network": "xhttp",
-            "security": "none",
-            "xhttpSettings": .object(xhttp),
-            "sockopt": ["dialerProxy": "via"],
-        ]
         if let tls = ob["tls"], tls["enabled"]?.isTruthy == true {
             var settings: [String: JSONValue] = [:]
             if let sni = tls["server_name"] { settings["serverName"] = sni }
-            settings["fingerprint"] = tls["utls"]?["fingerprint"] ?? "chrome"
+            if !hysteria { settings["fingerprint"] = tls["utls"]?["fingerprint"] ?? "chrome" }
             if let reality = tls["reality"] {
                 settings["publicKey"] = reality["public_key"]
                 settings["shortId"] = reality["short_id"] ?? ""
@@ -109,11 +161,30 @@ public enum XrayBridge {
                 stream["realitySettings"] = .object(settings)
             } else {
                 if let alpn = tls["alpn"] { settings["alpn"] = alpn }
+                if let pin = tls["pin"] { settings["pinnedPeerCertSha256"] = pin }
+                if let name = tls["verify_name"] { settings["verifyPeerCertByName"] = name }
+                if tls["insecure"]?.isTruthy == true { settings["allowInsecure"] = true }
                 stream["security"] = "tls"
                 stream["tlsSettings"] = .object(settings)
             }
         }
         return .object(stream)
+    }
+
+    /// The part of Xray's outbound that says who and where.
+    private static func destination(_ ob: JSONValue) -> (proto: JSONValue, settings: JSONValue) {
+        let address = JSONValue.string((ob["server"]?.stringValue ?? "").lowercased()), port = ob["server_port"] ?? 443
+        switch ob["type"]?.stringValue {
+        case "hysteria2": return ("hysteria", ["version": 2, "address": address, "port": port])
+        case "trojan": return ("trojan", ["servers": [["address": address, "port": port, "password": ob["password"] ?? ""]]])
+        case "vmess":
+            let user: JSONValue = ["id": ob["uuid"] ?? "", "security": ob["security"] ?? "auto"]
+            return ("vmess", ["vnext": [["address": address, "port": port, "users": [user]]]])
+        default:
+            var user: [String: JSONValue] = ["id": ob["uuid"] ?? "", "encryption": ob["encryption"] ?? "none"]
+            if let flow = ob["flow"] { user["flow"] = flow }
+            return ("vless", ["vnext": [["address": address, "port": port, "users": [.object(user)]]]])
+        }
     }
 
     /// Xray's config: one local VLESS inbound, a user per server, a route per user.
@@ -124,18 +195,8 @@ public enum XrayBridge {
         var rules: [JSONValue] = []
         for (tag, ob) in servers {
             clients.append(["id": .string(localUUID(tag: tag, outbound: ob)), "email": .string(tag)])
-            var user: [String: JSONValue] = ["id": ob["uuid"] ?? "", "encryption": ob["encryption"] ?? "none"]
-            if let flow = ob["flow"] { user["flow"] = flow }
-            outbounds.append([
-                "tag": .string(tag),
-                "protocol": "vless",
-                "settings": ["vnext": [[
-                    "address": .string((ob["server"]?.stringValue ?? "").lowercased()),
-                    "port": ob["server_port"] ?? 443,
-                    "users": [.object(user)],
-                ]]],
-                "streamSettings": streamSettings(ob),
-            ])
+            let to = destination(ob)
+            outbounds.append(["tag": .string(tag), "protocol": to.proto, "settings": to.settings, "streamSettings": streamSettings(ob)])
             rules.append(["type": "field", "user": [.string(tag)], "outboundTag": .string(tag)])
         }
         outbounds.append([

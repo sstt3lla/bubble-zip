@@ -211,7 +211,7 @@ public struct KitExporter {
             var automatic: [String] = []
             let eligible = Set(vpn.automaticServers.map(\.id))
             for server in vpn.supportedServers {
-                guard let outbound = stored?[server.id], case .object(var ob) = outbound else { continue }
+                guard let outbound = stored?[server.id].map(XrayBridge.opened), case .object(var ob) = outbound else { continue }
                 if XrayBridge.carries(outbound) {
                     bridged.append((server.id, outbound))
                     proxies.append((server.id, XrayBridge.localOutbound(tag: server.id, outbound: outbound, ports: ports)))

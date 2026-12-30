@@ -58,7 +58,7 @@ struct AddConnectionSheet: View {
     private var canAdd: Bool {
         switch detected {
         case .proxy: true
-        case .vless(let s): s.outbound != nil
+        case .server(let s): s.outbound != nil
         case .subscription: if case .loaded(let p) = preview { !p.servers.filter(\.isSupported).isEmpty } else { false }
         case .invalid: false
         }
@@ -71,7 +71,7 @@ struct AddConnectionSheet: View {
             switch detected {
             case .proxy(let draft):
                 try model.addProxy(draft, name: name)
-            case .vless, .subscription:
+            case .server, .subscription:
                 var pre: (servers: [VPNServer], outbounds: [String: JSONValue])?
                 if case .loaded(let p) = preview { pre = (p.servers, p.outbounds) }
                 try await model.addSubscription(link: link.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -185,13 +185,13 @@ struct ConnectionPreview: View {
     }
 
     private func isVPN(_ d: DetectedLink) -> Bool {
-        switch d { case .vless, .subscription: true; default: false }
+        switch d { case .server, .subscription: true; default: false }
     }
 
     private func load(_ detected: DetectedLink) async {
         if !nameEdited { name = defaultName(detected) }
         switch detected {
-        case .vless, .subscription:
+        case .server, .subscription:
             state = .loading
             try? await Task.sleep(for: .milliseconds(350))   // debounce typing
             guard !Task.isCancelled else { return }
@@ -212,7 +212,7 @@ struct ConnectionPreview: View {
         case .proxy(let p):
             if let n = p.name, !n.isEmpty { return n }
             return model.data.proxies.isEmpty ? L("Main Proxy") : L("Proxy \(model.data.proxies.count + 1)")
-        case .vless(let s): return s.name
+        case .server(let s): return s.name
         case .subscription(let url):
             let host = url.host ?? "VPN"
             let label = host.split(separator: ".").first.map(String.init) ?? host

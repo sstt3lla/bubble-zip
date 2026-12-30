@@ -134,7 +134,7 @@ public struct VPNServer: Codable, Identifiable, Hashable, Sendable {
     public var id: String
     public var name: String
     public var isSupported: Bool
-    /// Why sing-box cannot use it (for example the kcp transport).
+    /// Why sing-box cannot use it (for example the quic transport).
     public var unsupportedReason: String?
 
     public init(id: String, name: String, isSupported: Bool = true, unsupportedReason: String? = nil) {

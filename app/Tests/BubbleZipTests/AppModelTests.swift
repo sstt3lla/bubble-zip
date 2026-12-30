@@ -86,6 +86,48 @@ import Testing
         #expect(route() == "vpn")
     }
 
+    /// The bug of 2.7.6: a server chosen in the second subscription got the check mark, the traffic stayed on the first.
+    @Test func choosingInsideAnotherSubscriptionUsesIt() async throws {
+        let (model, engine) = await model("vpn")
+        defer { clean(engine) }
+        let first = try #require(model.data.activeVPN)
+        var second = first
+        second.id = UUID()
+        second.name = "Second"
+        let servers = try #require(try model.secrets.get(first.outboundsSecretKey))
+        try model.secrets.set(second.outboundsSecretKey, servers)
+        model.data.subscriptions.append(second)
+        #expect(model.data.activeVPNID == first.id)
+        let server = second.supportedServers[1].id
+        model.pickServer(.server(server), in: second.id)
+        #expect(model.data.activeVPN?.id == second.id)
+        #expect(model.data.activeVPN?.selection == .server(server))
+        #expect(model.data.subscriptions[0].selection == first.selection)
+        await model.applyNow()
+        #expect(model.lastError == nil)
+        model.useVPN(first.id)
+        #expect(model.data.activeVPN?.id == first.id)
+    }
+
+    /// The service keeps its old config when a new one does not work: the window must show the VPN that really runs.
+    @Test func aRefusedSubscriptionGivesWayToTheOneThatRuns() async throws {
+        let (model, engine) = await model("vpn")
+        defer { clean(engine) }
+        let first = try #require(model.data.activeVPN)
+        var second = first
+        second.id = UUID()
+        second.name = "Second"
+        try model.secrets.set(second.outboundsSecretKey, "{}")
+        model.data.subscriptions.append(second)
+        await model.applyNow()
+        model.useVPN(second.id)
+        await model.applyNow()
+        #expect(model.data.activeVPNID == first.id)
+        #expect(model.alert?.title.contains("Second") == true)
+        await model.applyNow()
+        #expect(model.lastError == nil)
+    }
+
     @Test func theLastOfTwoQuickChoicesWins() async throws {
         let (model, engine) = await model("vpn")
         defer { clean(engine) }

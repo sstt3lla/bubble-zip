@@ -167,6 +167,8 @@ public protocol ProtectionEngine: AnyObject, Sendable {
     func fix(_ finding: CompatibilityFinding) async throws
 
     func fetch(_ url: URL) async throws -> Data
+    /// Servers the engines would refuse, with the reasons. Empty when they could not be asked.
+    func refusedServers(_ outbounds: [String: JSONValue]) async -> [String: String]
     /// Downloads a VPN subscription the way subscription apps do (Happ-style
     /// client name and device headers), so panels that check them answer.
     func fetchSubscription(_ url: URL, deviceID: String) async throws -> Data
@@ -182,4 +184,8 @@ public protocol ProtectionEngine: AnyObject, Sendable {
     func endOfflineProbe() async
     func gatewayAddress() async -> String?
     func checkForUpdate(currentVersion: String) async throws -> ReleaseInfo?
+}
+
+extension ProtectionEngine {
+    public func refusedServers(_ outbounds: [String: JSONValue]) async -> [String: String] { [:] }
 }
