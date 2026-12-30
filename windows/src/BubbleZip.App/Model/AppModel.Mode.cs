@@ -121,6 +121,7 @@ public sealed partial class AppModel
 
     async Task<byte[]> BuildConfig(RoutingMode? mode = null, bool test = false, Guid? proxy = null, (Guid Id, string Server)? vpn = null)
     {
+        if (proxy is null && (vpn?.Id ?? Data.ActiveVpn?.Id) is { } id) await LeaveOutRefusedServers(id);
         var source = DataStore.Copy(Data);
         // A check of another proxy: a config with that proxy alone.
         if (proxy is not null) { source.ActiveProxyId = proxy; source.ActiveVpnId = null; }
@@ -205,15 +206,42 @@ public sealed partial class AppModel
         {
             LastError = e.Message;
             SecretsFailed = e is SecretsUnreadableException or SecretMissingException;
+            if (!SecretsFailed) KeepRunningVpn(e);
         }
         await Refresh();
         // Cleared only after the fresh snapshot is in, unless a caller holds it.
         if (!outer) { Transitioning = false; Notify(); }
     }
 
+    /// <summary>The VPN of the config the service took last, while a newer choice waits.</summary>
+    Guid? runningVpnId;
+
+    /// <summary>The service keeps its old config when it refuses a new one. So the window goes back to the VPN
+    /// that really runs, instead of showing the one that was refused.</summary>
+    void KeepRunningVpn(Exception error)
+    {
+        if (!Snapshot.Running || Data.ActiveVpn is not { } refused || runningVpnId is not { } id || id == refused.Id
+            || Data.Subscriptions.FirstOrDefault(s => s.Id == id && s.IsEnabled) is not { } running) return;
+        Edit(d => d.ActiveVpnId = id);
+        Alert = new(LF($"“{refused.Name}” could not be turned on"), LF($"“{running.Name}” keeps working. Reason: {error.Message}"));
+    }
+
     void DataChanged(AppData old)
     {
         Persist();
+        if (old.ActiveVpnId != Data.ActiveVpnId)
+        {
+            // Until a change is applied, the service runs the VPN from before the first change.
+            if (!configPending) runningVpnId = old.ActiveVpnId;
+            // Servers of two subscriptions may have the same ids: what was measured belongs to the old one.
+            foreach (var id in Data.Subscriptions.Where(s => s.Id == old.ActiveVpnId || s.Id == Data.ActiveVpnId).SelectMany(s => s.Servers).Select(s => s.Id).Append("vpn").ToList())
+            {
+                Latency.Remove(id);
+                failures.Remove(id);
+                serverAvoidUntil.Remove(id);
+            }
+            (CurrentVpnServer, cleanestServerId) = (null, null);
+        }
         var connection = old.ActiveProxyId != Data.ActiveProxyId || old.ActiveVpnId != Data.ActiveVpnId || old.ActiveVpn?.SelectedServer != Data.ActiveVpn?.SelectedServer;
         if (old.ActiveProxyId != Data.ActiveProxyId)
             foreach (var id in new[] { old.ActiveProxyId, Data.ActiveProxyId }.OfType<Guid>()) Latency.Remove(id.ToString());

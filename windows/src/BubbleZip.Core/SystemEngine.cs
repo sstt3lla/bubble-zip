@@ -151,6 +151,30 @@ public sealed class SystemEngine(string clashSecret, string engineFolder, string
         catch { new CheckRun(singBox, null).Stop(); throw; }
     }
 
+    /// <summary>The programs next to the app check the servers as the user, without the service or the network.</summary>
+    public Task<Dictionary<string, string>> RefusedServers(IReadOnlyDictionary<string, JsonValue> outbounds) => Task.Run(() =>
+    {
+        string? Ask(string file, string[] arguments, JsonValue config)
+        {
+            using var p = Process.Start(new ProcessStartInfo(Path.Combine(engineFolder, OperatingSystem.IsWindows() ? file + ".exe" : file), arguments)
+            {
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath(),
+                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            })!;
+            var (output, error) = (p.StandardOutput.ReadToEndAsync(), p.StandardError.ReadToEndAsync());
+            // A program that quits before it has read everything still says why.
+            try { p.StandardInput.BaseStream.Write(config.Encode(pretty: false)); p.StandardInput.Close(); } catch (IOException) { }
+            if (!p.WaitForExit(20_000)) { p.Kill(); throw new TimeoutException(); }
+            var said = error.Result.Trim();
+            return p.ExitCode == 0 ? null : said.Length > 0 ? said : output.Result.Trim();
+        }
+        try
+        {
+            return ServerCheck.Refused(outbounds, c => Ask("sing-box", ["check", "-c", "stdin"], c), c => Ask("xray", ["run", "-test", "-config", "stdin:"], c));
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or TimeoutException) { return []; }
+    });
+
     /// <summary>Loopback answers at once: a listener or nobody.</summary>
     static bool IsListening(int port)
     {

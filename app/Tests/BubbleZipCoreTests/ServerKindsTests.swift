@@ -32,7 +32,14 @@ import Testing
                 let r = try LinkParser.servers(fromSubscription: body)
                 out[name] = .array(r.servers.map { s in
                     var o: [String: JSONValue] = ["id": .string(s.id), "name": .string(s.name)]
-                    if let ob = r.outbounds[s.id] { o["outbound"] = ob } else { o["reason"] = .string(s.unsupportedReason ?? "") }
+                    if let ob = r.outbounds[s.id] {
+                        o["outbound"] = ob
+                        let real = XrayBridge.opened(ob)
+                        if XrayBridge.carries(real) {
+                            let c = XrayBridge.config(servers: [(s.id, real)], ports: .service)["outbounds"]?.arrayValue?.first { $0["tag"]?.stringValue == s.id }
+                            o["xray"] = c
+                        }
+                    } else { o["reason"] = .string(s.unsupportedReason ?? "") }
                     return .object(o)
                 })
                 #expect(r.servers.allSatisfy { $0.isSupported == (r.outbounds[$0.id] != nil) })

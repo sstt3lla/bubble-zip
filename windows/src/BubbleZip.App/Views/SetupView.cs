@@ -151,7 +151,7 @@ public sealed class SetupView
 
     Control Connect() => V(16,
         IconTile("filled/server", Th.Blue, 40),
-        Title(L("Add Your First Connection"), L("Paste your proxy as the provider gave it, a VLESS link or a subscription link (a Happ link works too).")),
+        Title(L("Add Your First Connection"), L("Paste your proxy as the provider gave it, a VPN server link or a subscription link (a Happ link works too).")),
         Dyn(() => kitImported ? null : Model.Compatibility.Select(f => f.Kind).OfType<FindingKind.Kit>().Select(k => k.Install).FirstOrDefault(k => k.HasConnections), kit => kit is null ? null
             : Notice("filled/info-circle", Th.Blue, L("The old Bubble Zip is on this PC"), L("Import its proxy and VPN subscription instead of pasting them again."), Capsule(L("Import"), async () =>
             {

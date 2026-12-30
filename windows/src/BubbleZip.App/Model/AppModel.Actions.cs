@@ -94,20 +94,47 @@ public sealed partial class AppModel
         return Data.Settings.SubscriptionDeviceId!;
     }
 
-    /// <summary>Downloads a subscription (or takes a single vless link) and parses it.</summary>
+    /// <summary>Downloads a subscription (or takes the link of one server), parses it and leaves out what the engines refuse.</summary>
     public async Task<LoadedServers> LoadServers(string link)
     {
-        switch (LinkParser.Detect(link))
+        var (servers, outbounds) = LinkParser.Detect(link) switch
         {
-            case DetectedLink.Vless { Server: var server }:
-                var tag = LinkParser.Slug(server.Name, 1);
-                return server.Outbound is { } ob ? new([new() { Id = tag, Name = server.Name }], new() { [tag] = ob })
-                    : new([new() { Id = tag, Name = server.Name, IsSupported = false, UnsupportedReason = server.UnsupportedReason }], []);
-            case DetectedLink.Subscription { Url: var url }:
-                var (servers, outbounds) = LinkParser.Servers(LinkParser.SubscriptionLinks(Encoding.UTF8.GetString(await Engine.FetchSubscription(url, SubscriptionDeviceId()))));
-                return new(servers, outbounds);
-            default: throw new NoServersException();
+            DetectedLink.Server { Parsed: var server } => LinkParser.Numbered([server]),
+            DetectedLink.Subscription { Url: var url } => LinkParser.ServersOf(Encoding.UTF8.GetString(await Engine.FetchSubscription(url, SubscriptionDeviceId()))),
+            _ => throw new NoServersException(),
+        };
+        await LeaveOutRefused(servers, outbounds);
+        return new(servers, outbounds);
+    }
+
+    async Task LeaveOutRefused(List<VpnServer> servers, Dictionary<string, JsonValue> outbounds)
+    {
+        var refused = await Engine.RefusedServers(outbounds);
+        foreach (var s in servers)
+        {
+            if (!refused.TryGetValue(s.Id, out var why)) continue;
+            (s.IsSupported, s.UnsupportedReason) = (false, why);
+            outbounds.Remove(s.Id);
         }
+    }
+
+    /// <summary>Saved server lists the engines have seen.</summary>
+    readonly HashSet<string> checkedOutbounds = [];
+
+    /// <summary>The same for the servers saved by a version that did not check them.
+    /// Asked once for each saved list: it costs a part of a second.</summary>
+    async Task LeaveOutRefusedServers(Guid id)
+    {
+        if (Data.Subscriptions.FirstOrDefault(s => s.Id == id) is not { } sub || Secrets.Get(sub.OutboundsSecretKey) is not { } text
+            || checkedOutbounds.Contains(text) || JsonValue.TryParse(text)?.Fields is not { } saved) return;
+        checkedOutbounds.Add(text);
+        var servers = DataStore.Copy(Data).Subscriptions.First(s => s.Id == id).Servers;
+        var outbounds = saved.ToDictionary();
+        await LeaveOutRefused(servers, outbounds);
+        if (outbounds.Count == saved.Count || Data.Subscriptions.FirstOrDefault(s => s.Id == id) is not { } now || Secrets.Get(now.OutboundsSecretKey) != text) return;
+        SaveOutbounds(now, outbounds);
+        checkedOutbounds.Add(Secrets.Get(now.OutboundsSecretKey)!);
+        Edit(_ => now.Servers = servers);
     }
 
     void SaveOutbounds(VpnSubscription sub, Dictionary<string, JsonValue> outbounds) =>
@@ -117,12 +144,13 @@ public sealed partial class AppModel
     {
         var parsed = preloaded ?? await LoadServers(link);
         var detected = LinkParser.Detect(link);
-        var single = detected is DetectedLink.Vless;
+        var single = detected is DetectedLink.Server;
         var sub = new VpnSubscription
         {
             Name = name.Length > 0 ? name : "VPN", Kind = single ? SubscriptionKind.Single : SubscriptionKind.Subscription, Servers = parsed.Servers,
             UpdateInterval = single ? UpdateInterval.Manual : interval, LastUpdated = DateTimeOffset.Now,
         };
+        sub.KeepUnverifiedOutOfAuto(sub.Servers);
         // An app deep link (happ://add/https://…) is stored as the address inside it.
         Secrets.Set(sub.UrlSecretKey, detected is DetectedLink.Subscription s ? s.Url : LinkParser.UnwrapClientLinkText(link) ?? link);
         SaveOutbounds(sub, parsed.Outbounds);
@@ -142,11 +170,18 @@ public sealed partial class AppModel
             if (Secrets.Get(sub.UrlSecretKey) is not { } link) return;
             var parsed = await LoadServers(link);
             if (Data.Subscriptions.FirstOrDefault(s => s.Id == id) is not { } now) return;
+            // An answer without one usable server must not take the working list away.
+            if (now.SupportedServers.Count > 0 && !parsed.Servers.Any(s => s.IsSupported)) throw new NoServersException();
             var old = now.Servers;
             var oldOutbounds = Secrets.Get(now.OutboundsSecretKey) is { } text && JsonValue.TryParse(text)?.Fields is { } f ? f.ToDictionary(p => p.Key, p => p.Value) : [];
             SaveOutbounds(now, parsed.Outbounds);
             Dictionary<string, string> moved = [];
-            Edit(_ => { moved = now.ReplaceServers(parsed.Servers, parsed.Outbounds, oldOutbounds); now.LastUpdated = DateTimeOffset.Now; });
+            Edit(_ =>
+            {
+                moved = now.ReplaceServers(parsed.Servers, parsed.Outbounds, oldOutbounds);
+                now.KeepUnverifiedOutOfAuto(parsed.Servers.Where(s => s.IsSupported && old.All(o => o.Name != s.Name)));
+                now.LastUpdated = DateTimeOffset.Now;
+            });
             ServersMoved(moved, old, id);
             // The keys of a server may change while its name stays: the document looks the same, the config does not.
             if (!oldOutbounds.OrderBy(o => o.Key).Select(o => o.Value.ToJson()).SequenceEqual(parsed.Outbounds.OrderBy(o => o.Key).Select(o => o.Value.ToJson())))

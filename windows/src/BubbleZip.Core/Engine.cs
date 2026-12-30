@@ -83,6 +83,8 @@ public interface IProtectionEngine
     Task Download(string url, string path, IProgress<double>? progress = null, CancellationToken ct = default);
     /// <summary>Downloads a VPN subscription the way subscription apps do, so panels that check them answer.</summary>
     Task<byte[]> FetchSubscription(string url, string deviceId, CancellationToken ct = default);
+    /// <summary>Servers the engines would refuse, with the reasons. Empty when they could not be asked.</summary>
+    Task<Dictionary<string, string>> RefusedServers(IReadOnlyDictionary<string, JsonValue> outbounds) => Task.FromResult(new Dictionary<string, string>());
     /// <summary>GET through one connection only (the probe ports), for the IP score.</summary>
     Task<byte[]> Probe(string url, RouteTarget via, CancellationToken ct = default);
     /// <summary>The same through one VPN server that need not be in use. One server at a time.</summary>

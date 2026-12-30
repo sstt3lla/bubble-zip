@@ -48,6 +48,14 @@ public sealed class JsonValue : IEquatable<JsonValue>
     public IReadOnlyList<JsonValue>? Items => raw as JsonValue[];
     public IReadOnlyDictionary<string, JsonValue>? Fields => raw as Dictionary<string, JsonValue>;
     public JsonValue? this[string key] => (raw as Dictionary<string, JsonValue> ?? Empty).GetValueOrDefault(key);
+    /// <summary>A string or a number as text: panels write ports and flags either way.</summary>
+    public string? Text => raw switch
+    {
+        string s => s,
+        double n => n.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        bool b => b ? "true" : "false",
+        _ => null,
+    };
     public List<string> StringItems => Items?.Select(i => i.Str).OfType<string>().ToList() ?? [];
 
     /// <summary>A copy with one key changed, or removed when the value is null.</summary>

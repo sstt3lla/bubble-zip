@@ -226,9 +226,11 @@ public enum LinkParser {
         guard let uuid = comps.user, !uuid.isEmpty else {
             return ParsedServer(name: name, outbound: nil, unsupportedReason: L("Invalid vless link: no uuid"), isMalformed: true)
         }
-        guard let host = comps.host, !host.isEmpty, let port = comps.port else {
+        guard var host = comps.host, !host.isEmpty, let port = comps.port else {
             return ParsedServer(name: name, outbound: nil, unsupportedReason: L("Invalid vless link: no host or port"), isMalformed: true)
         }
+        // An IPv6 address comes in brackets, and sing-box takes it without them.
+        if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
         var q: [String: String] = [:]
         for item in comps.queryItems ?? [] where q[item.name] == nil {
             if let v = item.value { q[item.name] = v }

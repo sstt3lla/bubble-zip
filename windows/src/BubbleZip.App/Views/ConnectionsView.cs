@@ -61,7 +61,7 @@ public static class ConnectionsView
     static int Measured(VpnSubscription s) => s.AutomaticServers.Count(x => Model.IpScoreOf(s, x.Id)?.Score is not null);
 
     static Control Subscriptions() => Section(L("VPN Subscriptions"), Model.Data.Subscriptions.Count == 0
-        ? [FormRow(L("No VPN yet"), L("Paste a VLESS link or a subscription URL"))] : Model.Data.Subscriptions.SelectMany(SubscriptionRows).ToList(),
+        ? [FormRow(L("No VPN yet"), L("Paste a server link or a subscription link"))] : Model.Data.Subscriptions.SelectMany(SubscriptionRows).ToList(),
         actionTitle: L("Add Subscription…"), action: () => AddConnection.Open(vpn: true));
 
     static IEnumerable<Control> SubscriptionRows(VpnSubscription s)
@@ -144,7 +144,7 @@ public static class ConnectionsView
         // On the right, as in Proxies: the server in use, or the servers Auto chooses from.
         Control? mark = auto ? CheckButton(() => included, on => Model.SetAutomatic(on, server, s.Id), LF($"Use {server.Name} in Auto"))
             .With(t => { t.Width = 34; t.Height = 34; }) : current ? CheckMark().Named(L("Active")) : null;
-        var name = H(10, Text(server.Name).With(t => t.MaxWidth = 170), auto && !included ? Sub(L("Manual only")) : null, ScoreView.Button(target));
+        var name = H(10, Text(server.Name).With(t => t.MaxWidth = 170), auto && !included ? Sub(L("Manual only")) : null, server.IsUnverified ? Sub(L("Not verified")) : null, ScoreView.Button(target));
         var row = Row(10, name.Align(HorizontalAlignment.Left).Grow(), badge, inUse ? Latency(() => Model.Latency.TryGetValue(server.Id, out var l) ? l : null) : null, mark).With(g => g.MinHeight = 20);
         return new Tap(row, () => _ = Model.PickServer(server.Id, false, s.Id), 0, auto ? new(12, 4, 4, 4) : new(12, 11))
         {
@@ -162,7 +162,7 @@ public static class ConnectionsView
     }
 
     static void Unsupported(VpnSubscription s) => Desktop.Sheet(close => Shell.Sheet(L("Servers not supported"),
-        LF($"sing-box cannot connect to these servers of {s.Name}. Ask your provider for VLESS over TCP, WebSocket or gRPC."),
+        LF($"Bubble Zip cannot connect to these servers of {s.Name}. The reason is under each name. The other servers work as usual."),
         Section(null, s.UnsupportedServers.Select(x => FormRow(x.Name, x.UnsupportedReason)), iconInset: false), Spacer(), Capsule(L("Done"), close, Kind.Prominent).Default()));
 
     // MARK: helpers

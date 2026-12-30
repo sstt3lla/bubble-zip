@@ -67,7 +67,7 @@ public class LinkParserTests
     public void ClientLinksUnwrap(string s) => Assert.Equal("https://sub.example.com/abc123", Sub(s));
 
     [Fact]
-    public void WrappedVlessIsStillVless() => Assert.IsType<DetectedLink.Vless>(
+    public void WrappedVlessIsStillVless() => Assert.IsType<DetectedLink.Server>(
         LinkParser.Detect("happ://add/vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#x"));
 
     [Fact]
@@ -105,9 +105,9 @@ public class LinkParserTests
         var (servers, outbounds) = LinkParser.Servers(links);
         Assert.Equal(4, servers.Count(s => s.IsSupported));
         Assert.Equal(4, outbounds.Count);
-        const string body = "vmess://eyJ2IjoiMiJ9\ntrojan://pass@example.com:443#x\n";
+        const string body = "tuic://a:b@example.com:443\nanytls://pass@example.com:443#x\n";
         foreach (var text in new[] { body, Convert.ToBase64String(Encoding.UTF8.GetBytes(body)) })
-            Assert.Equal(["vmess", "trojan"], Assert.Throws<OtherProtocolsException>(() => LinkParser.SubscriptionLinks(text)).Protocols);
+            Assert.Equal(["tuic", "anytls"], Assert.Throws<OtherProtocolsException>(() => LinkParser.SubscriptionLinks(text)).Protocols);
         Assert.Throws<NoServersException>(() => LinkParser.SubscriptionLinks("garbage"));
     }
 

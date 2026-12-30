@@ -70,6 +70,8 @@ public sealed class VpnServer
     public bool IsSupported { get; set; } = true;
     /// <summary>Why the engine cannot use it (for example the quic transport).</summary>
     public string? UnsupportedReason { get; set; }
+    /// <summary>The provider told not to check who answers.</summary>
+    public bool IsUnverified { get; set; }
 }
 
 public enum UpdateInterval { Hour1, Hours6, Day1, Manual }
@@ -119,6 +121,13 @@ public sealed class VpnSubscription
     }
     [JsonIgnore] public bool ChoosesCleanest => IsAutomaticSelection && PrefersCleanest;
     public bool IsAutomatic(VpnServer server) => AutomaticServers.Any(s => s.Id == server.Id);
+
+    /// <summary>Auto does not take a server that nobody checks, while there are others. The user can allow it.</summary>
+    public void KeepUnverifiedOutOfAuto(IEnumerable<VpnServer> fresh)
+    {
+        if (SupportedServers.All(s => s.IsUnverified)) return;
+        foreach (var s in fresh.Where(s => s.IsUnverified).ToList()) SetAutomatic(false, s);
+    }
 
     /// <summary>Takes a new server list. Ids hold the place in the list, so after an update the same id can be
     /// another server: the pinned one is found again by its name, or by its settings when it was renamed.
