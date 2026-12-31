@@ -8,6 +8,7 @@ import SwiftUI
 struct SupportQRView: View {
     /// Every code of one currency has the same grid size.
     let grid: [[Bool]]
+    var label = L("QR code of the payment address")
     @State private var from: [[Bool]] = []
     @State private var start: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -32,7 +33,7 @@ struct SupportQRView: View {
             if !Task.isCancelled { start = nil }
         }
         .accessibilityElement()
-        .accessibilityLabel(L("QR code of the payment address"))
+        .accessibilityLabel(label)
     }
 
     private func draw(_ context: inout GraphicsContext, side: CGFloat, t: Double) {

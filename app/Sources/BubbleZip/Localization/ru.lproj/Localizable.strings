@@ -711,7 +711,7 @@
 "Outdated · checked %@" = "Устарело · проверено %@";
 " · same address %@" = " · адрес тот же, %@";
 "Custom" = "Своя";
-"Bubble Zip is free. If it helps you, you can support its development with crypto." = "Bubble Zip бесплатный. Если он тебе помогает, можешь поддержать разработку криптовалютой.";
+"Bubble Zip is free. If it helps you, you can support its development by card or with crypto." = "Bubble Zip бесплатный. Если он тебе помогает, можешь поддержать разработку картой или криптой.";
 "QR code of the payment address" = "QR-код адреса для перевода";
 "Bubble Zip was updated, so macOS asks once whether it may read its saved passwords.\n\nEnter your Mac password and choose Always Allow, not Allow." = "Bubble Zip обновился, поэтому macOS один раз спросит, можно ли ему читать сохранённые пароли.\n\nВведи пароль от Мака и нажми «Разрешать всегда», а не «Разрешить».";
 "Your saved passwords are being moved into a single Keychain item. This one time macOS asks %@ times, once for each of them.\n\nEnter your Mac password and choose Always Allow every time. After that it is one question per update." = "Сохранённые пароли переносятся в одну запись Связки ключей. В этот раз macOS спросит несколько раз (%@), по разу на каждый пароль.\n\nКаждый раз вводи пароль от Мака и нажимай «Разрешать всегда». Потом будет один вопрос на обновление.";
@@ -799,3 +799,18 @@
 "They go through a chain of servers" = "Подключение идёт через цепочку серверов";
 "The server has no address" = "У сервера нет адреса";
 "They use the setting “%@”, which Bubble Zip does not know" = "Нужна настройка «%@», Bubble Zip её не знает";
+
+/* Contact support */
+"Contact support" = "Написать в поддержку";
+"In Telegram or by email" = "В Telegram или на почту";
+"Write…" = "Написать…";
+"Tell us what is broken, share an idea or your impression." = "Расскажи, что не работает, поделись идеей или впечатлением.";
+"No internet on this Mac? Scan the code with your phone." = "На этом Маке нет интернета? Наведи на код камеру телефона.";
+"QR code of the support chat" = "QR-код чата поддержки";
+"Open Telegram" = "Открыть Telegram";
+"Write an Email" = "Написать письмо";
+"Bubble Zip: my question" = "Bubble Zip: обращение";
+"What happened, or what is missing:" = "Что случилось или чего не хватает:";
+"What I did before that:" = "Что я делал перед этим:";
+"Please do not write passwords, subscription links or proxy addresses here." = "Не пиши сюда пароли, ссылки подписок и адреса прокси.";
+"Pay by card or SBP in Telegram" = "Картой или через СБП в Telegram";

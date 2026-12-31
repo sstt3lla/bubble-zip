@@ -5,7 +5,7 @@ import SwiftUI
 extension SupportConfig {
     static var fallback: SupportConfig {
         SupportConfig(title: L("Support Bubble Zip"),
-                      message: L("Bubble Zip is free. If it helps you, you can support its development with crypto."),
+                      message: L("Bubble Zip is free. If it helps you, you can support its development by card or with crypto."),
                       amountsUSD: [5, 10, 20, 50], defaultAmountUSD: 10, currencies: [])
     }
 
@@ -32,8 +32,29 @@ struct SupportButton: View {
     }
 }
 
+extension View {
+    /// The round cross in the corner of a sheet without a footer.
+    func cornerClose(_ close: @escaping () -> Void) -> some View {
+        overlay(alignment: .topTrailing) {
+            Button(action: close) {
+                Icon("filled/x", size: 12)
+                    .foregroundStyle(Theme.labelSecondary)
+                    .frame(width: 24, height: 24)
+                    .background(Theme.fillTertiary, in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+            .padding(12)
+            .help(L("Close"))
+            .accessibilityLabel(L("Close"))
+        }
+    }
+}
+
 struct SupportSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
     private let config = SupportConfig.load()
     /// Nil is "Custom": the sender chooses the amount in the wallet.
     @State private var amount: Int?
@@ -62,25 +83,15 @@ struct SupportSheet: View {
             .padding(.horizontal, 12)
 
             payCard
+            if let card = config.cardURL {
+                Button(L("Pay by card or SBP in Telegram")) { model.open(card) }.capsuleButton()
+            }
         }
         .padding(.horizontal, Theme.Pad.sheetX)
         .padding(.top, 32)
         .padding(.bottom, 24)
         .frame(width: 380)
-        .overlay(alignment: .topTrailing) {
-            Button { dismiss() } label: {
-                Icon("filled/x", size: 12)
-                    .foregroundStyle(Theme.labelSecondary)
-                    .frame(width: 24, height: 24)
-                    .background(Theme.fillTertiary, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-            .padding(12)
-            .help(L("Close"))
-            .accessibilityLabel(L("Close"))
-        }
+        .cornerClose { dismiss() }
         .onAppear {
             currencyID = config.currencies.first?.id ?? ""
             amount = currency?.amountURI == nil ? nil : config.defaultAmountUSD
