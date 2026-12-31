@@ -319,7 +319,9 @@ try
                 var code = App(route, "https://1.1.1.1/");
                 Report($"the proxy is gone, {route} {(opens ? "works" : "is closed")}", code != "000" == opens, code);
             }
+            // All of them: with one server alive Auto rightly moves to it.
             vpnServer.Kill();
+            exitServer.Kill();
             await Task.Delay(500);
             foreach (var (route, opens) in new[] { (RouteTarget.Vpn, false), (RouteTarget.Direct, true) })
             {
