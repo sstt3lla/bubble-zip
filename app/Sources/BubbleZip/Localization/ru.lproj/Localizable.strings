@@ -803,6 +803,7 @@
 /* Contact support */
 "Contact support" = "Написать в поддержку";
 "In Telegram or by email" = "В Telegram или на почту";
+"In Telegram" = "В Telegram";
 "Write…" = "Написать…";
 "Tell us what is broken, share an idea or your impression." = "Расскажи, что не работает, поделись идеей или впечатлением.";
 "No internet on this Mac? Scan the code with your phone." = "На этом Маке нет интернета? Наведи на код камеру телефона.";

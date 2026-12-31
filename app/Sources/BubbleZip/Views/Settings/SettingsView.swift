@@ -94,7 +94,7 @@ struct SettingsView: View {
                     }
                     if !contact.isEmpty {
                         RowDivider(iconInset: true)
-                        FormRow(title: L("Contact support"), subtitle: L("In Telegram or by email"),
+                        FormRow(title: L("Contact support"), subtitle: contact.hasEmail ? L("In Telegram or by email") : L("In Telegram"),
                                 icon: "filled/edit", tint: Theme.green) {
                             Button(L("Write…")) { showContact = true }.capsuleButton()
                         }

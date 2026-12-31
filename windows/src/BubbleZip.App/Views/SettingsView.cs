@@ -56,7 +56,7 @@ public static class SettingsView
             [
                 FormRow(L("How to use Bubble Zip"), L("What to press, how to get the internet back, a text for an AI"), "filled/help-circle", Th.Blue, Capsule(L("Open…"), () => Desktop.Sheet(HelpSheet.Build))),
                 FormRow(L("Time zone and region tips"), L("For apps and sites that check them"), "filled/map-pin", Th.Orange, Capsule(L("Learn More"), () => Desktop.Sheet(TipsSheet.Build))),
-                .. ContactView.Contact.IsEmpty ? Array.Empty<Control>() : [FormRow(L("Contact support"), L("In Telegram or by email"), "filled/edit", Th.Green, Capsule(L("Write…"), () => Desktop.Sheet(ContactView.Sheet, 380)))],
+                .. ContactView.Contact.IsEmpty ? Array.Empty<Control>() : [FormRow(L("Contact support"), ContactView.Contact.HasEmail ? L("In Telegram or by email") : L("In Telegram"), "filled/edit", Th.Green, Capsule(L("Write…"), () => Desktop.Sheet(ContactView.Sheet, 380)))],
             ]),
             // Not a text to read but a tool, so it has a card of its own.
             Section(null, [FormRow(L("Setup Assistant"), L("Proxy, VPN and installation again"), "filled/wand", Th.Purple, Capsule(L("Open…"), () => Model.OpenSetupWindow?.Invoke()))])),
