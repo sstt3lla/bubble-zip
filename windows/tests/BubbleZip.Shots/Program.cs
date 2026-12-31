@@ -261,7 +261,12 @@ foreach (var (language, dark) in new[] { (AppLanguage.Ru, false), (AppLanguage.E
         }
         window.Close();
         model.Shutdown();
-        Directory.Delete(data, true);
+        // The model may still be saving its file: Windows does not delete a file in use.
+        for (var left = 20; ; left--)
+        {
+            try { Directory.Delete(data, true); break; }
+            catch (Exception e) when (left > 0 && (e is IOException or UnauthorizedAccessException)) { Pump(.1); }
+        }
         Console.WriteLine(name);
     }
 Environment.Exit(0);
