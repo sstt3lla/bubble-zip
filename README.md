@@ -2,11 +2,11 @@
 
 ## Скачать
 
-### [⬇ Скачать для Windows](https://github.com/sstt3lla/bubble-zip/releases/download/v2.7.6/Bubble-Zip-2.7.6-x64.exe)
+### [⬇ Скачать для Windows](https://github.com/sstt3lla/bubble-zip/releases/download/v2.7.7/Bubble-Zip-2.7.7-x64.exe)
 
-Windows 10 (1809 и новее) и Windows 11. Для ноутбука на процессоре ARM нужен [другой файл](https://github.com/sstt3lla/bubble-zip/releases/download/v2.7.6/Bubble-Zip-2.7.6-arm64.exe). [Как установить](windows/INSTALL.md)
+Windows 10 (1809 и новее) и Windows 11. Для ноутбука на процессоре ARM нужен [другой файл](https://github.com/sstt3lla/bubble-zip/releases/download/v2.7.7/Bubble-Zip-2.7.7-arm64.exe). [Как установить](windows/INSTALL.md)
 
-### [⬇ Скачать для Mac](https://github.com/sstt3lla/bubble-zip/releases/download/v2.7.6/Bubble-Zip-2.7.6.pkg)
+### [⬇ Скачать для Mac](https://github.com/sstt3lla/bubble-zip/releases/download/v2.7.7/Bubble-Zip-2.7.7.pkg)
 
 macOS 26 и новее, Apple Silicon и Intel. [Как установить](#установка-на-mac)
 
