@@ -203,7 +203,7 @@ try
         // The VPN server goes out by a way of its own: it must not die together with the proxy.
         var exitFile = Path.Combine(other, "exit.json");
         // The other kinds of VPN stand in the same program: Hysteria2 (UDP), Trojan, Shadowsocks and VMess.
-        var pem = Run(Path.Combine(bin, "sing-box.exe"), "generate tls-keypair live.test").Text;
+        var pem = Run(Path.Combine(bin, "sing-box.exe"), "generate", "tls-keypair", "live.test").Text;
         var certificateAt = pem.IndexOf("-----BEGIN CERT", StringComparison.Ordinal);
         var tls = JsonValue.Obj(("enabled", true), ("certificate", JsonValue.Strings([pem[certificateAt..].Trim()])), ("key", JsonValue.Strings([pem[..certificateAt].Trim()])));
         JsonValue Kind(string type, int port, JsonValue user, bool secure) => JsonValue.Obj(("type", type), ("listen", cardAddress.ToString()), ("listen_port", port),
