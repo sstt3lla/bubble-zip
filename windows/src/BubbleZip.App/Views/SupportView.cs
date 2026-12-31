@@ -18,7 +18,7 @@ public static class SupportView
     public static Control Button() => Capsule(L("Support project"), () => Desktop.Sheet(Sheet, 380), Kind.Prominent).With(b => { b.Padding = new(10, 2); ((TextBlock)b.Content!).FontSize = 12; });
 
     /// <summary>The card stays light in dark mode too: the code is drawn straight on it and has to scan.</summary>
-    static T Light<T>(Func<T> build)
+    public static T Light<T>(Func<T> build)
     {
         var dark = Th.Dark;
         Th.Dark = false;
@@ -39,10 +39,17 @@ public static class SupportView
             card.Content = Light(() => Card(config, currency, amount, qr, c => { currency = c; if (c.AmountUri is null) amount = null; Rebuild(); }, a => { amount = a; Rebuild(); }));
         }
         Rebuild();
-        var body = V(20, V(4, Text(L(config.Title), 17, FontWeight.Bold, wrap: true, center: true), config.Message.Length == 0 ? null : Text(L(config.Message), 12, color: Th.Label2, wrap: true, center: true)).Pad(12, 0), card).Pad(24, 32, 24, 24);
+        var body = V(20, V(4, Text(L(config.Title), 17, FontWeight.Bold, wrap: true, center: true), config.Message.Length == 0 ? null : Text(L(config.Message), 12, color: Th.Label2, wrap: true, center: true)).Pad(12, 0), card,
+            config.CardURL is { } link ? Capsule(L("Pay by card or SBP in Telegram"), () => Model.Open(link)).Align(HorizontalAlignment.Center) : null);
+        return Cornered(body, close);
+    }
+
+    /// <summary>A sheet without a footer: the content and a round cross in the corner.</summary>
+    public static Control Cornered(Control content, Action close)
+    {
         var x = new Tap(new Icon("filled/x", 12, Th.Label2), close, 12) { Width = 24, Height = 24 }.Fills(Th.Fill3, Th.Fill2, Th.Fill1).Tip(L("Close")).Named(L("Close"))
             .Align(HorizontalAlignment.Right, VerticalAlignment.Top).Pad(0, 12, 12, 0);
-        return Z(new ScrollViewer { Content = body }, x);
+        return Z(new ScrollViewer { Content = content.Pad(24, 32, 24, 24) }, x);
     }
 
     static Control Card(SupportConfig config, SupportCurrency? currency, int? amount, QrView qr, Action<SupportCurrency> choose, Action<int?> setAmount)

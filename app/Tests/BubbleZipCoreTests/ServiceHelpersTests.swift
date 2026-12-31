@@ -100,7 +100,7 @@ import Testing
         for link in ["vless://nohost", "vless://@example.com:443", "vless://11111111-1111-4111-8111-111111111111@example.com"] {
             #expect(LinkParser.parseVLESS(link).isMalformed)
         }
-        let unsupported = LinkParser.parseVLESS("vless://11111111-1111-4111-8111-111111111111@example.com:443?type=kcp")
+        let unsupported = LinkParser.parseVLESS("vless://11111111-1111-4111-8111-111111111111@example.com:443?type=quic")
         #expect(unsupported.outbound == nil && !unsupported.isMalformed)
     }
 }

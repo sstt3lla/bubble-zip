@@ -6,14 +6,14 @@ namespace BubbleZip.Core;
 public abstract record DetectedLink
 {
     public sealed record Proxy(ProxyDraft Draft) : DetectedLink;
-    public sealed record Vless(ParsedServer Server) : DetectedLink;
+    public sealed record Server(ParsedServer Parsed) : DetectedLink;
     public sealed record Subscription(string Url) : DetectedLink;
     public sealed record Invalid(string Reason) : DetectedLink;
 
     public string KindTitle => this switch
     {
         Proxy p => $"{p.Draft.Scheme.Title()} proxy",
-        Vless => L("VLESS server"),
+        Server s => LF($"{s.Parsed.Kind} server"),
         Subscription => L("VPN subscription"),
         _ => L("Not recognized"),
     };
@@ -21,15 +21,18 @@ public abstract record DetectedLink
 
 public sealed record ProxyDraft(ProxyScheme Scheme, string Host, int Port, string? Username = null, string? Password = null, string? Name = null);
 
-/// <summary>A server parsed from a vless:// link: its sing-box outbound (no tag) or the
-/// reason sing-box cannot use it. IsMalformed: the link itself is broken, unlike a good one
-/// with a transport that is not supported.</summary>
-public sealed record ParsedServer(string Name, JsonValue? Outbound, string? UnsupportedReason = null, bool IsMalformed = false);
+/// <summary>A server parsed from a link or a config: its sing-box outbound (no tag) or the reason it cannot be used.
+/// IsMalformed: the link itself is broken, unlike a good one with a transport that is not supported.
+/// Kind is what the user sees: VLESS, Trojan, …</summary>
+public sealed record ParsedServer(string Name, JsonValue? Outbound, string? UnsupportedReason = null, bool IsMalformed = false, string Kind = "VLESS");
 
-public sealed class NoServersException() : CoreException(L("The subscription has no vless:// servers"));
+public sealed class NoServersException() : CoreException(L("No VPN servers were found in the subscription"));
+
+public sealed class ClashException() : CoreException(
+    L("This is a Clash subscription, and Bubble Zip cannot read this format yet. Ask your provider for a link for Happ or v2rayNG."));
 
 public sealed class OtherProtocolsException(IReadOnlyList<string> protocols) : CoreException(
-    LF($"The subscription has {string.Join(", ", protocols)} servers only. Bubble Zip supports VLESS: ask your provider for a VLESS subscription."))
+    LF($"The subscription has {string.Join(", ", protocols)} servers only. Bubble Zip supports VLESS, VMess, Trojan, Shadowsocks and Hysteria2: ask your provider for one of these."))
 {
     public IReadOnlyList<string> Protocols { get; } = protocols;
 }
@@ -40,7 +43,7 @@ public sealed class HttpStatusException(int code) : CoreException(LF($"The serve
 }
 
 /// <summary>Port of LinkParser.swift.</summary>
-public static class LinkParser
+public static partial class LinkParser
 {
     /// <summary>`proxyScheme` is the type picked in the window: it is used for bare proxy input
     /// and overrides the scheme of a pasted proxy link.</summary>
@@ -72,10 +75,10 @@ public static class LinkParser
             return DetectLink(client.Link!);
         }
 
-        if (Starts(s, "vless://"))
+        if (IsServerLink(s))
         {
-            var server = ParseVless(s);
-            return server is { IsMalformed: true, UnsupportedReason: { } reason } ? Bad(reason) : new DetectedLink.Vless(server);
+            var server = ParseServer(s);
+            return server is { IsMalformed: true, UnsupportedReason: { } reason } ? Bad(reason) : new DetectedLink.Server(server);
         }
         if (Starts(s, "socks5://") || Starts(s, "socks5h://") || Starts(s, "socks://")) return ParseProxy(s, ProxyScheme.Socks5);
         if (Starts(s, "http://") || Starts(s, "https://"))
@@ -130,8 +133,8 @@ public static class LinkParser
         }
         // `…/https://address` or an address with its colons escaped.
         if (rest.Contains("%3a%2f%2f", StringComparison.OrdinalIgnoreCase)) rest = Decode(rest);
-        var starts = new[] { "https://", "http://", "vless://" }
-            .Select(p => rest.IndexOf(p, StringComparison.OrdinalIgnoreCase)).Where(i => i >= 0).ToList();
+        var starts = ServerSchemes.Concat(["https", "http"])
+            .Select(p => rest.IndexOf(p + "://", StringComparison.OrdinalIgnoreCase)).Where(i => i >= 0).ToList();
         return new(starts.Count == 0 ? rest : rest[starts.Min()..], null);
     }
 
@@ -236,81 +239,28 @@ public static class LinkParser
         if (host.Length == 0 || Port(address[(colon + 1)..]) is not { } port)
             return new(name, null, L("Invalid vless link: no host or port"), true);
 
-        string? Get(string key) => q.GetValueOrDefault(key) is { Length: > 0 } v ? v : null;
-        ParsedServer Unsupported(string reason) => new(name, null, reason);
+        return Vless(name, host, port, uuid, q);
+    }
 
-        var ob = JsonValue.Obj(("type", "vless"), ("server", host), ("server_port", port), ("uuid", uuid), ("flow", Get("flow")));
-        JsonValue? tls = null;
-        var security = q.GetValueOrDefault("security", "none");
-        if (security is "tls" or "reality")
-        {
-            tls = JsonValue.Obj(
-                ("enabled", true),
-                ("server_name", Get("sni")),
-                ("utls", Get("fp") is { } fp ? JsonValue.Obj(("enabled", true), ("fingerprint", fp)) : null));
-            if (security == "reality")
-            {
-                if (Get("pbk") is not { } key) return Unsupported(L("REALITY without a public key"));
-                tls = tls.With("reality", JsonValue.Obj(("enabled", true), ("public_key", key), ("short_id", q.GetValueOrDefault("sid", ""))));
-            }
-        }
-
-        var transport = q.GetValueOrDefault("type", "tcp");
-        switch (transport)
-        {
-            case "ws":
-                ob = ob.With("transport", JsonValue.Obj(
-                    ("type", "ws"),
-                    ("path", q.GetValueOrDefault("path", "/")),
-                    ("headers", Get("host") is { } wsHost ? JsonValue.Obj(("Host", wsHost)) : null)));
-                break;
-            case "xhttp" or "splithttp":
-                // Carried by Xray, see XrayBridge.
-                var alpn = q.GetValueOrDefault("alpn", "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                if (alpn is ["h3"]) return Unsupported(L("They use the xhttp transport over HTTP/3"));
-                JsonValue? extra = null;
-                if (Get("extra") is { } extraText)
-                {
-                    extra = JsonValue.TryParse(extraText);
-                    if (extra?.Fields is null) return Unsupported(L("The xhttp settings in the link cannot be read"));
-                }
-                ob = ob.With("transport", JsonValue.Obj(
-                    ("type", "xhttp"),
-                    ("path", q.GetValueOrDefault("path", "/")),
-                    ("mode", Get("mode") ?? "auto"),
-                    ("host", Get("host")),
-                    ("extra", extra))).With("encryption", Get("encryption"));
-                if (tls is not null && alpn.Length > 0) tls = tls.With("alpn", JsonValue.Strings(alpn));
-                if (tls?["reality"] is { } reality)
-                    tls = tls.With("reality", reality.With("spider_x", Get("spx")).With("mldsa65_verify", Get("pqv")));
-                break;
-            case "grpc":
-                ob = ob.With("transport", JsonValue.Obj(("type", "grpc"), ("service_name", q.GetValueOrDefault("serviceName", ""))));
-                break;
-            case "tcp" or "none":
-                break;
-            default:
-                return Unsupported(LF($"They use the {transport} transport"));
-        }
-        return new(name, ob.With("tls", tls));
+    static ParsedServer Vless(string name, string host, int port, string id, Dictionary<string, string> q)
+    {
+        // `-udp443` only tells the client to let QUIC through; on the wire it is the same flow.
+        var flow = Filled(q.GetValueOrDefault("flow")) is { } f ? f == "xtls-rprx-vision-udp443" ? "xtls-rprx-vision" : f : null;
+        return Stream(JsonValue.Obj(("type", "vless"), ("server", host), ("server_port", port), ("uuid", id), ("flow", flow)), q, name, "VLESS");
     }
 
     static string[] Lines(string text) => text.Split(['\n', '\r'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
-    /// <summary>Decodes a subscription body: plain vless lines or base64 (std or url-safe).</summary>
+    /// <summary>Decodes a subscription body: plain links or base64 (std or url-safe).</summary>
     public static List<string> SubscriptionLinks(string body)
     {
         var raw = body.Trim().TrimStart('\uFEFF');
-        static List<string> Links(string text) => Lines(text).Where(l => Starts(l, "vless://")).ToList();
-        if (raw.Contains("vless://")) return Links(raw);
-        var decoded = Base64Texts(raw);
-        if (decoded.FirstOrDefault(t => t.Contains("vless://")) is { } good) return Links(good);
+        // A link starts a line ("ss://" must not be found inside "vmess://").
+        static List<string> Links(string text, IEnumerable<string> schemes) => [.. Lines(text).Where(l => Scheme(l) is { } s && schemes.Contains(s))];
+        List<string> texts = [raw, .. Base64Texts(raw)];
+        if (texts.FirstOrDefault(t => Links(t, ServerSchemes).Count > 0) is { } good) return Links(good, ServerSchemes.Concat(OtherSchemes));
         // Servers of other kinds: say which, instead of "no servers".
-        var seen = new List<string>();
-        foreach (var lines in decoded.Prepend(raw).Select(Lines))
-            // A link starts a line ("ss://" must not be found inside "vmess://").
-            foreach (var scheme in new[] { "vmess", "trojan", "ss", "hysteria2", "hy2", "tuic", "wireguard" })
-                if (!seen.Contains(scheme) && lines.Any(l => Starts(l, scheme + "://"))) seen.Add(scheme);
+        var seen = texts.SelectMany(t => Links(t, OtherSchemes)).Select(l => Scheme(l)!).Distinct().ToList();
         if (seen.Count > 0) throw new OtherProtocolsException(seen);
         throw new NoServersException();
     }
@@ -327,7 +277,8 @@ public static class LinkParser
         catch (Exception e) when (e is FormatException or ArgumentException) { return []; }
     }
 
-    /// <summary>Port of `slug` in update-vless.py: `vless-(idx)-(name)`.</summary>
+    /// <summary>Port of `slug` in update-vless.py: `vless-(idx)-(name)`. The beginning is the same for every
+    /// kind of server: it is an inner number, and saved choices and older versions go by it.</summary>
     public static string Slug(string name, int index)
     {
         var text = new StringBuilder();
@@ -340,16 +291,22 @@ public static class LinkParser
     }
 
     /// <summary>Parses all links of a subscription into servers and their outbounds.</summary>
-    public static (List<VpnServer> Servers, Dictionary<string, JsonValue> Outbounds) Servers(IEnumerable<string> links)
+    public static (List<VpnServer> Servers, Dictionary<string, JsonValue> Outbounds) Servers(IEnumerable<string> links) => Numbered(links.Select(ParseServer));
+
+    /// <summary>The ids and the stored form of parsed servers.</summary>
+    public static (List<VpnServer> Servers, Dictionary<string, JsonValue> Outbounds) Numbered(IEnumerable<ParsedServer> parsed)
     {
         var servers = new List<VpnServer>();
         var outbounds = new Dictionary<string, JsonValue>();
-        foreach (var link in links)
+        foreach (var p in parsed)
         {
-            var parsed = ParseVless(link);
-            var tag = Slug(parsed.Name, servers.Count + 1);
-            servers.Add(new VpnServer { Id = tag, Name = parsed.Name, IsSupported = parsed.Outbound is not null, UnsupportedReason = parsed.UnsupportedReason });
-            if (parsed.Outbound is { } ob) outbounds[tag] = ob;
+            var tag = Slug(p.Name, servers.Count + 1);
+            servers.Add(new VpnServer
+            {
+                Id = tag, Name = p.Name, IsSupported = p.Outbound is not null, UnsupportedReason = p.Outbound is null ? p.UnsupportedReason : null,
+                IsUnverified = p.Outbound?["tls"]?["insecure"]?.IsTruthy == true,
+            });
+            if (p.Outbound is { } ob) outbounds[tag] = XrayBridge.Sealed(ob);
         }
         return (servers, outbounds);
     }

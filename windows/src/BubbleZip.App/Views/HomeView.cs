@@ -98,7 +98,10 @@ public static class HomeView
         var vpn = Card("filled/shield-lock", () => Model.Data.ActiveVpn is not null, Th.Purple, () => Model.Data.ActiveVpn?.Name ?? L("Add VPN"),
             () => Model.Data.ActiveVpn is null ? null : InUse().Vpn ? Model.LatencyOf("vpn") ?? LatencyState.Testing : LatencyState.NotInUse,
             () => Model.VpnScoreTarget,
-            () => Model.Data.ActiveVpn is { } v ? string.Join(" · ", new[] { Model.CurrentServerName, v.IsAutomaticSelection ? L("Auto") : L("Manual") }.OfType<string>()) : L("VLESS link or subscription"));
+            () => Model.Data.ActiveVpn is { } v ? string.Join(" · ", new[] { Model.CurrentServerName, v.IsAutomaticSelection ? L("Auto") : L("Manual") }.OfType<string>()) : L("Server link or subscription"),
+            // With two or more: change over without leaving Home.
+            Picker(() => Model.Data.ActiveVpnId ?? Guid.Empty,
+                () => [.. Model.Data.Subscriptions.Where(s => s.IsEnabled).Select(s => (s.Id, s.Name))], Model.UseVpn, L("Choose another VPN"), caption: L("Change")).VisibleWhen(() => Model.Data.Subscriptions.Count(s => s.IsEnabled) > 1));
         g.Children.Add(Card("filled/server", () => Model.Data.ActiveProxy is not null, Th.Blue, () => Model.Data.ActiveProxy?.Name ?? L("Add Proxy"),
             () => Model.Data.ActiveProxy is not { } p ? null : InUse().Proxy ? Model.LatencyOf(p.Id.ToString()) ?? LatencyState.Testing : LatencyState.NotInUse,
             () => Model.ProxyScoreTarget,
@@ -108,10 +111,11 @@ public static class HomeView
         return g;
     }
 
-    static Control Card(string glyph, Func<bool> there, IBrush tint, Func<string> title, Func<LatencyState?> latency, Func<ScoreTarget?> score, Func<string> subtitle)
+    static Control Card(string glyph, Func<bool> there, IBrush tint, Func<string> title, Func<LatencyState?> latency, Func<ScoreTarget?> score, Func<string> subtitle,
+        Control? choice = null)
     {
         var tile = IconTile(glyph, tint, 28).Watch(there, (b, on) => b.Background = on ? tint : Th.Gray);
-        var body = V(12, Row(6, tile, Spacer(), Dyn(score, t => t is null ? null : ScoreView.Tag(t)), new Icon("outline/chevron-right", 16, Th.Label3)),
+        var body = V(12, Row(6, tile, Spacer(), choice, Dyn(score, t => t is null ? null : ScoreView.Tag(t)), new Icon("outline/chevron-right", 16, Th.Label3)),
             V(2, Row(8, Text(title, 15, FontWeight.SemiBold), Latency(latency).Align(HorizontalAlignment.Left).Grow()), Text(subtitle, 11, color: Th.Label2)));
         return new Tap(body, () => Model.SelectedTab = AppTab.Connections, 16, new(20))
         {

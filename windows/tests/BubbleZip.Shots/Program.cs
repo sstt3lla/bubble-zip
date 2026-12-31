@@ -32,6 +32,16 @@ if (args.FirstOrDefault() == "--sheet")
 Directory.CreateDirectory(folder);
 RuleSet Own(AppModel m) => m.Data.Routing.RuleSets.First(s => s.Remote is null && s.Rules.Count > 0);
 void Tab(AppModel m, AppTab t) => m.SelectedTab = t;
+void TwoVpns(AppModel m)
+{
+    var (servers, outbounds) = LinkParser.Servers(["trojan://p@h.example:443#Germany Trojan", "hy2://p@h.example:443?insecure=1#Germany Hysteria2", "tuic://a:b@h.example:1#Germany TUIC"]);
+    var sub = new VpnSubscription { Name = "Second VPN", Servers = servers, LastUpdated = DateTimeOffset.Now };
+    sub.KeepUnverifiedOutOfAuto(servers);
+    m.Secrets.Set(sub.OutboundsSecretKey, JsonValue.Obj(outbounds).ToJson());
+    m.Edit(d => d.Subscriptions.Add(sub));
+    m.ExpandedSubscriptions.Clear();
+    m.ExpandedSubscriptions.Add(sub.Id);
+}
 (string Name, string Scenario, Action<AppModel>? Do, int Setup)[] shots =
 [
     ("01-home", "demo", null, -1), ("02-home-proxy", "proxy", null, -1), ("03-home-vpn", "vpn", null, -1), ("04-home-error", "error", null, -1), ("05-home-paused", "paused", null, -1),
@@ -43,6 +53,7 @@ void Tab(AppModel m, AppTab t) => m.SelectedTab = t;
         Tab(m, AppTab.Connections);
     }, -1),
     ("10-connections", "demo", m => Tab(m, AppTab.Connections), -1),
+    ("10-two-vpns", "vpn", m => TwoVpns(m), -1), ("10-two-vpns-click", "vpn", m => TwoVpns(m), -1), ("10-two-vpns-list", "vpn", m => { TwoVpns(m); Tab(m, AppTab.Connections); }, -1),
     ("11-add-connection", "demo", _ => AddConnection.Open(vpn: true, "https://lumen.example/sub/sandbox-token"), -1),
     ("12-add-proxy", "demo", _ => AddConnection.Open(vpn: false, "alex:sandbox-password@185.143.0.12:1080"), -1),
     ("13-edit-proxy", "demo", m => EditConnection.Proxy(m.Data.ActiveProxy!), -1), ("14-edit-subscription", "demo", m => EditConnection.Subscription(m.Data.ActiveVpn!), -1),
@@ -71,9 +82,20 @@ void Tab(AppModel m, AppTab t) => m.SelectedTab = t;
     }, -1),
     ("23-app-picker", "demo", _ => AppPicker.Open([], _ => { }), -1),
     ("30-settings", "demo", m => Tab(m, AppTab.Settings), -1), ("31-log", "demo", _ => Desktop.Sheet(LogSheet.Build, 500), -1), ("32-help", "demo", _ => Desktop.Sheet(HelpSheet.Build), -1),
-    ("33-tips", "demo", _ => Desktop.Sheet(TipsSheet.Build), -1), ("34-support", "demo", _ => Desktop.Sheet(SupportView.Sheet, 380), -1),
+    ("33-tips", "demo", _ => Desktop.Sheet(TipsSheet.Build), -1), ("34-support", "demo", _ => Desktop.Sheet(SupportView.Sheet, 380), -1), ("38-contact", "demo", _ => Desktop.Sheet(ContactView.Sheet, 380), -1),
+    // Two subscriptions: a server chosen in the second one must move the check mark of the subscription too.
+    ("39-two-vpns", "demo", m =>
+    {
+        Tab(m, AppTab.Connections);
+        var first = m.Data.ActiveVpn!;
+        var second = new VpnSubscription { Name = "Second VPN", Servers = first.Servers };
+        m.Edit(d => d.Subscriptions.Add(second));
+        _ = m.PickServer(second.SupportedServers[1].Id, false, second.Id);
+        if (m.Data.ActiveVpnId != second.Id) throw new InvalidOperationException("The chosen subscription is not in use");
+        m.ExpandedSubscriptions.Clear();
+    }, -1),
     ("35-update", "update", m => _ = m.CheckForUpdates(true), -1), ("36-turn-off", "demo", m => m.ConfirmTurnOff(), -1), ("37-compatibility", "other-vpn", m => m.ShowCompatibility = true, -1),
-    ("40-setup-welcome", "conflicts", null, 0), ("41-setup-connect", "conflicts", null, 1), ("42-setup-check", "conflicts", null, 2), ("43-setup-test", "demo", null, 3), ("44-setup-install", "demo", null, 4),
+    ("40-setup-welcome", "conflicts", null, 0), ("41-setup-connect", "conflicts", null, 1), ("45-setup-back-click", "conflicts", null, 1), ("42-setup-check", "conflicts", null, 2), ("43-setup-test", "demo", null, 3), ("44-setup-install", "demo", null, 4),
 ];
 
 void Pump(double seconds)
@@ -130,6 +152,40 @@ foreach (var (language, dark) in new[] { (AppLanguage.Ru, false), (AppLanguage.E
             var count = Localizer.LF($"Auto uses {vpn.SupportedServers.Count - 1} of {vpn.SupportedServers.Count} servers");
             if (!window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == count))
                 throw new InvalidOperationException("Visible server count did not follow the check mark");
+        }
+        if (shot.Name == "45-setup-back-click")
+        {
+            // Back from the step with the link and forward again: the servers found stay, Continue works at once.
+            window.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible).Text = "https://lumen.example/sub/sandbox-token";
+            Pump(2);
+            if (!Named(Localizer.L("Continue")).IsEnabled) throw new InvalidOperationException("Continue must work when servers are found");
+            Click(Localizer.L("Back"));
+            Pump(.6);
+            Click(Localizer.L("Continue"));
+            if (!window.GetVisualDescendants().OfType<TextBox>().Any(t => t.IsEffectivelyVisible)) throw new InvalidOperationException("The step with the link did not open again");
+            if (!Named(Localizer.L("Continue")).IsEnabled) throw new InvalidOperationException("Continue is off after Back");
+        }
+        if (shot.Name == "10-two-vpns-click")
+        {
+            var first = model.Data.ActiveVpnId!.Value;
+            var second = model.Data.Subscriptions.Last();
+            Click(Localizer.L("Choose another VPN"));
+            if (model.SelectedTab != AppTab.Home) throw new InvalidOperationException("The menu must not open Connections");
+            model.UseVpn(second.Id);
+            Pump(2);
+            if (model.Data.ActiveVpnId != second.Id || model.LastError is not null) throw new InvalidOperationException($"The second VPN did not turn on: {model.LastError}");
+            // A list the engine cannot use: the window goes back to the VPN that really runs.
+            var broken = new VpnSubscription { Name = "Broken VPN", Servers = [new() { Id = "vless-1", Name = "One" }] };
+            model.Secrets.Set(broken.OutboundsSecretKey, "{}");
+            model.Edit(d => d.Subscriptions.Add(broken));
+            Pump(2);
+            model.UseVpn(broken.Id);
+            Pump(2);
+            if (model.Data.ActiveVpnId != second.Id || model.Alert?.Title.Contains("Broken VPN") != true)
+                throw new InvalidOperationException($"A refused VPN must give way to the one that runs: {model.Alert?.Title}");
+            model.UseVpn(first);
+            Pump(2);
+            if (model.Data.ActiveVpnId != first) throw new InvalidOperationException("The first VPN did not come back");
         }
         if (shot.Name.Contains("-app-", StringComparison.Ordinal)) Pump(.8);
         if (shot.Name == "27-app-click")
@@ -205,7 +261,12 @@ foreach (var (language, dark) in new[] { (AppLanguage.Ru, false), (AppLanguage.E
         }
         window.Close();
         model.Shutdown();
-        Directory.Delete(data, true);
+        // The model may still be saving its file: Windows does not delete a file in use.
+        for (var left = 20; ; left--)
+        {
+            try { Directory.Delete(data, true); break; }
+            catch (Exception e) when (left > 0 && (e is IOException or UnauthorizedAccessException)) { Pump(.1); }
+        }
         Console.WriteLine(name);
     }
 Environment.Exit(0);

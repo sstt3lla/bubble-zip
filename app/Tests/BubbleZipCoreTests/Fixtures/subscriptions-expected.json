@@ -1,0 +1,2495 @@
+{
+  "clash" : {
+    "error" : "This is a Clash subscription, and Bubble Zip cannot read this format yet. Ask your provider for a link for Happ or v2rayNG."
+  },
+  "empty json" : {
+    "error" : "No VPN servers were found in the subscription"
+  },
+  "json links" : [
+    {
+      "id" : "vless-1-one",
+      "name" : "One",
+      "outbound" : {
+        "server" : "203.0.113.1",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    }
+  ],
+  "links" : [
+    {
+      "id" : "vless-1-plain-one",
+      "name" : "Plain one",
+      "outbound" : {
+        "flow" : "xtls-rprx-vision",
+        "server" : "203.0.113.1",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "reality" : {
+            "enabled" : true,
+            "public_key" : "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+            "short_id" : "ab"
+          },
+          "server_name" : "a.example",
+          "utls" : {
+            "enabled" : true,
+            "fingerprint" : "firefox"
+          }
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-2-no-fingerprint",
+      "name" : "No fingerprint",
+      "outbound" : {
+        "server" : "203.0.113.2",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "reality" : {
+            "enabled" : true,
+            "public_key" : "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+            "short_id" : ""
+          },
+          "server_name" : "a.example",
+          "utls" : {
+            "enabled" : true,
+            "fingerprint" : "chrome"
+          }
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-3-flow",
+      "name" : "Flow",
+      "outbound" : {
+        "flow" : "xtls-rprx-vision",
+        "server" : "203.0.113.3",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "server_name" : "a.example"
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-4-ws",
+      "name" : "WS",
+      "outbound" : {
+        "server" : "w.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "headers" : {
+            "Host" : "h.example"
+          },
+          "path" : "/w?ed=2048",
+          "type" : "ws"
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-5-upgrade",
+      "name" : "Upgrade",
+      "outbound" : {
+        "server" : "w.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "host" : "h.example",
+          "path" : "/u",
+          "type" : "httpupgrade"
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-6-grpc",
+      "name" : "GRPC",
+      "outbound" : {
+        "server" : "g.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "service_name" : "svc",
+          "type" : "grpc"
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-7-grpc-path",
+      "name" : "GRPC path",
+      "outbound" : [
+        {
+          "server" : "g.example",
+          "server_port" : 443,
+          "tls" : {
+            "enabled" : true
+          },
+          "transport" : {
+            "authority" : "x.example",
+            "service_name" : "/a/b",
+            "type" : "grpc"
+          },
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "g.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "grpcSettings" : {
+            "authority" : "x.example",
+            "serviceName" : "/a/b"
+          },
+          "network" : "grpc",
+          "security" : "tls",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tlsSettings" : {
+            "fingerprint" : "chrome"
+          }
+        },
+        "tag" : "vless-7-grpc-path"
+      }
+    },
+    {
+      "id" : "vless-8-xhttp",
+      "name" : "XHTTP",
+      "outbound" : {
+        "encryption" : "none",
+        "server" : "x.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "mode" : "auto",
+          "path" : "/x",
+          "type" : "xhttp"
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      },
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "x.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "network" : "xhttp",
+          "security" : "tls",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tlsSettings" : {
+            "fingerprint" : "chrome"
+          },
+          "xhttpSettings" : {
+            "mode" : "auto",
+            "path" : "/x"
+          }
+        },
+        "tag" : "vless-8-xhttp"
+      }
+    },
+    {
+      "id" : "vless-9-encrypted",
+      "name" : "Encrypted",
+      "outbound" : [
+        {
+          "encryption" : "mlkem768x25519plus.native.0rtt.abc",
+          "server" : "e.example",
+          "server_port" : 443,
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "e.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "encryption" : "mlkem768x25519plus.native.0rtt.abc",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "network" : "tcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          }
+        },
+        "tag" : "vless-9-encrypted"
+      }
+    },
+    {
+      "id" : "vless-10-kcp",
+      "name" : "KCP",
+      "outbound" : [
+        {
+          "server" : "k.example",
+          "server_port" : 4443,
+          "transport" : {
+            "masks" : [
+              {
+                "settings" : {
+                  "header" : "srtp",
+                  "value" : ""
+                },
+                "type" : "mkcp-legacy"
+              }
+            ],
+            "type" : "mkcp"
+          },
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "k.example",
+              "port" : 4443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "finalmask" : {
+            "udp" : [
+              {
+                "settings" : {
+                  "header" : "srtp",
+                  "value" : ""
+                },
+                "type" : "mkcp-legacy"
+              }
+            ]
+          },
+          "kcpSettings" : {
+
+          },
+          "network" : "mkcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          }
+        },
+        "tag" : "vless-10-kcp"
+      }
+    },
+    {
+      "id" : "vless-11-kcp-seed",
+      "name" : "KCP seed",
+      "outbound" : [
+        {
+          "server" : "k.example",
+          "server_port" : 4443,
+          "transport" : {
+            "masks" : [
+              {
+                "settings" : {
+                  "header" : "",
+                  "value" : "s1"
+                },
+                "type" : "mkcp-legacy"
+              }
+            ],
+            "type" : "mkcp"
+          },
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "k.example",
+              "port" : 4443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "finalmask" : {
+            "udp" : [
+              {
+                "settings" : {
+                  "header" : "",
+                  "value" : "s1"
+                },
+                "type" : "mkcp-legacy"
+              }
+            ]
+          },
+          "kcpSettings" : {
+
+          },
+          "network" : "mkcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          }
+        },
+        "tag" : "vless-11-kcp-seed"
+      }
+    },
+    {
+      "id" : "vless-12-kcp-new",
+      "name" : "KCP new",
+      "outbound" : [
+        {
+          "server" : "k.example",
+          "server_port" : 4443,
+          "transport" : {
+            "masks" : [
+
+            ],
+            "type" : "mkcp"
+          },
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "k.example",
+              "port" : 4443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "kcpSettings" : {
+
+          },
+          "network" : "mkcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          }
+        },
+        "tag" : "vless-12-kcp-new"
+      }
+    },
+    {
+      "id" : "vless-13-raw-http",
+      "name" : "Raw HTTP",
+      "outbound" : [
+        {
+          "server" : "r.example",
+          "server_port" : 80,
+          "transport" : {
+            "host" : [
+              "a.example",
+              "b.example"
+            ],
+            "path" : "/",
+            "type" : "raw-http"
+          },
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "r.example",
+              "port" : 80,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "network" : "tcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tcpSettings" : {
+            "header" : {
+              "request" : {
+                "headers" : {
+                  "Host" : [
+                    "a.example",
+                    "b.example"
+                  ]
+                },
+                "path" : [
+                  "/"
+                ]
+              },
+              "type" : "http"
+            }
+          }
+        },
+        "tag" : "vless-13-raw-http"
+      }
+    },
+    {
+      "id" : "vless-14-insecure",
+      "name" : "Insecure",
+      "outbound" : {
+        "server" : "i.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "insecure" : true
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-15-pinned",
+      "name" : "Pinned",
+      "outbound" : [
+        {
+          "server" : "i.example",
+          "server_port" : 443,
+          "tls" : {
+            "enabled" : true,
+            "pin" : "aabb"
+          },
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "i.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "network" : "tcp",
+          "security" : "tls",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tlsSettings" : {
+            "fingerprint" : "chrome",
+            "pinnedPeerCertSha256" : "aabb"
+          }
+        },
+        "tag" : "vless-15-pinned"
+      }
+    },
+    {
+      "id" : "vless-16-quic",
+      "name" : "QUIC",
+      "reason" : "They use the quic transport"
+    },
+    {
+      "id" : "vless-17-xtls",
+      "name" : "XTLS",
+      "reason" : "They use xtls security"
+    },
+    {
+      "id" : "vless-18-no-key",
+      "name" : "No key",
+      "reason" : "REALITY without a public key"
+    },
+    {
+      "id" : "vless-19-ipv6",
+      "name" : "IPv6",
+      "outbound" : {
+        "server" : "2001:db8::1",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-20-vm-tcp",
+      "name" : "VM tcp",
+      "outbound" : {
+        "security" : "auto",
+        "server" : "vm.example",
+        "server_port" : 443,
+        "type" : "vmess",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-21-vm-ws",
+      "name" : "VM ws",
+      "outbound" : {
+        "security" : "aes-128-gcm",
+        "server" : "vm.example",
+        "server_port" : 8443,
+        "tls" : {
+          "enabled" : true,
+          "server_name" : "s.example"
+        },
+        "transport" : {
+          "headers" : {
+            "Host" : "h.example"
+          },
+          "path" : "/w",
+          "type" : "ws"
+        },
+        "type" : "vmess",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-22-vm-old",
+      "name" : "VM old",
+      "outbound" : [
+        {
+          "alter_id" : 4,
+          "security" : "auto",
+          "server" : "vm.example",
+          "server_port" : 443,
+          "transport" : {
+            "host" : [
+              "a.example"
+            ],
+            "path" : "/p",
+            "type" : "raw-http"
+          },
+          "type" : "vmess",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vmess",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "vm.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "id" : "11111111-2222-4333-8444-555555555555",
+                  "security" : "auto"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "network" : "tcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tcpSettings" : {
+            "header" : {
+              "request" : {
+                "headers" : {
+                  "Host" : [
+                    "a.example"
+                  ]
+                },
+                "path" : [
+                  "/p"
+                ]
+              },
+              "type" : "http"
+            }
+          }
+        },
+        "tag" : "vless-22-vm-old"
+      }
+    },
+    {
+      "id" : "vless-23-vm-kcp",
+      "name" : "VM kcp",
+      "outbound" : [
+        {
+          "security" : "auto",
+          "server" : "vm.example",
+          "server_port" : 443,
+          "transport" : {
+            "masks" : [
+              {
+                "settings" : {
+                  "header" : "wechat",
+                  "value" : ""
+                },
+                "type" : "mkcp-legacy"
+              }
+            ],
+            "type" : "mkcp"
+          },
+          "type" : "vmess",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vmess",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "vm.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "id" : "11111111-2222-4333-8444-555555555555",
+                  "security" : "auto"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "finalmask" : {
+            "udp" : [
+              {
+                "settings" : {
+                  "header" : "wechat",
+                  "value" : ""
+                },
+                "type" : "mkcp-legacy"
+              }
+            ]
+          },
+          "kcpSettings" : {
+
+          },
+          "network" : "mkcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          }
+        },
+        "tag" : "vless-23-vm-kcp"
+      }
+    },
+    {
+      "id" : "vless-24-server",
+      "name" : "server",
+      "outbound" : {
+        "security" : "auto",
+        "server" : "vm.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "service_name" : "svc",
+          "type" : "grpc"
+        },
+        "type" : "vmess",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-25-vm-new",
+      "name" : "VM new",
+      "outbound" : {
+        "security" : "auto",
+        "server" : "v.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "path" : "/v",
+          "type" : "ws"
+        },
+        "type" : "vmess",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-26-broken",
+      "name" : "Broken",
+      "reason" : "This VMess link is not complete"
+    },
+    {
+      "id" : "vless-27-trojan",
+      "name" : "Trojan",
+      "outbound" : {
+        "password" : "p@ss/word",
+        "server" : "t.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "server_name" : "s.example",
+          "utls" : {
+            "enabled" : true,
+            "fingerprint" : "chrome"
+          }
+        },
+        "type" : "trojan"
+      }
+    },
+    {
+      "id" : "vless-28-trojan-ws",
+      "name" : "Trojan WS",
+      "outbound" : {
+        "password" : "pass",
+        "server" : "t.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "path" : "/t",
+          "type" : "ws"
+        },
+        "type" : "trojan"
+      }
+    },
+    {
+      "id" : "vless-29-trojan-xhttp",
+      "name" : "Trojan XHTTP",
+      "outbound" : [
+        {
+          "password" : "pass",
+          "server" : "t.example",
+          "server_port" : 443,
+          "tls" : {
+            "enabled" : true
+          },
+          "transport" : {
+            "mode" : "auto",
+            "path" : "/t",
+            "type" : "xhttp"
+          },
+          "type" : "trojan"
+        }
+      ],
+      "xray" : {
+        "protocol" : "trojan",
+        "settings" : {
+          "servers" : [
+            {
+              "address" : "t.example",
+              "password" : "pass",
+              "port" : 443
+            }
+          ]
+        },
+        "streamSettings" : {
+          "network" : "xhttp",
+          "security" : "tls",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tlsSettings" : {
+            "fingerprint" : "chrome"
+          },
+          "xhttpSettings" : {
+            "mode" : "auto",
+            "path" : "/t"
+          }
+        },
+        "tag" : "vless-29-trojan-xhttp"
+      }
+    },
+    {
+      "id" : "vless-30-ss",
+      "name" : "SS",
+      "outbound" : {
+        "method" : "aes-256-gcm",
+        "password" : "pa:ss",
+        "server" : "198.51.100.1",
+        "server_port" : 8388,
+        "type" : "shadowsocks"
+      }
+    },
+    {
+      "id" : "vless-31-ss-old",
+      "name" : "SS old",
+      "outbound" : {
+        "method" : "chacha20-ietf-poly1305",
+        "password" : "pass",
+        "server" : "198.51.100.2",
+        "server_port" : 8388,
+        "type" : "shadowsocks"
+      }
+    },
+    {
+      "id" : "vless-32-ss-2022",
+      "name" : "SS 2022",
+      "outbound" : {
+        "method" : "2022-blake3-aes-128-gcm",
+        "password" : "MTIzNDU2Nzg5MDEyMzQ1Ng==",
+        "server" : "s.example",
+        "server_port" : 8388,
+        "type" : "shadowsocks"
+      }
+    },
+    {
+      "id" : "vless-33-ss-plugin",
+      "name" : "SS plugin",
+      "outbound" : {
+        "method" : "aes-128-gcm",
+        "password" : "p",
+        "plugin" : "obfs-local",
+        "plugin_opts" : "obfs=http;obfs-host=a.example",
+        "server" : "s.example",
+        "server_port" : 8388,
+        "type" : "shadowsocks"
+      }
+    },
+    {
+      "id" : "vless-34-ss-unknown",
+      "name" : "SS unknown",
+      "reason" : "They use the kcptun plugin"
+    },
+    {
+      "id" : "vless-35-hy2",
+      "name" : "HY2",
+      "outbound" : {
+        "obfs" : {
+          "password" : "zz",
+          "type" : "salamander"
+        },
+        "password" : "pa:ss",
+        "server" : "h.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "insecure" : true,
+          "server_name" : "s.example"
+        },
+        "type" : "hysteria2"
+      }
+    },
+    {
+      "id" : "vless-36-hy2-hop",
+      "name" : "HY2 hop",
+      "outbound" : {
+        "password" : "pass",
+        "server" : "h.example",
+        "server_port" : 443,
+        "server_ports" : [
+          "20000:30000"
+        ],
+        "tls" : {
+          "enabled" : true
+        },
+        "type" : "hysteria2"
+      }
+    },
+    {
+      "id" : "vless-37-hy2-list",
+      "name" : "HY2 list",
+      "outbound" : {
+        "password" : "pass",
+        "server" : "h.example",
+        "server_port" : 443,
+        "server_ports" : [
+          "443:443",
+          "20000:30000"
+        ],
+        "tls" : {
+          "enabled" : true
+        },
+        "type" : "hysteria2"
+      }
+    },
+    {
+      "id" : "vless-38-hy2-pin",
+      "name" : "HY2 pin",
+      "outbound" : [
+        {
+          "password" : "pass",
+          "server" : "h.example",
+          "server_port" : 443,
+          "tls" : {
+            "enabled" : true,
+            "pin" : "abcd"
+          },
+          "type" : "hysteria2"
+        }
+      ],
+      "xray" : {
+        "protocol" : "hysteria",
+        "settings" : {
+          "address" : "h.example",
+          "port" : 443,
+          "version" : 2
+        },
+        "streamSettings" : {
+          "hysteriaSettings" : {
+            "auth" : "pass",
+            "version" : 2
+          },
+          "network" : "hysteria",
+          "security" : "tls",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tlsSettings" : {
+            "pinnedPeerCertSha256" : "abcd"
+          }
+        },
+        "tag" : "vless-38-hy2-pin"
+      }
+    },
+    {
+      "id" : "vless-39-hy2-obfs",
+      "name" : "HY2 obfs",
+      "reason" : "They use the other obfuscation"
+    },
+    {
+      "id" : "vless-40-tuic",
+      "name" : "TUIC",
+      "reason" : "tuic is not supported"
+    }
+  ],
+  "links in base64" : [
+    {
+      "id" : "vless-1-plain-one",
+      "name" : "Plain one",
+      "outbound" : {
+        "flow" : "xtls-rprx-vision",
+        "server" : "203.0.113.1",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "reality" : {
+            "enabled" : true,
+            "public_key" : "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+            "short_id" : "ab"
+          },
+          "server_name" : "a.example",
+          "utls" : {
+            "enabled" : true,
+            "fingerprint" : "firefox"
+          }
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-2-no-fingerprint",
+      "name" : "No fingerprint",
+      "outbound" : {
+        "server" : "203.0.113.2",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "reality" : {
+            "enabled" : true,
+            "public_key" : "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+            "short_id" : ""
+          },
+          "server_name" : "a.example",
+          "utls" : {
+            "enabled" : true,
+            "fingerprint" : "chrome"
+          }
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-3-flow",
+      "name" : "Flow",
+      "outbound" : {
+        "flow" : "xtls-rprx-vision",
+        "server" : "203.0.113.3",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "server_name" : "a.example"
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-4-ws",
+      "name" : "WS",
+      "outbound" : {
+        "server" : "w.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "headers" : {
+            "Host" : "h.example"
+          },
+          "path" : "/w?ed=2048",
+          "type" : "ws"
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-5-upgrade",
+      "name" : "Upgrade",
+      "outbound" : {
+        "server" : "w.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "host" : "h.example",
+          "path" : "/u",
+          "type" : "httpupgrade"
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-6-grpc",
+      "name" : "GRPC",
+      "outbound" : {
+        "server" : "g.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "service_name" : "svc",
+          "type" : "grpc"
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-7-grpc-path",
+      "name" : "GRPC path",
+      "outbound" : [
+        {
+          "server" : "g.example",
+          "server_port" : 443,
+          "tls" : {
+            "enabled" : true
+          },
+          "transport" : {
+            "authority" : "x.example",
+            "service_name" : "/a/b",
+            "type" : "grpc"
+          },
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "g.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "grpcSettings" : {
+            "authority" : "x.example",
+            "serviceName" : "/a/b"
+          },
+          "network" : "grpc",
+          "security" : "tls",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tlsSettings" : {
+            "fingerprint" : "chrome"
+          }
+        },
+        "tag" : "vless-7-grpc-path"
+      }
+    },
+    {
+      "id" : "vless-8-xhttp",
+      "name" : "XHTTP",
+      "outbound" : {
+        "encryption" : "none",
+        "server" : "x.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "mode" : "auto",
+          "path" : "/x",
+          "type" : "xhttp"
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      },
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "x.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "network" : "xhttp",
+          "security" : "tls",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tlsSettings" : {
+            "fingerprint" : "chrome"
+          },
+          "xhttpSettings" : {
+            "mode" : "auto",
+            "path" : "/x"
+          }
+        },
+        "tag" : "vless-8-xhttp"
+      }
+    },
+    {
+      "id" : "vless-9-encrypted",
+      "name" : "Encrypted",
+      "outbound" : [
+        {
+          "encryption" : "mlkem768x25519plus.native.0rtt.abc",
+          "server" : "e.example",
+          "server_port" : 443,
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "e.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "encryption" : "mlkem768x25519plus.native.0rtt.abc",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "network" : "tcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          }
+        },
+        "tag" : "vless-9-encrypted"
+      }
+    },
+    {
+      "id" : "vless-10-kcp",
+      "name" : "KCP",
+      "outbound" : [
+        {
+          "server" : "k.example",
+          "server_port" : 4443,
+          "transport" : {
+            "masks" : [
+              {
+                "settings" : {
+                  "header" : "srtp",
+                  "value" : ""
+                },
+                "type" : "mkcp-legacy"
+              }
+            ],
+            "type" : "mkcp"
+          },
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "k.example",
+              "port" : 4443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "finalmask" : {
+            "udp" : [
+              {
+                "settings" : {
+                  "header" : "srtp",
+                  "value" : ""
+                },
+                "type" : "mkcp-legacy"
+              }
+            ]
+          },
+          "kcpSettings" : {
+
+          },
+          "network" : "mkcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          }
+        },
+        "tag" : "vless-10-kcp"
+      }
+    },
+    {
+      "id" : "vless-11-kcp-seed",
+      "name" : "KCP seed",
+      "outbound" : [
+        {
+          "server" : "k.example",
+          "server_port" : 4443,
+          "transport" : {
+            "masks" : [
+              {
+                "settings" : {
+                  "header" : "",
+                  "value" : "s1"
+                },
+                "type" : "mkcp-legacy"
+              }
+            ],
+            "type" : "mkcp"
+          },
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "k.example",
+              "port" : 4443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "finalmask" : {
+            "udp" : [
+              {
+                "settings" : {
+                  "header" : "",
+                  "value" : "s1"
+                },
+                "type" : "mkcp-legacy"
+              }
+            ]
+          },
+          "kcpSettings" : {
+
+          },
+          "network" : "mkcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          }
+        },
+        "tag" : "vless-11-kcp-seed"
+      }
+    },
+    {
+      "id" : "vless-12-kcp-new",
+      "name" : "KCP new",
+      "outbound" : [
+        {
+          "server" : "k.example",
+          "server_port" : 4443,
+          "transport" : {
+            "masks" : [
+
+            ],
+            "type" : "mkcp"
+          },
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "k.example",
+              "port" : 4443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "kcpSettings" : {
+
+          },
+          "network" : "mkcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          }
+        },
+        "tag" : "vless-12-kcp-new"
+      }
+    },
+    {
+      "id" : "vless-13-raw-http",
+      "name" : "Raw HTTP",
+      "outbound" : [
+        {
+          "server" : "r.example",
+          "server_port" : 80,
+          "transport" : {
+            "host" : [
+              "a.example",
+              "b.example"
+            ],
+            "path" : "/",
+            "type" : "raw-http"
+          },
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "r.example",
+              "port" : 80,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "network" : "tcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tcpSettings" : {
+            "header" : {
+              "request" : {
+                "headers" : {
+                  "Host" : [
+                    "a.example",
+                    "b.example"
+                  ]
+                },
+                "path" : [
+                  "/"
+                ]
+              },
+              "type" : "http"
+            }
+          }
+        },
+        "tag" : "vless-13-raw-http"
+      }
+    },
+    {
+      "id" : "vless-14-insecure",
+      "name" : "Insecure",
+      "outbound" : {
+        "server" : "i.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "insecure" : true
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-15-pinned",
+      "name" : "Pinned",
+      "outbound" : [
+        {
+          "server" : "i.example",
+          "server_port" : 443,
+          "tls" : {
+            "enabled" : true,
+            "pin" : "aabb"
+          },
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "i.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "network" : "tcp",
+          "security" : "tls",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tlsSettings" : {
+            "fingerprint" : "chrome",
+            "pinnedPeerCertSha256" : "aabb"
+          }
+        },
+        "tag" : "vless-15-pinned"
+      }
+    },
+    {
+      "id" : "vless-16-quic",
+      "name" : "QUIC",
+      "reason" : "They use the quic transport"
+    },
+    {
+      "id" : "vless-17-xtls",
+      "name" : "XTLS",
+      "reason" : "They use xtls security"
+    },
+    {
+      "id" : "vless-18-no-key",
+      "name" : "No key",
+      "reason" : "REALITY without a public key"
+    },
+    {
+      "id" : "vless-19-ipv6",
+      "name" : "IPv6",
+      "outbound" : {
+        "server" : "2001:db8::1",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-20-vm-tcp",
+      "name" : "VM tcp",
+      "outbound" : {
+        "security" : "auto",
+        "server" : "vm.example",
+        "server_port" : 443,
+        "type" : "vmess",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-21-vm-ws",
+      "name" : "VM ws",
+      "outbound" : {
+        "security" : "aes-128-gcm",
+        "server" : "vm.example",
+        "server_port" : 8443,
+        "tls" : {
+          "enabled" : true,
+          "server_name" : "s.example"
+        },
+        "transport" : {
+          "headers" : {
+            "Host" : "h.example"
+          },
+          "path" : "/w",
+          "type" : "ws"
+        },
+        "type" : "vmess",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-22-vm-old",
+      "name" : "VM old",
+      "outbound" : [
+        {
+          "alter_id" : 4,
+          "security" : "auto",
+          "server" : "vm.example",
+          "server_port" : 443,
+          "transport" : {
+            "host" : [
+              "a.example"
+            ],
+            "path" : "/p",
+            "type" : "raw-http"
+          },
+          "type" : "vmess",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vmess",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "vm.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "id" : "11111111-2222-4333-8444-555555555555",
+                  "security" : "auto"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "network" : "tcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tcpSettings" : {
+            "header" : {
+              "request" : {
+                "headers" : {
+                  "Host" : [
+                    "a.example"
+                  ]
+                },
+                "path" : [
+                  "/p"
+                ]
+              },
+              "type" : "http"
+            }
+          }
+        },
+        "tag" : "vless-22-vm-old"
+      }
+    },
+    {
+      "id" : "vless-23-vm-kcp",
+      "name" : "VM kcp",
+      "outbound" : [
+        {
+          "security" : "auto",
+          "server" : "vm.example",
+          "server_port" : 443,
+          "transport" : {
+            "masks" : [
+              {
+                "settings" : {
+                  "header" : "wechat",
+                  "value" : ""
+                },
+                "type" : "mkcp-legacy"
+              }
+            ],
+            "type" : "mkcp"
+          },
+          "type" : "vmess",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vmess",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "vm.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "id" : "11111111-2222-4333-8444-555555555555",
+                  "security" : "auto"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "finalmask" : {
+            "udp" : [
+              {
+                "settings" : {
+                  "header" : "wechat",
+                  "value" : ""
+                },
+                "type" : "mkcp-legacy"
+              }
+            ]
+          },
+          "kcpSettings" : {
+
+          },
+          "network" : "mkcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          }
+        },
+        "tag" : "vless-23-vm-kcp"
+      }
+    },
+    {
+      "id" : "vless-24-server",
+      "name" : "server",
+      "outbound" : {
+        "security" : "auto",
+        "server" : "vm.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "service_name" : "svc",
+          "type" : "grpc"
+        },
+        "type" : "vmess",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-25-vm-new",
+      "name" : "VM new",
+      "outbound" : {
+        "security" : "auto",
+        "server" : "v.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "path" : "/v",
+          "type" : "ws"
+        },
+        "type" : "vmess",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-26-broken",
+      "name" : "Broken",
+      "reason" : "This VMess link is not complete"
+    },
+    {
+      "id" : "vless-27-trojan",
+      "name" : "Trojan",
+      "outbound" : {
+        "password" : "p@ss/word",
+        "server" : "t.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "server_name" : "s.example",
+          "utls" : {
+            "enabled" : true,
+            "fingerprint" : "chrome"
+          }
+        },
+        "type" : "trojan"
+      }
+    },
+    {
+      "id" : "vless-28-trojan-ws",
+      "name" : "Trojan WS",
+      "outbound" : {
+        "password" : "pass",
+        "server" : "t.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "path" : "/t",
+          "type" : "ws"
+        },
+        "type" : "trojan"
+      }
+    },
+    {
+      "id" : "vless-29-trojan-xhttp",
+      "name" : "Trojan XHTTP",
+      "outbound" : [
+        {
+          "password" : "pass",
+          "server" : "t.example",
+          "server_port" : 443,
+          "tls" : {
+            "enabled" : true
+          },
+          "transport" : {
+            "mode" : "auto",
+            "path" : "/t",
+            "type" : "xhttp"
+          },
+          "type" : "trojan"
+        }
+      ],
+      "xray" : {
+        "protocol" : "trojan",
+        "settings" : {
+          "servers" : [
+            {
+              "address" : "t.example",
+              "password" : "pass",
+              "port" : 443
+            }
+          ]
+        },
+        "streamSettings" : {
+          "network" : "xhttp",
+          "security" : "tls",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tlsSettings" : {
+            "fingerprint" : "chrome"
+          },
+          "xhttpSettings" : {
+            "mode" : "auto",
+            "path" : "/t"
+          }
+        },
+        "tag" : "vless-29-trojan-xhttp"
+      }
+    },
+    {
+      "id" : "vless-30-ss",
+      "name" : "SS",
+      "outbound" : {
+        "method" : "aes-256-gcm",
+        "password" : "pa:ss",
+        "server" : "198.51.100.1",
+        "server_port" : 8388,
+        "type" : "shadowsocks"
+      }
+    },
+    {
+      "id" : "vless-31-ss-old",
+      "name" : "SS old",
+      "outbound" : {
+        "method" : "chacha20-ietf-poly1305",
+        "password" : "pass",
+        "server" : "198.51.100.2",
+        "server_port" : 8388,
+        "type" : "shadowsocks"
+      }
+    },
+    {
+      "id" : "vless-32-ss-2022",
+      "name" : "SS 2022",
+      "outbound" : {
+        "method" : "2022-blake3-aes-128-gcm",
+        "password" : "MTIzNDU2Nzg5MDEyMzQ1Ng==",
+        "server" : "s.example",
+        "server_port" : 8388,
+        "type" : "shadowsocks"
+      }
+    },
+    {
+      "id" : "vless-33-ss-plugin",
+      "name" : "SS plugin",
+      "outbound" : {
+        "method" : "aes-128-gcm",
+        "password" : "p",
+        "plugin" : "obfs-local",
+        "plugin_opts" : "obfs=http;obfs-host=a.example",
+        "server" : "s.example",
+        "server_port" : 8388,
+        "type" : "shadowsocks"
+      }
+    },
+    {
+      "id" : "vless-34-ss-unknown",
+      "name" : "SS unknown",
+      "reason" : "They use the kcptun plugin"
+    },
+    {
+      "id" : "vless-35-hy2",
+      "name" : "HY2",
+      "outbound" : {
+        "obfs" : {
+          "password" : "zz",
+          "type" : "salamander"
+        },
+        "password" : "pa:ss",
+        "server" : "h.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "insecure" : true,
+          "server_name" : "s.example"
+        },
+        "type" : "hysteria2"
+      }
+    },
+    {
+      "id" : "vless-36-hy2-hop",
+      "name" : "HY2 hop",
+      "outbound" : {
+        "password" : "pass",
+        "server" : "h.example",
+        "server_port" : 443,
+        "server_ports" : [
+          "20000:30000"
+        ],
+        "tls" : {
+          "enabled" : true
+        },
+        "type" : "hysteria2"
+      }
+    },
+    {
+      "id" : "vless-37-hy2-list",
+      "name" : "HY2 list",
+      "outbound" : {
+        "password" : "pass",
+        "server" : "h.example",
+        "server_port" : 443,
+        "server_ports" : [
+          "443:443",
+          "20000:30000"
+        ],
+        "tls" : {
+          "enabled" : true
+        },
+        "type" : "hysteria2"
+      }
+    },
+    {
+      "id" : "vless-38-hy2-pin",
+      "name" : "HY2 pin",
+      "outbound" : [
+        {
+          "password" : "pass",
+          "server" : "h.example",
+          "server_port" : 443,
+          "tls" : {
+            "enabled" : true,
+            "pin" : "abcd"
+          },
+          "type" : "hysteria2"
+        }
+      ],
+      "xray" : {
+        "protocol" : "hysteria",
+        "settings" : {
+          "address" : "h.example",
+          "port" : 443,
+          "version" : 2
+        },
+        "streamSettings" : {
+          "hysteriaSettings" : {
+            "auth" : "pass",
+            "version" : 2
+          },
+          "network" : "hysteria",
+          "security" : "tls",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "tlsSettings" : {
+            "pinnedPeerCertSha256" : "abcd"
+          }
+        },
+        "tag" : "vless-38-hy2-pin"
+      }
+    },
+    {
+      "id" : "vless-39-hy2-obfs",
+      "name" : "HY2 obfs",
+      "reason" : "They use the other obfuscation"
+    },
+    {
+      "id" : "vless-40-tuic",
+      "name" : "TUIC",
+      "reason" : "tuic is not supported"
+    }
+  ],
+  "nothing" : {
+    "error" : "No VPN servers were found in the subscription"
+  },
+  "other" : {
+    "error" : "The subscription has tuic, wireguard servers only. Bubble Zip supports VLESS, VMess, Trojan, Shadowsocks and Hysteria2: ask your provider for one of these."
+  },
+  "sing-box" : [
+    {
+      "id" : "vless-1-a",
+      "name" : "a",
+      "outbound" : {
+        "server" : "203.0.113.1",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "server_name" : "a.example"
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-2-b",
+      "name" : "b",
+      "outbound" : {
+        "password" : "pass",
+        "server" : "h.example",
+        "server_port" : 20000,
+        "server_ports" : [
+          "20000:30000"
+        ],
+        "tls" : {
+          "enabled" : true
+        },
+        "type" : "hysteria2"
+      }
+    },
+    {
+      "id" : "vless-3-detour",
+      "name" : "detour",
+      "reason" : "They go through a chain of servers"
+    },
+    {
+      "id" : "vless-4-interface",
+      "name" : "interface",
+      "reason" : "They use the setting “bind_interface”, which Bubble Zip does not know"
+    },
+    {
+      "id" : "vless-5-file",
+      "name" : "file",
+      "reason" : "They use the setting “certificate_path”, which Bubble Zip does not know"
+    },
+    {
+      "id" : "vless-6-tuic",
+      "name" : "tuic",
+      "reason" : "tuic is not supported"
+    }
+  ],
+  "sip008" : [
+    {
+      "id" : "vless-1-sip",
+      "name" : "SIP",
+      "outbound" : {
+        "method" : "aes-256-gcm",
+        "password" : "pass",
+        "server" : "s.example",
+        "server_port" : 8388,
+        "type" : "shadowsocks"
+      }
+    }
+  ],
+  "xray" : [
+    {
+      "id" : "vless-1-auto-3",
+      "name" : "Auto 3",
+      "outbound" : {
+        "password" : "pass",
+        "server" : "203.0.113.9",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "server_name" : "s.example"
+        },
+        "type" : "hysteria2"
+      }
+    },
+    {
+      "id" : "vless-2-netherlands",
+      "name" : "Netherlands",
+      "outbound" : {
+        "flow" : "xtls-rprx-vision",
+        "server" : "203.0.113.1",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "reality" : {
+            "enabled" : true,
+            "public_key" : "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+            "short_id" : "ab"
+          },
+          "server_name" : "a.example",
+          "utls" : {
+            "enabled" : true,
+            "fingerprint" : "chrome"
+          }
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-3-netherlands-hy2",
+      "name" : "Netherlands HY2",
+      "outbound" : {
+        "password" : "pass",
+        "server" : "203.0.113.2",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "server_name" : "s.example"
+        },
+        "type" : "hysteria2"
+      }
+    },
+    {
+      "id" : "vless-4-hy2-obfs",
+      "name" : "HY2 obfs",
+      "outbound" : {
+        "obfs" : {
+          "password" : "zz",
+          "type" : "salamander"
+        },
+        "password" : "pass",
+        "server" : "h.example",
+        "server_port" : 443,
+        "server_ports" : [
+          "20000:30000"
+        ],
+        "tls" : {
+          "enabled" : true,
+          "server_name" : "s.example"
+        },
+        "type" : "hysteria2"
+      }
+    },
+    {
+      "id" : "vless-5-hy2-gecko",
+      "name" : "HY2 gecko",
+      "reason" : "They use the salamander obfuscation"
+    },
+    {
+      "id" : "vless-6-xhttp",
+      "name" : "XHTTP",
+      "outbound" : {
+        "encryption" : "none",
+        "server" : "x.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "reality" : {
+            "enabled" : true,
+            "public_key" : "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+            "short_id" : "ab",
+            "spider_x" : "/"
+          },
+          "server_name" : "a.example",
+          "utls" : {
+            "enabled" : true,
+            "fingerprint" : "chrome"
+          }
+        },
+        "transport" : {
+          "extra" : {
+            "xPaddingBytes" : "100-1000"
+          },
+          "host" : "h.example",
+          "mode" : "auto",
+          "path" : "/x",
+          "type" : "xhttp"
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      },
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "x.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "network" : "xhttp",
+          "realitySettings" : {
+            "fingerprint" : "chrome",
+            "publicKey" : "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+            "serverName" : "a.example",
+            "shortId" : "ab",
+            "spiderX" : "/"
+          },
+          "security" : "reality",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          },
+          "xhttpSettings" : {
+            "extra" : {
+              "xPaddingBytes" : "100-1000"
+            },
+            "host" : "h.example",
+            "mode" : "auto",
+            "path" : "/x"
+          }
+        },
+        "tag" : "vless-6-xhttp"
+      }
+    },
+    {
+      "id" : "vless-7-new-form",
+      "name" : "New form",
+      "outbound" : {
+        "server" : "n.example",
+        "server_port" : 8443,
+        "tls" : {
+          "enabled" : true,
+          "server_name" : "n.example"
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-8-fragment",
+      "name" : "Fragment",
+      "outbound" : {
+        "server" : "f.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-9-chain",
+      "name" : "Chain",
+      "reason" : "They go through a chain of servers"
+    },
+    {
+      "id" : "vless-10-trojan",
+      "name" : "Trojan",
+      "outbound" : {
+        "password" : "pass",
+        "server" : "t.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "server_name" : "s.example"
+        },
+        "transport" : {
+          "headers" : {
+            "Host" : "h.example"
+          },
+          "path" : "/t",
+          "type" : "ws"
+        },
+        "type" : "trojan"
+      }
+    },
+    {
+      "id" : "vless-11-ss",
+      "name" : "SS",
+      "outbound" : {
+        "method" : "aes-256-gcm",
+        "password" : "pass",
+        "server" : "s.example",
+        "server_port" : 8388,
+        "type" : "shadowsocks"
+      }
+    },
+    {
+      "id" : "vless-12-vmess",
+      "name" : "VMess",
+      "outbound" : {
+        "security" : "auto",
+        "server" : "v.example",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true
+        },
+        "transport" : {
+          "service_name" : "svc",
+          "type" : "grpc"
+        },
+        "type" : "vmess",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-13-kcp-mask",
+      "name" : "KCP mask",
+      "outbound" : [
+        {
+          "server" : "k.example",
+          "server_port" : 443,
+          "transport" : {
+            "masks" : [
+              {
+                "settings" : {
+                  "header" : "",
+                  "value" : "s1"
+                },
+                "type" : "mkcp-legacy"
+              }
+            ],
+            "type" : "mkcp"
+          },
+          "type" : "vless",
+          "uuid" : "11111111-2222-4333-8444-555555555555"
+        }
+      ],
+      "xray" : {
+        "protocol" : "vless",
+        "settings" : {
+          "vnext" : [
+            {
+              "address" : "k.example",
+              "port" : 443,
+              "users" : [
+                {
+                  "encryption" : "none",
+                  "id" : "11111111-2222-4333-8444-555555555555"
+                }
+              ]
+            }
+          ]
+        },
+        "streamSettings" : {
+          "finalmask" : {
+            "udp" : [
+              {
+                "settings" : {
+                  "header" : "",
+                  "value" : "s1"
+                },
+                "type" : "mkcp-legacy"
+              }
+            ]
+          },
+          "kcpSettings" : {
+
+          },
+          "network" : "mkcp",
+          "security" : "none",
+          "sockopt" : {
+            "dialerProxy" : "via"
+          }
+        },
+        "tag" : "vless-13-kcp-mask"
+      }
+    },
+    {
+      "id" : "vless-14-sudoku",
+      "name" : "Sudoku",
+      "reason" : "They use the sudoku obfuscation"
+    },
+    {
+      "id" : "vless-15-wg",
+      "name" : "WG",
+      "reason" : "wireguard is not supported"
+    }
+  ],
+  "xray in base64" : [
+    {
+      "id" : "vless-1-netherlands",
+      "name" : "Netherlands",
+      "outbound" : {
+        "flow" : "xtls-rprx-vision",
+        "server" : "203.0.113.1",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "reality" : {
+            "enabled" : true,
+            "public_key" : "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+            "short_id" : "ab"
+          },
+          "server_name" : "a.example",
+          "utls" : {
+            "enabled" : true,
+            "fingerprint" : "chrome"
+          }
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
+      "id" : "vless-2-netherlands-hy2",
+      "name" : "Netherlands HY2",
+      "outbound" : {
+        "password" : "pass",
+        "server" : "203.0.113.2",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "server_name" : "s.example"
+        },
+        "type" : "hysteria2"
+      }
+    }
+  ],
+  "xray one" : [
+    {
+      "id" : "vless-1-netherlands",
+      "name" : "Netherlands",
+      "outbound" : {
+        "flow" : "xtls-rprx-vision",
+        "server" : "203.0.113.1",
+        "server_port" : 443,
+        "tls" : {
+          "enabled" : true,
+          "reality" : {
+            "enabled" : true,
+            "public_key" : "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+            "short_id" : "ab"
+          },
+          "server_name" : "a.example",
+          "utls" : {
+            "enabled" : true,
+            "fingerprint" : "chrome"
+          }
+        },
+        "type" : "vless",
+        "uuid" : "11111111-2222-4333-8444-555555555555"
+      }
+    }
+  ]
+}

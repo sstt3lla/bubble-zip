@@ -88,21 +88,45 @@ extension AppModel {
         return id
     }
 
-    /// Downloads a subscription (or takes a single vless link) and parses it.
-    func loadServers(from link: String) async throws -> (servers: [VPNServer], outbounds: [String: JSONValue]) {
+    /// Downloads a subscription (or takes the link of one server), parses it and leaves out
+    /// what the engines refuse.
+    func loadServers(from link: String) async throws -> LinkParser.Servers {
         switch LinkParser.detect(link) {
-        case .vless(let server):
-            let tag = LinkParser.slug(server.name, index: 1)
-            guard let ob = server.outbound else {
-                return ([VPNServer(id: tag, name: server.name, isSupported: false, unsupportedReason: server.unsupportedReason)], [:])
-            }
-            return ([VPNServer(id: tag, name: server.name)], [tag: ob])
+        case .server(let server):
+            return await checked(LinkParser.numbered([server]))
         case .subscription(let url):
             let body = String(decoding: try await engine.fetchSubscription(url, deviceID: subscriptionDeviceID()), as: UTF8.self)
-            return LinkParser.servers(fromLinks: try LinkParser.subscriptionLinks(from: body))
+            return await checked(try LinkParser.servers(fromSubscription: body))
         default:
             throw LinkError.noServers
         }
+    }
+
+    func checked(_ parsed: LinkParser.Servers) async -> LinkParser.Servers {
+        let refused = await engine.refusedServers(parsed.outbounds)
+        var out = parsed
+        for i in out.servers.indices {
+            guard let why = refused[out.servers[i].id] else { continue }
+            out.servers[i].isSupported = false
+            out.servers[i].unsupportedReason = why
+            out.outbounds[out.servers[i].id] = nil
+        }
+        return out
+    }
+
+    /// The same for the servers saved by a version that did not check them.
+    /// Asked once for each saved list: it costs a part of a second.
+    func leaveOutRefusedServers(of id: UUID) async throws {
+        guard let sub = data.subscriptions.first(where: { $0.id == id }), let text = (try? secrets.get(sub.outboundsSecretKey)) ?? nil,
+              !checkedOutbounds.contains(text), let saved = (try? JSONValue.parse(Data(text.utf8)))?.objectValue else { return }
+        checkedOutbounds.insert(text)
+        let result = await checked((sub.servers, saved))
+        guard result.outbounds.count < saved.count, let i = data.subscriptions.firstIndex(where: { $0.id == id }),
+              data.subscriptions[i].servers == sub.servers else { return }
+        let new = String(decoding: try JSONValue.object(result.outbounds).encoded(pretty: false), as: UTF8.self)
+        try secrets.set(sub.outboundsSecretKey, new)
+        checkedOutbounds.insert(new)
+        data.subscriptions[i].servers = result.servers
     }
 
     @discardableResult
@@ -110,16 +134,16 @@ extension AppModel {
                          preloaded: (servers: [VPNServer], outbounds: [String: JSONValue])? = nil) async throws -> VPNSubscription {
         let parsed: (servers: [VPNServer], outbounds: [String: JSONValue])
         if let preloaded { parsed = preloaded } else { parsed = try await loadServers(from: link) }
-        let isSingle: Bool = { if case .vless = LinkParser.detect(link) { return true }; return false }()
+        let isSingle: Bool = { if case .server = LinkParser.detect(link) { return true }; return false }()
         var sub = VPNSubscription(name: name.isEmpty ? "VPN" : name, kind: isSingle ? .single : .subscription,
                                   servers: parsed.servers, updateInterval: isSingle ? .manual : interval, lastUpdated: Date())
         // An app deep link (happ://add/https://…) is stored as the address inside it.
         var stored = link
         if case .subscription(let url) = LinkParser.detect(link) { stored = url.absoluteString }
-        else if case .vless = LinkParser.detect(link), let inner = LinkParser.unwrapClientLinkText(link) { stored = inner }
+        else if case .server = LinkParser.detect(link), let inner = LinkParser.unwrapClientLinkText(link) { stored = inner }
         try secrets.set(sub.urlSecretKey, stored)
         try secrets.set(sub.outboundsSecretKey, String(decoding: try JSONValue.object(parsed.outbounds).encoded(pretty: false), as: UTF8.self))
-        if sub.supportedServers.isEmpty { sub.isEnabled = true }
+        sub.keepUnverifiedOutOfAuto(sub.servers)
         data.subscriptions.append(sub)
         if data.activeVPNID == nil { data.activeVPNID = sub.id }
         expandedSubscriptions.insert(sub.id)
@@ -137,6 +161,8 @@ extension AppModel {
         defer { busy.remove("sub-\(id)") }
         do {
             let parsed = try await loadServers(from: link)
+            // An answer without one usable server must not take the working list away.
+            guard sub.supportedServers.isEmpty || parsed.servers.contains(where: \.isSupported) else { throw LinkError.noServers }
             let oldNames = Set(sub.servers.map(\.name))
             let oldOutbounds = ((try? secrets.get(sub.outboundsSecretKey)) ?? nil)
                 .flatMap { try? JSONValue.parse(Data($0.utf8)).objectValue } ?? [:]
@@ -145,6 +171,7 @@ extension AppModel {
             var updated = data.subscriptions[i]
             let old = updated.servers
             let moved = updated.replaceServers(parsed.servers, outbounds: parsed.outbounds, oldOutbounds: oldOutbounds)
+            updated.keepUnverifiedOutOfAuto(parsed.servers.filter { $0.isSupported && !oldNames.contains($0.name) })
             updated.lastUpdated = Date()
             data.subscriptions[i] = updated
             serversMoved(moved, from: old, in: id)
@@ -199,6 +226,13 @@ extension AppModel {
             await followSelection(now: true)
             if sub.choosesCleanest { await refreshIPScores() }
         }
+    }
+
+    /// A choice made in the window. Choosing inside a subscription also starts using it:
+    /// otherwise the check mark moves and the traffic stays on the other subscription.
+    func pickServer(_ selection: ServerSelection, cleanest: Bool = false, in subscriptionID: UUID) {
+        selectServer(selection, cleanest: cleanest, in: subscriptionID)
+        if data.activeVPNID != subscriptionID { useVPN(subscriptionID) }
     }
 
     /// Lets Auto use a server, or keeps it out. The server can

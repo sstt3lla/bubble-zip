@@ -149,9 +149,16 @@ public sealed class SetupView
 
     static bool HasConnection => Model.Data.ActiveProxy is not null || Model.Data.ActiveVpn is not null;
 
+    /// <summary>The field and its box live as long as the window. After Back they still sit on the page built before: take them off it.</summary>
+    static Control Again(Control c)
+    {
+        (c.Parent as Panel)?.Children.Remove(c);
+        return c;
+    }
+
     Control Connect() => V(16,
         IconTile("filled/server", Th.Blue, 40),
-        Title(L("Add Your First Connection"), L("Paste your proxy as the provider gave it, a VLESS link or a subscription link (a Happ link works too).")),
+        Title(L("Add Your First Connection"), L("Paste your proxy as the provider gave it, a VPN server link or a subscription link (a Happ link works too).")),
         Dyn(() => kitImported ? null : Model.Compatibility.Select(f => f.Kind).OfType<FindingKind.Kit>().Select(k => k.Install).FirstOrDefault(k => k.HasConnections), kit => kit is null ? null
             : Notice("filled/info-circle", Th.Blue, L("The old Bubble Zip is on this PC"), L("Import its proxy and VPN subscription instead of pasting them again."), Capsule(L("Import"), async () =>
             {
@@ -159,7 +166,7 @@ public sealed class SetupView
                 kitImported = true;
                 if (HasConnection) Go(Step.Check); else Model.Notify();
             }))),
-        form.Field, form.Preview,
+        Again(form.Field), Again(form.Preview),
         Text(() => connectError ?? (HasConnection && form.Link.Length == 0 ? L("You already have a connection. Continue with it or add another one.") : L("Stored encrypted on this PC. You can add more proxies and VPN subscriptions later.")), 11, color: Th.Label2, wrap: true, center: true)
             .Watch(() => connectError is null, (t, ok) => t.Foreground = ok ? Th.Label2 : Th.Red));
 

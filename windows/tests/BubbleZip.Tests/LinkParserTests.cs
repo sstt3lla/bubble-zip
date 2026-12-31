@@ -67,7 +67,7 @@ public class LinkParserTests
     public void ClientLinksUnwrap(string s) => Assert.Equal("https://sub.example.com/abc123", Sub(s));
 
     [Fact]
-    public void WrappedVlessIsStillVless() => Assert.IsType<DetectedLink.Vless>(
+    public void WrappedVlessIsStillVless() => Assert.IsType<DetectedLink.Server>(
         LinkParser.Detect("happ://add/vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#x"));
 
     [Fact]
@@ -84,10 +84,10 @@ public class LinkParserTests
         Assert.Equal("NL 2", ok.Name);
         Assert.Equal("KEY", ok.Outbound?["tls"]?["reality"]?["public_key"]?.Str);
         Assert.Equal("svc", ok.Outbound?["transport"]?["service_name"]?.Str);
-        var x = LinkParser.ParseVless("vless://u@h.example:443?type=kcp#X");
+        var x = LinkParser.ParseVless("vless://u@h.example:443?type=quic#X");
         Assert.Null(x.Outbound);
         Assert.False(x.IsMalformed);
-        Assert.Equal("They use the kcp transport", x.UnsupportedReason);
+        Assert.Equal("They use the quic transport", x.UnsupportedReason);
         Assert.Null(LinkParser.ParseVless("vless://u@h.example:443?security=reality#R").Outbound);
     }
 
@@ -105,9 +105,9 @@ public class LinkParserTests
         var (servers, outbounds) = LinkParser.Servers(links);
         Assert.Equal(4, servers.Count(s => s.IsSupported));
         Assert.Equal(4, outbounds.Count);
-        const string body = "vmess://eyJ2IjoiMiJ9\ntrojan://pass@example.com:443#x\n";
+        const string body = "tuic://a:b@example.com:443\nanytls://pass@example.com:443#x\n";
         foreach (var text in new[] { body, Convert.ToBase64String(Encoding.UTF8.GetBytes(body)) })
-            Assert.Equal(["vmess", "trojan"], Assert.Throws<OtherProtocolsException>(() => LinkParser.SubscriptionLinks(text)).Protocols);
+            Assert.Equal(["tuic", "anytls"], Assert.Throws<OtherProtocolsException>(() => LinkParser.SubscriptionLinks(text)).Protocols);
         Assert.Throws<NoServersException>(() => LinkParser.SubscriptionLinks("garbage"));
     }
 

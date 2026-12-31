@@ -89,7 +89,7 @@ struct ConnectionsView: View {
     private var subscriptions: some View {
         FormSection(title: L("VPN Subscriptions"), actionTitle: L("Add Subscription…"), action: { addPrompt = .vpn }) {
             if model.data.subscriptions.isEmpty {
-                FormRow(title: L("No VPN yet"), subtitle: L("Paste a VLESS link or a subscription URL"))
+                FormRow(title: L("No VPN yet"), subtitle: L("Paste a server link or a subscription link"))
             }
             ForEach(Array(model.data.subscriptions.enumerated()), id: \.element.id) { i, s in
                 if i > 0 { RowDivider(iconInset: true) }
@@ -108,6 +108,7 @@ struct ConnectionsView: View {
             HStack(spacing: Theme.Gap.inlineMd) {
                 if model.busy.contains("sub-\(s.id)") { ProgressView().controlSize(.small) }
                 if active { CheckMark().accessibilityLabel(L("Active")) }
+                else if s.isEnabled { Button(L("Use")) { model.useVPN(s.id) }.capsuleButton().help(L("Use \(s.name)")) }
                 Chevron(down: expanded)
             }
         }
@@ -188,13 +189,13 @@ struct ConnectionsView: View {
             get: { s.selection != .automatic ? .manual : s.choosesCleanest ? .cleanest : .fastest },
             set: { choice in
                 switch choice {
-                case .fastest: model.selectServer(.automatic, in: s.id)
-                case .cleanest: model.selectServer(.automatic, cleanest: true, in: s.id)
+                case .fastest: model.pickServer(.automatic, in: s.id)
+                case .cleanest: model.pickServer(.automatic, cleanest: true, in: s.id)
                 case .manual:
-                    // Nothing changes for the traffic: the server in use now stays.
+                    // In the subscription in use nothing changes for the traffic: its server stays.
                     let now = s.id == model.data.activeVPNID ? model.activeVPNServerID : nil
                     guard s.selection == .automatic, let id = now ?? s.automaticServers.first?.id ?? s.supportedServers.first?.id else { return }
-                    model.selectServer(.server(id), in: s.id)
+                    model.pickServer(.server(id), in: s.id)
                 }
             }
         )
@@ -228,6 +229,10 @@ struct ConnectionsView: View {
             if auto && !included {
                 Text(L("Manual only")).font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
             }
+            if server.isUnverified == true {
+                Text(L("Not verified")).font(Theme.Font.subheadline).foregroundStyle(Theme.labelSecondary)
+                    .help(L("The provider turned off the certificate check, so this server cannot prove that it is the real one. Auto uses it only if you allow it."))
+            }
             // Each server has its own exit address, so its own score (gray until measured).
             ScoreTagButton(target: target)
             Spacer()
@@ -257,13 +262,13 @@ struct ConnectionsView: View {
         .padding(.horizontal, Theme.Pad.rowX)
         .padding(.vertical, Theme.Pad.rowY)
         .contentShape(Rectangle())
-        .onTapGesture { model.selectServer(.server(server.id), in: s.id) }
+        .onTapGesture { model.pickServer(.server(server.id), in: s.id) }
         .contextMenu {
-            Button(L("Use \(server.name)")) { model.selectServer(.server(server.id), in: s.id) }
+            Button(L("Use \(server.name)")) { model.pickServer(.server(server.id), in: s.id) }
             Button(L("Check IP Score")) { Task { await model.checkIPScore(target) } }
             Divider()
-            Button(L("Auto (fastest)")) { model.selectServer(.automatic, in: s.id) }
-            Button(L("Auto (cleanest)")) { model.selectServer(.automatic, cleanest: true, in: s.id) }
+            Button(L("Auto (fastest)")) { model.pickServer(.automatic, in: s.id) }
+            Button(L("Auto (cleanest)")) { model.pickServer(.automatic, cleanest: true, in: s.id) }
             Divider()
             Toggle(L("Include in Auto"), isOn: checked)
         }
@@ -308,7 +313,7 @@ struct UnsupportedServersSheet: View {
 
     var body: some View {
         SheetScaffold(title: L("Servers not supported"),
-                      message: L("sing-box cannot connect to these servers of \(subscription.name). Ask your provider for VLESS over TCP, WebSocket or gRPC.")) {
+                      message: L("Bubble Zip cannot connect to these servers of \(subscription.name). The reason is under each name. The other servers work as usual.")) {
             FormSection {
                 ForEach(Array(subscription.unsupportedServers.enumerated()), id: \.element.id) { i, s in
                     if i > 0 { RowDivider() }

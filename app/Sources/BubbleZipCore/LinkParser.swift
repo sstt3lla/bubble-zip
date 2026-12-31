@@ -3,14 +3,14 @@ import Foundation
 /// What a pasted string turned out to be (AddConnectionSheet, Setup Assistant).
 public enum DetectedLink: Equatable, Sendable {
     case proxy(ProxyDraft)
-    case vless(ParsedServer)
+    case server(ParsedServer)
     case subscription(URL)
     case invalid(String)
 
     public var kindTitle: String {
         switch self {
         case .proxy(let p): "\(p.scheme.title) proxy"
-        case .vless: L("VLESS server")
+        case .server(let s): L("\(s.kind) server")
         case .subscription: L("VPN subscription")
         case .invalid: L("Not recognized")
         }
@@ -26,14 +26,16 @@ public struct ProxyDraft: Equatable, Sendable {
     public var name: String?
 }
 
-/// A server parsed from a vless:// link: its sing-box outbound (no tag) or the
-/// reason sing-box cannot use it.
+/// A server parsed from a link or a config: its sing-box outbound (no tag) or the
+/// reason it cannot be used.
 public struct ParsedServer: Equatable, Sendable {
     public var name: String
     public var outbound: JSONValue?
     public var unsupportedReason: String?
     /// The link itself is broken, unlike a good one with a transport that is not supported.
     public var isMalformed = false
+    /// What the user sees: VLESS, Trojan, …
+    public var kind = "VLESS"
 }
 
 public enum LinkParser {
@@ -73,12 +75,12 @@ public enum LinkParser {
             break
         }
 
-        if lower.hasPrefix("vless://") {
-            let server = parseVLESS(s)
+        if isServerLink(s) {
+            let server = parseServer(s)
             if server.isMalformed, let reason = server.unsupportedReason {
                 return .invalid(reason)
             }
-            return .vless(server)
+            return .server(server)
         }
         if lower.hasPrefix("socks5://") || lower.hasPrefix("socks5h://") || lower.hasPrefix("socks://") {
             return parseProxy(s, scheme: .socks5)
@@ -132,7 +134,7 @@ public enum LinkParser {
         // `…/https://address` or an address with its colons escaped.
         if rest.lowercased().contains("%3a%2f%2f"), let decoded = rest.removingPercentEncoding { rest = decoded }
         let lowered = rest.lowercased()
-        let starts = ["https://", "http://", "vless://"].compactMap { lowered.range(of: $0)?.lowerBound }
+        let starts = (["https", "http"] + serverSchemes).compactMap { lowered.range(of: $0 + "://")?.lowerBound }
         guard let first = starts.min() else { return .link(rest) }
         return .link(String(rest[first...]))
     }
@@ -224,104 +226,53 @@ public enum LinkParser {
         guard let uuid = comps.user, !uuid.isEmpty else {
             return ParsedServer(name: name, outbound: nil, unsupportedReason: L("Invalid vless link: no uuid"), isMalformed: true)
         }
-        guard let host = comps.host, !host.isEmpty, let port = comps.port else {
+        guard var host = comps.host, !host.isEmpty, let port = comps.port else {
             return ParsedServer(name: name, outbound: nil, unsupportedReason: L("Invalid vless link: no host or port"), isMalformed: true)
         }
+        // An IPv6 address comes in brackets, and sing-box takes it without them.
+        if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
         var q: [String: String] = [:]
         for item in comps.queryItems ?? [] where q[item.name] == nil {
             if let v = item.value { q[item.name] = v }
         }
 
+        return vless(name: name, host: host, port: port, id: uuid, q: q)
+    }
+
+    static func vless(name: String, host: String, port: Int, id: String, q: [String: String]) -> ParsedServer {
         var ob: [String: JSONValue] = [
             "type": "vless",
             "server": .string(host),
             "server_port": JSONValue(port),
-            "uuid": .string(uuid),
+            "uuid": .string(id),
         ]
-        if let flow = q["flow"], !flow.isEmpty { ob["flow"] = .string(flow) }
-
-        let security = q["security"] ?? "none"
-        if security == "tls" || security == "reality" {
-            var tls: [String: JSONValue] = ["enabled": true]
-            if let sni = q["sni"], !sni.isEmpty { tls["server_name"] = .string(sni) }
-            if let fp = q["fp"], !fp.isEmpty { tls["utls"] = ["enabled": true, "fingerprint": .string(fp)] }
-            if security == "reality" {
-                guard let pbk = q["pbk"], !pbk.isEmpty else {
-                    return ParsedServer(name: name, outbound: nil, unsupportedReason: L("REALITY without a public key"))
-                }
-                tls["reality"] = ["enabled": true, "public_key": .string(pbk), "short_id": .string(q["sid"] ?? "")]
-            }
-            ob["tls"] = .object(tls)
-        }
-
-        let transport = q["type"] ?? "tcp"
-        switch transport {
-        case "ws":
-            var ws: [String: JSONValue] = ["type": "ws", "path": .string(q["path"] ?? "/")]
-            if let h = q["host"], !h.isEmpty { ws["headers"] = ["Host": .string(h)] }
-            ob["transport"] = .object(ws)
-        case "xhttp", "splithttp":
-            // Carried by Xray, see `XrayBridge`.
-            let alpn = (q["alpn"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            if alpn == ["h3"] {
-                return ParsedServer(name: name, outbound: nil, unsupportedReason: L("They use the xhttp transport over HTTP/3"))
-            }
-            var x: [String: JSONValue] = ["type": "xhttp", "path": .string(q["path"] ?? "/"), "mode": .string(q["mode"].flatMap { $0.isEmpty ? nil : $0 } ?? "auto")]
-            if let h = q["host"], !h.isEmpty { x["host"] = .string(h) }
-            if let extra = q["extra"], !extra.isEmpty {
-                guard let parsed = try? JSONValue.parse(Data(extra.utf8)), case .object = parsed else {
-                    return ParsedServer(name: name, outbound: nil, unsupportedReason: L("The xhttp settings in the link cannot be read"))
-                }
-                x["extra"] = parsed
-            }
-            ob["transport"] = .object(x)
-            if let e = q["encryption"], !e.isEmpty { ob["encryption"] = .string(e) }
-            if case .object(var tls)? = ob["tls"] {
-                if !alpn.isEmpty { tls["alpn"] = .array(alpn.map(JSONValue.string)) }
-                if case .object(var reality)? = tls["reality"] {
-                    if let v = q["spx"], !v.isEmpty { reality["spider_x"] = .string(v) }
-                    if let v = q["pqv"], !v.isEmpty { reality["mldsa65_verify"] = .string(v) }
-                    tls["reality"] = .object(reality)
-                }
-                ob["tls"] = .object(tls)
-            }
-        case "grpc":
-            ob["transport"] = ["type": "grpc", "service_name": .string(q["serviceName"] ?? "")]
-        case "tcp", "none":
-            break
-        default:
-            return ParsedServer(name: name, outbound: nil, unsupportedReason: L("They use the \(transport) transport"))
-        }
-        return ParsedServer(name: name, outbound: .object(ob), unsupportedReason: nil)
+        // `-udp443` only tells the client to let QUIC through; on the wire it is the same flow.
+        if let flow = q["flow"], !flow.isEmpty { ob["flow"] = .string(flow == "xtls-rprx-vision-udp443" ? "xtls-rprx-vision" : flow) }
+        return stream(ob, q: q, name: name, kind: "VLESS")
     }
 
-    /// Decodes a subscription body: plain vless lines or base64 (std or url-safe).
+    /// Decodes a subscription body: plain links or base64 (std or url-safe).
     public static func subscriptionLinks(from body: String) throws -> [String] {
         let raw = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        func links(_ text: String) -> [String] {
+        // A link starts a line ("ss://" must not be found inside "vmess://").
+        func links(_ text: String, _ schemes: [String]) -> [String] {
             text.split(whereSeparator: \.isNewline)
                 .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { $0.lowercased().hasPrefix("vless://") }
+                .filter { scheme(of: $0).map(schemes.contains) ?? false }
         }
-        if raw.contains("vless://") { return links(raw) }
-        let decoded = base64Texts(raw)
-        if let text = decoded.first(where: { $0.contains("vless://") }) { return links(text) }
+        let texts = [raw] + base64Texts(raw)
+        if let text = texts.first(where: { !links($0, serverSchemes).isEmpty }) { return links(text, serverSchemes + otherSchemes) }
         // Servers of other kinds: say which, instead of "no servers".
         var seen: [String] = []
-        for text in [raw] + decoded {
-            // A link starts a line ("ss://" must not be found inside "vmess://").
-            let starts = Set(text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
-            for scheme in ["vmess", "trojan", "ss", "hysteria2", "hy2", "tuic", "wireguard"]
-            where !seen.contains(scheme) && starts.contains(where: { $0.hasPrefix("\(scheme)://") }) {
-                seen.append(scheme)
-            }
+        for link in texts.flatMap({ links($0, otherSchemes) }) {
+            if let s = scheme(of: link), !seen.contains(s) { seen.append(s) }
         }
         if !seen.isEmpty { throw LinkError.otherProtocols(seen) }
         throw LinkError.noServers
     }
 
     /// What the text decodes to, as standard and as url-safe base64, with or without padding.
-    private static func base64Texts(_ text: String) -> [String] {
+    static func base64Texts(_ text: String) -> [String] {
         let compact = text.components(separatedBy: .whitespacesAndNewlines).joined()
         let standard = compact.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         return (compact == standard ? [compact] : [compact, standard]).compactMap { variant in
@@ -330,7 +281,8 @@ public enum LinkParser {
         }
     }
 
-    /// Port of `slug` in update-vless.py: `vless-<idx>-<name>`.
+    /// Port of `slug` in update-vless.py: `vless-<idx>-<name>`. The beginning is the same for every
+    /// kind of server: it is an inner number, and saved choices and older versions go by it.
     public static func slug(_ name: String, index: Int) -> String {
         var out = ""
         var lastDash = false
@@ -347,18 +299,18 @@ public enum LinkParser {
     }
 
     /// Parses all links of a subscription into servers and their outbounds.
-    public static func servers(fromLinks links: [String]) -> (servers: [VPNServer], outbounds: [String: JSONValue]) {
+    public static func servers(fromLinks links: [String]) -> Servers { numbered(links.map(parseServer)) }
+
+    /// The ids and the stored form of parsed servers.
+    public static func numbered(_ parsed: [ParsedServer]) -> Servers {
         var servers: [VPNServer] = []
         var outbounds: [String: JSONValue] = [:]
-        for (i, link) in links.enumerated() {
-            let parsed = parseVLESS(link)
-            let tag = slug(parsed.name, index: i + 1)
-            if let ob = parsed.outbound {
-                servers.append(VPNServer(id: tag, name: parsed.name))
-                outbounds[tag] = ob
-            } else {
-                servers.append(VPNServer(id: tag, name: parsed.name, isSupported: false,
-                                         unsupportedReason: parsed.unsupportedReason))
+        for (i, p) in parsed.enumerated() {
+            let tag = slug(p.name, index: i + 1)
+            servers.append(VPNServer(id: tag, name: p.name, isSupported: p.outbound != nil, unsupportedReason: p.outbound == nil ? p.unsupportedReason : nil))
+            if let ob = p.outbound {
+                outbounds[tag] = XrayBridge.sealed(ob)
+                if ob["tls"]?["insecure"]?.isTruthy == true { servers[i].isUnverified = true }
             }
         }
         return (servers, outbounds)
@@ -368,13 +320,15 @@ public enum LinkParser {
 public enum LinkError: LocalizedError, Equatable {
     case noServers
     case otherProtocols([String])
+    case clash
     case http(Int)
     case linksInactive(String)
 
     public var errorDescription: String? {
         switch self {
-        case .noServers: L("The subscription has no vless:// servers")
-        case .otherProtocols(let list): L("The subscription has \(list.joined(separator: ", ")) servers only. Bubble Zip supports VLESS: ask your provider for a VLESS subscription.")
+        case .noServers: L("No VPN servers were found in the subscription")
+        case .otherProtocols(let list): L("The subscription has \(list.joined(separator: ", ")) servers only. Bubble Zip supports VLESS, VMess, Trojan, Shadowsocks and Hysteria2: ask your provider for one of these.")
+        case .clash: L("This is a Clash subscription, and Bubble Zip cannot read this format yet. Ask your provider for a link for Happ or v2rayNG.")
         case .http(let code): L("The server answered HTTP \(code)")
         case .linksInactive(let tag): L("The rule database \(tag) is not inside the app, and download links are not active in this build yet.")
         }

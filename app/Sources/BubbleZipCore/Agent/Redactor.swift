@@ -41,10 +41,15 @@ public struct Redactor: Sendable {
             }
             if let text = (try? secrets.get(s.outboundsSecretKey)) ?? nil,
                let obs = try? JSONValue.parse(Data(text.utf8)).objectValue {
-                for (_, ob) in obs {
+                for ob in obs.values.map(XrayBridge.opened) {
                     r.add(ob["server"]?.stringValue, label: "vpn-server")
                     r.add(ob["uuid"]?.stringValue, label: "uuid")
                     r.add(ob["password"]?.stringValue, label: "password")
+                    r.add(ob["obfs"]?["password"]?.stringValue, label: "password")
+                    r.add(ob["encryption"]?.stringValue, label: "key")
+                    for mask in ob["transport"]?["masks"]?.arrayValue ?? [] {
+                        for v in mask["settings"]?.objectValue?.values.compactMap(\.stringValue) ?? [] { r.add(v, label: "password") }
+                    }
                     r.add(ob["tls"]?["reality"]?["public_key"]?.stringValue, label: "key")
                     r.add(ob["tls"]?["reality"]?["short_id"]?.stringValue, label: "key")
                 }
@@ -61,7 +66,7 @@ public struct Redactor: Sendable {
             // scheme://user:password@host → scheme://‹secret›@host
             (#"([a-zA-Z][a-zA-Z0-9+.-]*://)[^\s/@"'<>]+@"#, "$1‹secret:credentials›@"),
             // Whole VLESS / VMess / Trojan / SS links
-            (#"\b(vless|vmess|trojan|ss|hysteria2?|tuic)://[^\s"'<>]+"#, "$1://‹secret:link›"),
+            (#"\b(vless|vmess|trojan|ss|hysteria2?|hy2|tuic)://[^\s"'<>]+"#, "$1://‹secret:link›"),
             // "password": "…", "uuid": "…", "secret": "…" in JSON
             (#"("(?:password|passwd|uuid|secret|token|private_key|public_key|short_id|psk)"\s*:\s*")[^"]*(")"#, "$1‹secret›$2"),
             // Authorization headers

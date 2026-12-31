@@ -4,8 +4,8 @@ using System.Text;
 namespace BubbleZip.Core;
 
 /// <summary>
-/// XHTTP is a transport sing-box does not have, so Xray-core carries it as a second
-/// process that has no way out of its own:
+/// Some servers need what sing-box does not have (XHTTP, mKCP, VLESS encryption, …), so
+/// Xray-core carries them as a second process that has no way out of its own:
 ///
 ///     program → sing-box → Xray (127.0.0.1) → sing-box → the VPN server
 ///
@@ -26,23 +26,41 @@ public static class XrayBridge
 
     public const string InboundTag = "xray-in";
 
-    /// <summary>True for a stored outbound that only Xray can carry.</summary>
-    public static bool Carries(JsonValue outbound) => outbound["transport"]?["type"]?.Str == "xhttp";
+    /// <summary>True for an outbound that only Xray can carry.</summary>
+    public static bool Carries(JsonValue outbound) => outbound["transport"]?["type"]?.Str is "xhttp" or "mkcp" or "raw-http"
+        || outbound["transport"]?["service_name"]?.Str is ['/', ..]
+        || outbound["encryption"]?.Str is not (null or "none")
+        || outbound["tls"]?["pin"] is not null || outbound["tls"]?["verify_name"] is not null;
+
+    /// <summary>The form an outbound is saved in. Versions up to 2.7.6 know Xray for VLESS over XHTTP only, and one
+    /// server they cannot start stops all of them. They skip what is not an object, so the other
+    /// Xray servers are put into an array: going back to an old version stays safe.</summary>
+    internal static JsonValue Sealed(JsonValue outbound)
+    {
+        var known = outbound["type"]?.Str == "vless" && outbound["transport"]?["type"]?.Str == "xhttp"
+            && outbound["tls"]?["pin"] is null && outbound["tls"]?["verify_name"] is null;
+        return Carries(outbound) && !known ? JsonValue.Arr(outbound) : outbound;
+    }
+
+    internal static JsonValue Opened(JsonValue saved) => saved.Items is [var one, ..] ? one : saved;
 
     /// <summary>Local credentials come from the server's own secret: the same subscription gives
     /// the same config, and another program cannot guess them.</summary>
     static byte[] Secret(string purpose, string seed) => SHA256.HashData(Encoding.UTF8.GetBytes($"bubblezip-xray|{purpose}|{seed}"));
 
+    /// <summary>The server's own secret: its uuid, or all of its settings when it has none.</summary>
+    static string Seed(JsonValue outbound) => outbound["uuid"]?.Str ?? outbound.ToJson();
+
     internal static string LocalUuid(string tag, JsonValue outbound)
     {
-        var b = Secret($"uuid|{tag}", outbound["uuid"]?.Str ?? "")[..16];
+        var b = Secret($"uuid|{tag}", Seed(outbound))[..16];
         b[6] = (byte)((b[6] & 0x0f) | 0x40);
         b[8] = (byte)((b[8] & 0x3f) | 0x80);
         return new Guid(b, bigEndian: true).ToString();
     }
 
     internal static string Password(IEnumerable<(string Tag, JsonValue Spec)> servers) =>
-        Convert.ToHexStringLower(Secret("socks", string.Join("|", servers.Select(s => s.Spec["uuid"]?.Str ?? ""))));
+        Convert.ToHexStringLower(Secret("socks", string.Join("|", servers.Select(s => Seed(s.Spec)))));
 
     /// <summary>What sing-box gets instead of the real server. `bridge_host` is read by
     /// KitConfigBuilder: the real address still needs direct DNS and a TUN exclusion.</summary>
@@ -77,29 +95,74 @@ public static class XrayBridge
     internal static JsonValue StreamSettings(JsonValue ob)
     {
         var transport = ob["transport"];
-        var extra = transport?["extra"];
-        // The download half must not find its own way out.
-        if (extra?["downloadSettings"] is { Fields: not null } down) extra = extra.With("downloadSettings", down.With("sockopt", Via));
-        var stream = JsonValue.Obj(
-            ("network", "xhttp"),
-            ("security", "none"),
-            ("xhttpSettings", JsonValue.Obj(
-                ("path", transport?["path"] ?? "/"),
-                ("mode", transport?["mode"] ?? "auto"),
-                ("host", transport?["host"]),
-                ("extra", extra?.Fields is null ? null : extra))),
-            ("sockopt", Via));
+        var hysteria = ob["type"]?.Str == "hysteria2";
+        JsonValue path = transport?["path"] ?? "/";
+        var stream = JsonValue.Obj(("security", "none"), ("sockopt", Via));
+        switch (hysteria ? "hysteria" : transport?["type"]?.Str ?? "tcp")
+        {
+            case "hysteria":
+                stream = stream.With("network", "hysteria").With("hysteriaSettings", JsonValue.Obj(("version", 2), ("auth", ob["password"] ?? "")));
+                if (ob["obfs"]?["password"] is { } secret)
+                    stream = stream.With("finalmask", JsonValue.Obj(("udp", JsonValue.Arr(JsonValue.Obj(("type", "salamander"), ("settings", JsonValue.Obj(("password", secret))))))));
+                break;
+            case "xhttp":
+                var extra = transport?["extra"];
+                // The download half must not find its own way out.
+                if (extra?["downloadSettings"] is { Fields: not null } down) extra = extra.With("downloadSettings", down.With("sockopt", Via));
+                stream = stream.With("network", "xhttp").With("xhttpSettings", JsonValue.Obj(("path", path), ("mode", transport?["mode"] ?? "auto"),
+                    ("host", transport?["host"]), ("extra", extra?.Fields is null ? null : extra)));
+                break;
+            case "mkcp":
+                stream = stream.With("network", "mkcp").With("kcpSettings", JsonValue.Obj());
+                if (transport?["masks"] is { IsTruthy: true } masks) stream = stream.With("finalmask", JsonValue.Obj(("udp", masks)));
+                break;
+            case "raw-http":
+                var request = JsonValue.Obj(("path", JsonValue.Arr(path)),
+                    ("headers", transport?["host"] is { IsTruthy: true } hosts ? JsonValue.Obj(("Host", hosts)) : null));
+                stream = stream.With("network", "tcp").With("tcpSettings", JsonValue.Obj(("header", JsonValue.Obj(("type", "http"), ("request", request)))));
+                break;
+            case "ws":
+                stream = stream.With("network", "ws").With("wsSettings", JsonValue.Obj(("path", path), ("host", transport?["headers"]?["Host"])));
+                break;
+            case "httpupgrade":
+                stream = stream.With("network", "httpupgrade").With("httpupgradeSettings", JsonValue.Obj(("path", path), ("host", transport?["host"])));
+                break;
+            case "grpc":
+                stream = stream.With("network", "grpc").With("grpcSettings", JsonValue.Obj(("serviceName", transport?["service_name"] ?? ""), ("authority", transport?["authority"])));
+                break;
+            case var other: // Xray refuses what it does not have, and the server is marked (`ServerCheck`)
+                stream = stream.With("network", other);
+                break;
+        }
         if (ob["tls"] is not { } tls || tls["enabled"]?.IsTruthy != true) return stream;
         var settings = JsonValue.Obj(
             ("serverName", tls["server_name"]),
-            ("fingerprint", tls["utls"]?["fingerprint"] ?? "chrome"));
+            ("fingerprint", hysteria ? null : tls["utls"]?["fingerprint"] ?? "chrome"));
         if (tls["reality"] is { } reality)
             return stream.With("security", "reality").With("realitySettings", settings
                 .With("publicKey", reality["public_key"])
                 .With("shortId", reality["short_id"] ?? "")
                 .With("spiderX", reality["spider_x"])
                 .With("mldsa65Verify", reality["mldsa65_verify"]));
-        return stream.With("security", "tls").With("tlsSettings", settings.With("alpn", tls["alpn"]));
+        return stream.With("security", "tls").With("tlsSettings", settings
+            .With("alpn", tls["alpn"])
+            .With("pinnedPeerCertSha256", tls["pin"])
+            .With("verifyPeerCertByName", tls["verify_name"])
+            .With("allowInsecure", tls["insecure"]?.IsTruthy == true ? true : null));
+    }
+
+    /// <summary>The part of Xray's outbound that says who and where.</summary>
+    static (string Protocol, JsonValue Settings) Destination(JsonValue ob)
+    {
+        JsonValue address = (ob["server"]?.Str ?? "").ToLowerInvariant(), port = ob["server_port"] ?? 443;
+        JsonValue Next(JsonValue user) => JsonValue.Obj(("vnext", JsonValue.Arr(JsonValue.Obj(("address", address), ("port", port), ("users", JsonValue.Arr(user))))));
+        return ob["type"]?.Str switch
+        {
+            "hysteria2" => ("hysteria", JsonValue.Obj(("version", 2), ("address", address), ("port", port))),
+            "trojan" => ("trojan", JsonValue.Obj(("servers", JsonValue.Arr(JsonValue.Obj(("address", address), ("port", port), ("password", ob["password"] ?? "")))))),
+            "vmess" => ("vmess", Next(JsonValue.Obj(("id", ob["uuid"] ?? ""), ("security", ob["security"] ?? "auto")))),
+            _ => ("vless", Next(JsonValue.Obj(("id", ob["uuid"] ?? ""), ("encryption", ob["encryption"] ?? "none"), ("flow", ob["flow"])))),
+        };
     }
 
     /// <summary>Xray's config: one local VLESS inbound, a user per server, a route per user.
@@ -112,15 +175,8 @@ public static class XrayBridge
         foreach (var (tag, ob) in servers)
         {
             clients.Add(JsonValue.Obj(("id", LocalUuid(tag, ob)), ("email", tag)));
-            var user = JsonValue.Obj(("id", ob["uuid"] ?? ""), ("encryption", ob["encryption"] ?? "none"), ("flow", ob["flow"]));
-            outbounds.Add(JsonValue.Obj(
-                ("tag", tag),
-                ("protocol", "vless"),
-                ("settings", JsonValue.Obj(("vnext", JsonValue.Arr(JsonValue.Obj(
-                    ("address", (ob["server"]?.Str ?? "").ToLowerInvariant()),
-                    ("port", ob["server_port"] ?? 443),
-                    ("users", JsonValue.Arr(user))))))),
-                ("streamSettings", StreamSettings(ob))));
+            var (protocol, settings) = Destination(ob);
+            outbounds.Add(JsonValue.Obj(("tag", tag), ("protocol", protocol), ("settings", settings), ("streamSettings", StreamSettings(ob))));
             rules.Add(JsonValue.Obj(("type", "field"), ("user", JsonValue.Strings([tag])), ("outboundTag", tag)));
         }
         outbounds.Add(JsonValue.Obj(

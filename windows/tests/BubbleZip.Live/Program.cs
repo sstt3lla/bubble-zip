@@ -202,7 +202,17 @@ try
             ("route", JsonValue.Obj(("default_domain_resolver", "names")))).Encode());
         // The VPN server goes out by a way of its own: it must not die together with the proxy.
         var exitFile = Path.Combine(other, "exit.json");
-        File.WriteAllText(exitFile, File.ReadAllText(proxyFile).Replace("18081", "18084"));
+        // The other kinds of VPN stand in the same program: Hysteria2 (UDP), Trojan, Shadowsocks and VMess.
+        var pem = Run(Path.Combine(bin, "sing-box.exe"), "generate", "tls-keypair", "live.test").Text;
+        var certificateAt = pem.IndexOf("-----BEGIN CERT", StringComparison.Ordinal);
+        var tls = JsonValue.Obj(("enabled", true), ("certificate", JsonValue.Strings([pem[certificateAt..].Trim()])), ("key", JsonValue.Strings([pem[..certificateAt].Trim()])));
+        JsonValue Kind(string type, int port, JsonValue user, bool secure) => JsonValue.Obj(("type", type), ("listen", cardAddress.ToString()), ("listen_port", port),
+            ("users", JsonValue.Arr(user)), ("tls", secure ? tls : null));
+        var exit = JsonValue.Parse(File.ReadAllText(proxyFile).Replace("18081", "18084"));
+        File.WriteAllBytes(exitFile, exit.With("inbounds", JsonValue.Arr([.. exit["inbounds"]!.Items!,
+            Kind("hysteria2", 18085, JsonValue.Obj(("password", password)), true), Kind("trojan", 18086, JsonValue.Obj(("password", password)), true),
+            Kind("vmess", 18087, JsonValue.Obj(("uuid", id)), false),
+            JsonValue.Obj(("type", "shadowsocks"), ("listen", cardAddress.ToString()), ("listen_port", 18088), ("method", "aes-256-gcm"), ("password", password))])).Encode());
         var vpnFile = Path.Combine(other, "vpn.json");
         // Xray refuses servers without encryption outside the local network, so XHTTP gets the one VLESS has of its own.
         var pair = System.Text.RegularExpressions.Regex.Matches(Run(Path.Combine(folder, "engines", "xray.exe"), "vlessenc").Text, "\"(decryption|encryption)\": \"([^\"]+)\"");
@@ -222,8 +232,11 @@ try
         var (servers, outbounds) = LinkParser.Servers([
             $"vless://{id}@{cardAddress}:18082?type=xhttp&encryption={opened}&security=none&path=%2Fup&mode=auto#XHTTP by address",
             $"vless://{id}@{byName}:18082?type=xhttp&encryption={opened}&security=none&path=%2Fup&mode=auto#XHTTP by name",
-            $"vless://{id}@{byName}:18083?type=tcp&security=none#TCP by name"]);
-        Report("the links are read", servers.Count == 3 && servers.All(x => x.IsSupported), string.Join(", ", servers.Select(x => x.UnsupportedReason ?? x.Id)));
+            $"vless://{id}@{byName}:18083?type=tcp&security=none#TCP by name",
+            $"hy2://{password}@{cardAddress}:18085?sni=live.test&insecure=1#Hysteria2", $"hy2://{password}@{byName}:18085?sni=live.test&insecure=1#Hysteria2 by name",
+            $"trojan://{password}@{cardAddress}:18086?sni=live.test&insecure=1#Trojan", $"vmess://{id}@{cardAddress}:18087?encryption=auto#VMess",
+            $"ss://aes-256-gcm:{password}@{cardAddress}:18088#Shadowsocks"]);
+        Report("the links are read", servers.Count == 8 && servers.All(x => x.IsSupported), string.Join(", ", servers.Select(x => x.UnsupportedReason ?? x.Id)));
         var vpn = new VpnSubscription { Name = "Near", Servers = servers };
         secrets.Set(vpn.OutboundsSecretKey, JsonValue.Obj(outbounds).ToJson());
         var both = new AppData { Proxies = [near], ActiveProxyId = near.Id, Subscriptions = [vpn], ActiveVpnId = vpn.Id, Mode = RoutingMode.Split };
@@ -306,7 +319,9 @@ try
                 var code = App(route, "https://1.1.1.1/");
                 Report($"the proxy is gone, {route} {(opens ? "works" : "is closed")}", code != "000" == opens, code);
             }
+            // All of them: with one server alive Auto rightly moves to it.
             vpnServer.Kill();
+            exitServer.Kill();
             await Task.Delay(500);
             foreach (var (route, opens) in new[] { (RouteTarget.Vpn, false), (RouteTarget.Direct, true) })
             {

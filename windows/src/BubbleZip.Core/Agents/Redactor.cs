@@ -43,11 +43,14 @@ public sealed class Redactor
                 }
             }
             if (Get(s.OutboundsSecretKey) is not { } text || JsonValue.TryParse(text) is not { } outbounds) continue;
-            foreach (var o in outbounds.Fields?.Values ?? [])
+            foreach (var o in (outbounds.Fields?.Values ?? []).Select(XrayBridge.Opened))
             {
                 r.Add(o["server"]?.Str, "vpn-server");
                 r.Add(o["uuid"]?.Str, "uuid");
                 r.Add(o["password"]?.Str, "password");
+                r.Add(o["obfs"]?["password"]?.Str, "password");
+                r.Add(o["encryption"]?.Str, "key");
+                foreach (var v in (o["transport"]?["masks"]?.Items ?? []).SelectMany(x => x["settings"]?.Fields?.Values ?? [])) r.Add(v.Str, "password");
                 r.Add(o["tls"]?["reality"]?["public_key"]?.Str, "key");
                 r.Add(o["tls"]?["reality"]?["short_id"]?.Str, "key");
             }
@@ -65,7 +68,7 @@ public sealed class Redactor
         // scheme://user:password@host
         ("""([a-zA-Z][a-zA-Z0-9+.-]*://)[^\s/@"'<>]+@""", "$1‹secret:credentials›@"),
         // Whole VLESS / VMess / Trojan / SS links
-        ("""\b(vless|vmess|trojan|ss|hysteria2?|tuic)://[^\s"'<>]+""", "$1://‹secret:link›"),
+        ("""\b(vless|vmess|trojan|ss|hysteria2?|hy2|tuic)://[^\s"'<>]+""", "$1://‹secret:link›"),
         // "password": "…" in JSON
         (""" ("(?:password|passwd|uuid|secret|token|private_key|public_key|short_id|psk)"\s*:\s*")[^"]*(") """.Trim(), "$1‹secret›$2"),
         ("""(?i)(authorization:\s*(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+""", "$1‹secret:token›"),

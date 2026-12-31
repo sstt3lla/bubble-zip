@@ -22,7 +22,8 @@ static partial class Trouble
             if (o["server"]?.Str is { } host && o["server_port"]?.Int is > 0 and <= 65535 and { } port) yield return (host, port);
         foreach (var o in config.Xray?["outbounds"]?.Items ?? [])
         {
-            foreach (var s in o["settings"]?["vnext"]?.Items ?? [])
+            var settings = o["settings"];
+            foreach (var s in settings?["vnext"]?.Items ?? settings?["servers"]?.Items ?? (settings is null ? [] : [settings]))
                 if (s["address"]?.Str is { } host && s["port"]?.Int is > 0 and <= 65535 and { } port) yield return (host, port);
             var down = o["streamSettings"]?["xhttpSettings"]?["extra"]?["downloadSettings"];
             if (down?["address"]?.Str is { } other && down["port"]?.Int is > 0 and <= 65535 and { } p) yield return (other, p);

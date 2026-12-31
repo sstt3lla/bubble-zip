@@ -16,7 +16,7 @@ import Testing
     }
 
     @Test func wrappedVlessIsStillVless() {
-        if case .vless = detect("happ://add/vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#x") {} else {
+        if case .server = detect("happ://add/vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#x") {} else {
             Issue.record("expected a vless server")
         }
     }
@@ -34,10 +34,10 @@ import Testing
     }
 
     @Test func otherProtocolsAreNamed() {
-        let body = "vmess://eyJ2IjoiMiJ9\ntrojan://pass@example.com:443#x\n"
-        #expect(throws: LinkError.otherProtocols(["vmess", "trojan"])) { try LinkParser.subscriptionLinks(from: body) }
+        let body = "tuic://a:b@example.com:443\nanytls://pass@example.com:443#x\n"
+        #expect(throws: LinkError.otherProtocols(["tuic", "anytls"])) { try LinkParser.subscriptionLinks(from: body) }
         let b64 = Data(body.utf8).base64EncodedString()
-        #expect(throws: LinkError.otherProtocols(["vmess", "trojan"])) { try LinkParser.subscriptionLinks(from: b64) }
+        #expect(throws: LinkError.otherProtocols(["tuic", "anytls"])) { try LinkParser.subscriptionLinks(from: b64) }
         #expect(throws: LinkError.noServers) { try LinkParser.subscriptionLinks(from: "garbage") }
     }
 }

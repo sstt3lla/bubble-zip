@@ -121,7 +121,7 @@ public enum AgentGuide {
     ## What it is
     Bubble Zip sends all traffic of this Mac through a virtual interface into sing-box, which sends each connection to one **route**:
     - **proxy** — the active proxy (SOCKS5/HTTP);
-    - **vpn** — the active VPN subscription (VLESS); its server is chosen automatically (the fastest or the cleanest by IP score) or pinned;
+    - **vpn** — the active VPN subscription; its server is chosen automatically (the fastest or the cleanest by IP score) or pinned;
     - **direct** — no proxy;
     - **block** — the connection is refused.
 

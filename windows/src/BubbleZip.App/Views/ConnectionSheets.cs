@@ -9,7 +9,7 @@ using static BubbleZip.App.Ui;
 
 namespace BubbleZip.App;
 
-/// <summary>Paste anything: a SOCKS5/HTTP proxy, a VLESS link or a subscription is recognized. The “Detected” box under the
+/// <summary>Paste anything: a SOCKS5/HTTP proxy, a VPN server link or a subscription is recognized. The “Detected” box under the
 /// field is shared with Setup Assistant.</summary>
 public sealed class ConnectionForm
 {
@@ -46,7 +46,7 @@ public sealed class ConnectionForm
     public bool Ready => Detected switch
     {
         DetectedLink.Proxy => true,
-        DetectedLink.Vless v => v.Server.Outbound is not null,
+        DetectedLink.Server v => v.Parsed.Outbound is not null,
         DetectedLink.Subscription => Loaded?.Servers.Any(s => s.IsSupported) == true,
         _ => false,
     };
@@ -62,7 +62,7 @@ public sealed class ConnectionForm
         if (!nameEdited) Name = DefaultName(d);
         Rebuild(d);
         loading?.Cancel();
-        if (d is DetectedLink.Vless or DetectedLink.Subscription) _ = Load(loading = new());
+        if (d is DetectedLink.Server or DetectedLink.Subscription) _ = Load(loading = new());
         Changed?.Invoke();
     }
 
@@ -121,7 +121,7 @@ public sealed class ConnectionForm
         switch (d)
         {
             case DetectedLink.Proxy { Draft: var p }: return !string.IsNullOrEmpty(p.Name) ? p.Name : Model.Data.Proxies.Count == 0 ? L("Main Proxy") : LF($"Proxy {Model.Data.Proxies.Count + 1}");
-            case DetectedLink.Vless v: return v.Server.Name;
+            case DetectedLink.Server v: return v.Parsed.Name;
             case DetectedLink.Subscription s:
                 var label = Uri.TryCreate(s.Url, UriKind.Absolute, out var u) ? u.Host.Split('.')[0] : "VPN";
                 return (label.Length > 0 ? char.ToUpperInvariant(label[0]) + label[1..] : label) + L(" VPN");
@@ -145,7 +145,7 @@ public static class AddConnection
 {
     public static void Open(bool vpn, string? link = null) => Desktop.Sheet(close =>
     {
-        var form = new ConnectionForm(vpn ? "https://…, happ://… or vless://…" : "user:password@host:port");
+        var form = new ConnectionForm(vpn ? "https://…, vless://…, trojan://…, hy2://…" : "user:password@host:port");
         var error = Text("", 12, color: Th.Red, wrap: true).With(t => t.IsVisible = false);
         void Fail(string? text) => (error.Text, error.IsVisible) = (text, text is not null);
         Tap add = null!;
@@ -159,7 +159,7 @@ public static class AddConnection
         form.Changed += () => { add.IsEnabled = form.Ready; Fail(null); };
         if (link is not null) form.Fill(link);
         form.Field.AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(form.Focus);
-        return Shell.Sheet(L("Add Connection"), L("Paste a proxy address as your provider gave it, a VLESS link or a subscription link (a Happ link works too)."),
+        return Shell.Sheet(L("Add Connection"), L("Paste a proxy address as your provider gave it, a VPN server link or a subscription link (a Happ link works too)."),
             V(12, form.Field, form.Preview, error),
             LinkButton(L("Scan QR Code…"), async () =>
             {
@@ -255,7 +255,7 @@ public static class EditConnection
             close();
         }, Kind.Prominent).Default();
         return Shell.Sheet(s.Kind == SubscriptionKind.Single ? L("Edit VPN Server") : L("Edit Subscription"), null, V(12,
-            SecretFieldsView.Link(original, "https://… or vless://…", t => link = t).View,
+            SecretFieldsView.Link(original, "https://…, vless://…, trojan://…, hy2://…", t => link = t).View,
             Section(null,
             [
                 FormRow(L("Name"), accessory: Field(name, L("Name"), t => { name = t; if (save is not null) save.IsEnabled = t.Trim().Length > 0; })),

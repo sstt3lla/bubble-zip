@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var showLog = false
     @State private var showTips = false
     @State private var showHelp = false
+    @State private var showContact = false
 
     var body: some View {
         @Bindable var model = model
@@ -91,6 +92,13 @@ struct SettingsView: View {
                             icon: "filled/map-pin", tint: Theme.orange) {
                         Button(L("Learn More")) { showTips = true }.capsuleButton()
                     }
+                    if !contact.isEmpty {
+                        RowDivider(iconInset: true)
+                        FormRow(title: L("Contact support"), subtitle: contact.hasEmail ? L("In Telegram or by email") : L("In Telegram"),
+                                icon: "filled/edit", tint: Theme.green) {
+                            Button(L("Write…")) { showContact = true }.capsuleButton()
+                        }
+                    }
                 }
                 // Not a text to read but a tool, so it has a card of its own.
                 FormSection {
@@ -123,6 +131,7 @@ struct SettingsView: View {
         .sheet(isPresented: $showLog) { LogSheet() }
         .sheet(isPresented: $showTips) { TipsSheet() }
         .sheet(isPresented: $showHelp) { HelpSheet() }
+        .sheet(isPresented: $showContact) { ContactSheet(contact: contact) }
         .task { logSize = await model.engine.logSize() }
         .onChange(of: showLog) { _, open in if !open { Task { logSize = await model.engine.logSize() } } }
         .onAppear {
@@ -130,12 +139,14 @@ struct SettingsView: View {
             case "log": showLog = true
             case "tips": showTips = true
             case "help": showHelp = true
+            case "contact": showContact = true
             default: break
             }
         }
     }
 
     @State private var logSize: Int64?
+    private var contact: SupportContact { .load(sandbox: model.isSandbox) }
 
     private var logSubtitle: String {
         var s = L("Every connection and its route")

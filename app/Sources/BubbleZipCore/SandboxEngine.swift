@@ -148,7 +148,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
             record("install failed: no internet through sing-box; rolled back")
             throw EngineError.failed("There is no internet through sing-box. Everything was rolled back.")
         }
-        self.config = try? JSONValue.parse(config)
+        self.config = (try? ServiceConfig(decoding: config))?.singBox
         mutate { $0.installed = true; $0.running = true; $0.wallLoaded = true; $0.anchorInPFConf = true }
         startedAt = Date(); trafficBase = [:]
         record("installed the service, the wall and started sing-box")
@@ -157,7 +157,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
     public func start(config: Data) async throws {
         await pause()
         guard load().installed else { throw EngineError.notInstalled }
-        self.config = try? JSONValue.parse(config)
+        self.config = (try? ServiceConfig(decoding: config))?.singBox
         mutate { $0.running = true; $0.wallLoaded = true }
         startedAt = Date(); trafficBase = [:]
         record("wall up, sing-box started")
@@ -171,7 +171,8 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
 
     public func apply(config: Data) async throws {
         await pause()
-        let new = try? JSONValue.parse(config)
+        // With Xray the sing-box config sits in an envelope, see `ServiceConfig`.
+        let new = (try? ServiceConfig(decoding: config))?.singBox
         if let old = self.config, let new, KitExporter.differsOnlyInServer(old, new) {
             self.config = new
             record("config applied, server switched live")
@@ -344,7 +345,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
 
     public func runSafeTest(config: Data, hasVPN: Bool, update: @escaping @Sendable (TestStep) -> Void) async -> Bool {
         let w = load()
-        let cfg = try? JSONValue.parse(config)
+        let cfg = (try? ServiceConfig(decoding: config))?.singBox
         let proxy = cfg?["outbounds"]?.arrayValue?.first { $0["tag"]?.stringValue == KitExporter.proxyTag }
         let host = proxy?["server"]?.stringValue
         func step(_ k: TestStep.Kind, _ s: TestStepState) { update(TestStep(kind: k, state: s)) }
@@ -507,7 +508,7 @@ public final class SandboxEngine: ProtectionEngine, @unchecked Sendable {
         var lines = [vless("Netherlands 2", "203.0.113.2"), vless("Netherlands 1", "203.0.113.1"),
                      vless("Germany 1", "203.0.113.11"), vless("Finland 1", "203.0.113.21")]
         for (i, n) in ["Sweden 1", "Sweden 2", "France 1", "France 2", "Spain 1", "Italy 1", "Austria 1", "Estonia 1", "Latvia 2"].enumerated() {
-            lines.append(vless(n, "203.0.113.\(100 + i)", transport: "kcp"))
+            lines.append(vless(n, "203.0.113.\(100 + i)", transport: "quic"))
         }
         return Data(lines.joined(separator: "\n").utf8).base64EncodedString()
     }

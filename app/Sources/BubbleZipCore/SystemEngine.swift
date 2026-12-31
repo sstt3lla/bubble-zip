@@ -229,6 +229,21 @@ public final class SystemEngine: ProtectionEngine, @unchecked Sendable {
 
     // MARK: Misc
 
+    /// The programs inside the app check the servers as the user, without the service or the network.
+    public func refusedServers(_ outbounds: [String: JSONValue]) async -> [String: String] {
+        guard let singBox = singBoxPath() else { return [:] }
+        let xray = KitPaths.bundledXray(resources: Bundle.main.resourceURL)
+        func ask(_ bin: String?, _ args: [String], _ config: Data) throws -> String? {
+            guard let bin else { throw EngineError.singBoxMissing }
+            let r = Shell.run(bin, args, input: config)
+            // -1: it did not start at all, and says nothing about the servers.
+            guard r.status >= 0 else { throw EngineError.failed(r.reason) }
+            return r.status == 0 ? nil : r.reason
+        }
+        return (try? ServerCheck.refused(outbounds, singBox: { try ask(singBox, ["check", "-c", "stdin"], $0) },
+                                         xray: { try ask(xray, ["run", "-test", "-config", "stdin:"], $0) })) ?? [:]
+    }
+
     public func fetch(_ url: URL) async throws -> Data {
         var req = URLRequest(url: url, timeoutInterval: 30)
         req.setValue("BubbleZip/1.0 (sing-box)", forHTTPHeaderField: "User-Agent")
@@ -399,14 +414,22 @@ public enum Shell {
     }
 
     @discardableResult
-    public static func run(_ path: String, _ args: [String]) -> Result {
+    public static func run(_ path: String, _ args: [String], input: Data? = nil) -> Result {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = args
         let out = Pipe(), err = Pipe()
         p.standardOutput = out
         p.standardError = err
+        let to = input == nil ? nil : Pipe()
+        if let to { p.standardInput = to }
         do { try p.run() } catch { return Result(status: -1, output: "", error: error.localizedDescription) }
+        if let to, let input {
+            let h = to.fileHandleForWriting
+            // A program that quits before it has read everything must not take the app with it.
+            _ = fcntl(h.fileDescriptor, F_SETNOSIGPIPE, 1)
+            DispatchQueue.global().async { try? h.write(contentsOf: input); try? h.close() }
+        }
         // Both at once: a program that fills one pipe while the other is being read would hang.
         let errors = DataBox(), done = DispatchGroup()
         DispatchQueue.global().async(group: done) { errors.value = err.fileHandleForReading.readDataToEndOfFile() }

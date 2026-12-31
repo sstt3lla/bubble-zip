@@ -55,6 +55,10 @@ final class AppModel {
     var snapshot = SystemSnapshot()
     var latency: [String: LatencyState] = [:]
     var currentVPNServer: String?
+    /// The VPN of the config the service took last, while a newer choice waits (`keepRunningVPN`).
+    @ObservationIgnored var runningVPNID: UUID?
+    /// Saved server lists the engines have seen (`leaveOutRefusedServers`).
+    @ObservationIgnored var checkedOutbounds: Set<String> = []
     /// The server with the best IP score, when the active VPN chooses by it.
     var cleanestServerID: String?
     /// Servers that stopped answering are left out for a while, so that a shaky one

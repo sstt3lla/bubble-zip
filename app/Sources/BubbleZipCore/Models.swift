@@ -134,8 +134,10 @@ public struct VPNServer: Codable, Identifiable, Hashable, Sendable {
     public var id: String
     public var name: String
     public var isSupported: Bool
-    /// Why sing-box cannot use it (for example the kcp transport).
+    /// Why sing-box cannot use it (for example the quic transport).
     public var unsupportedReason: String?
+    /// The provider told not to check who answers. Optional so older saved data still loads.
+    public var isUnverified: Bool?
 
     public init(id: String, name: String, isSupported: Bool = true, unsupportedReason: String? = nil) {
         self.id = id; self.name = name; self.isSupported = isSupported; self.unsupportedReason = unsupportedReason
@@ -217,6 +219,12 @@ public struct VPNSubscription: Codable, Identifiable, Hashable, Sendable {
     public var choosesCleanest: Bool { selection == .automatic && prefersCleanestStored == true }
 
     public func isAutomatic(_ server: VPNServer) -> Bool { automaticServers.contains { $0.id == server.id } }
+
+    /// Auto does not take a server that nobody checks, while there are others. The user can allow it.
+    public mutating func keepUnverifiedOutOfAuto(_ new: [VPNServer]) {
+        guard supportedServers.contains(where: { $0.isUnverified != true }) else { return }
+        for s in new where s.isUnverified == true { setAutomatic(false, server: s) }
+    }
 
     /// Takes a new server list. Ids hold the place in the list, so after an update the same
     /// id can be another server: the pinned one is found again by its name, or by its

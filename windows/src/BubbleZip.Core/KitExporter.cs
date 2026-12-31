@@ -202,7 +202,7 @@ public sealed class KitExporter(AppData data, ISecretStore secrets, string? clas
             var eligible = vpn.AutomaticServers.Select(s => s.Id).ToHashSet();
             foreach (var server in vpn.SupportedServers)
             {
-                if (stored?[server.Id] is not { Fields: not null } outbound) continue;
+                if (stored?[server.Id] is not { } saved || XrayBridge.Opened(saved) is not { Fields: not null } outbound) continue;
                 if (XrayBridge.Carries(outbound))
                 {
                     bridged.Add((server.Id, outbound));

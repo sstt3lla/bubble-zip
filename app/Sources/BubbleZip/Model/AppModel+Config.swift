@@ -6,6 +6,7 @@ import Foundation
 extension AppModel {
     func buildConfig(mode: RoutingMode? = nil, test: Bool = false, proxy: UUID? = nil,
                      vpn: (id: UUID, server: String)? = nil) async throws -> Data {
+        if proxy == nil, let id = vpn?.id ?? data.activeVPN?.id { try await leaveOutRefusedServers(of: id) }
         var source = data
         // A check of another proxy: a config with that proxy alone.
         if let proxy { source.activeProxyID = proxy; source.activeVPNID = nil }
@@ -94,20 +95,40 @@ extension AppModel {
             secretsFailed = true
         } catch {
             lastError = error.localizedDescription
+            keepRunningVPN(because: error)
         }
         await refresh()
         // Cleared only after the fresh snapshot is in, unless a caller holds it.
         if !outerTransition { transitioning = false }
     }
 
+    /// The service keeps its old config when it refuses a new one. So the window goes back to the VPN
+    /// that really runs, instead of showing the one that was refused.
+    private func keepRunningVPN(because error: Error) {
+        guard snapshot.serviceRunning, let refused = data.activeVPN, let id = runningVPNID, id != refused.id,
+              let running = data.subscriptions.first(where: { $0.id == id && $0.isEnabled }) else { return }
+        data.activeVPNID = id
+        alert = AppAlert(title: L("“\(refused.name)” could not be turned on"),
+                         message: L("“\(running.name)” keeps working. Reason: \(error.localizedDescription)"))
+    }
+
     func dataChanged(from old: AppData) {
         persist()
+        // Until a change is applied, the service runs the VPN from before the first change.
+        if old.activeVPNID != data.activeVPNID, !configPending { runningVPNID = old.activeVPNID }
         let configChanged = old.proxies != data.proxies || old.subscriptions != data.subscriptions
             || old.activeProxyID != data.activeProxyID || old.activeVPNID != data.activeVPNID || old.routing != data.routing
         let connectionChanged = old.activeProxyID != data.activeProxyID || old.activeVPNID != data.activeVPNID
             || old.activeVPN?.selection != data.activeVPN?.selection
         if old.activeProxyID != data.activeProxyID {
             for id in [old.activeProxyID, data.activeProxyID].compactMap({ $0 }) { latency[id.uuidString] = nil }
+        }
+        // Servers of two subscriptions may have the same ids: what was measured belongs to the old one.
+        if old.activeVPNID != data.activeVPNID {
+            let ids = data.subscriptions.filter { [old.activeVPNID, data.activeVPNID].contains($0.id) }.flatMap(\.servers).map(\.id)
+            for id in ids + ["vpn"] { latency[id] = nil; failures[id] = nil; serverAvoidUntil[id] = nil }
+            currentVPNServer = nil
+            cleanestServerID = nil
         }
         if connectionChanged {
             // A new connection gets its score once sing-box runs with it.

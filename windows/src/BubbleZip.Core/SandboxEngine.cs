@@ -429,7 +429,7 @@ public sealed class SandboxEngine : IProtectionEngine
 
     public static string LumenSubscription => Convert.ToBase64String(Encoding.UTF8.GetBytes(string.Join('\n',
         new[] { Vless("Netherlands 2", "203.0.113.2"), Vless("Netherlands 1", "203.0.113.1"), Vless("Germany 1", "203.0.113.11"), Vless("Finland 1", "203.0.113.21") }
-            .Concat(new[] { "Sweden 1", "Sweden 2", "France 1", "France 2", "Spain 1", "Italy 1", "Austria 1", "Estonia 1", "Latvia 2" }.Select((n, i) => Vless(n, $"203.0.113.{100 + i}", "kcp"))))));
+            .Concat(new[] { "Sweden 1", "Sweden 2", "France 1", "France 2", "Spain 1", "Italy 1", "Austria 1", "Estonia 1", "Latvia 2" }.Select((n, i) => Vless(n, $"203.0.113.{100 + i}", "quic"))))));
 
     public static string BackupSubscription => string.Join('\n', Vless("Poland 1", "198.51.100.1"), Vless("Poland 2", "198.51.100.2"), Vless("Latvia 1", "198.51.100.3"));
 }

@@ -67,4 +67,22 @@ import Testing
             }
         }
     }
+
+    @Test func contactLinks() throws {
+        let c = SupportContact(telegramBot: "example_bot", email: "a.b@example.com")
+        let chat = try #require(c.telegramURL(app: "2.8.0", system: "27.3.0")).absoluteString
+        #expect(chat == "https://t.me/example_bot?start=mac_2-8-0_27-3-0")
+        #expect(c.telegramURL(app: "2.8 beta", system: "27")?.absoluteString == "https://t.me/example_bot")
+        #expect(c.mailURL(subject: "Да & нет?", body: "1+1\n2")?.absoluteString
+            == "mailto:a.b@example.com?subject=%D0%94%D0%B0%20%26%20%D0%BD%D0%B5%D1%82%3F&body=1%2B1%0D%0A2")
+        #expect(decode(picture(try #require(SupportQR.grid(chat)), module: 4)) == chat)
+    }
+
+    @Test func emptyOrStrangeContactsAreHidden() throws {
+        #expect(SupportContact(telegramBot: "", email: "").isEmpty)
+        #expect(SupportContact(telegramBot: "bot?x=1", email: "a@b?bcc=c@d.e").isEmpty)
+        let file = try JSONDecoder().decode(SupportContact.self, from: Data(contentsOf: resources.appendingPathComponent("contact.json")))
+        #expect(file.telegramBot.isEmpty || file.hasTelegram)
+        #expect(file.email.isEmpty || file.hasEmail)
+    }
 }
