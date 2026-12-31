@@ -100,6 +100,8 @@ struct AddConnectionSheet: View {
 /// The "Detected" box under the field, shared with Setup Assistant.
 struct ConnectionPreview: View {
     struct Loaded: Equatable {
+        /// The link these servers came from.
+        var link: String
         var servers: [VPNServer]
         var outbounds: [String: JSONValue]
     }
@@ -192,14 +194,18 @@ struct ConnectionPreview: View {
         if !nameEdited { name = defaultName(detected) }
         switch detected {
         case .server, .subscription:
+            let link = link.trimmingCharacters(in: .whitespacesAndNewlines)
+            // The step was opened again with Back: the servers are already here.
+            if case .loaded(let l) = state, l.link == link { return }
             state = .loading
             try? await Task.sleep(for: .milliseconds(350))   // debounce typing
             guard !Task.isCancelled else { return }
             do {
-                let r = try await model.loadServers(from: link.trimmingCharacters(in: .whitespacesAndNewlines))
+                let r = try await model.loadServers(from: link)
                 guard !Task.isCancelled else { return }
-                state = .loaded(Loaded(servers: r.servers, outbounds: r.outbounds))
+                state = .loaded(Loaded(link: link, servers: r.servers, outbounds: r.outbounds))
             } catch {
+                guard !Task.isCancelled else { return }   // the step was left, this is not an error
                 state = .failed(error.localizedDescription)
             }
         default:

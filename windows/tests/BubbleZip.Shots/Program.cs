@@ -84,7 +84,7 @@ void TwoVpns(AppModel m)
     ("30-settings", "demo", m => Tab(m, AppTab.Settings), -1), ("31-log", "demo", _ => Desktop.Sheet(LogSheet.Build, 500), -1), ("32-help", "demo", _ => Desktop.Sheet(HelpSheet.Build), -1),
     ("33-tips", "demo", _ => Desktop.Sheet(TipsSheet.Build), -1), ("34-support", "demo", _ => Desktop.Sheet(SupportView.Sheet, 380), -1),
     ("35-update", "update", m => _ = m.CheckForUpdates(true), -1), ("36-turn-off", "demo", m => m.ConfirmTurnOff(), -1), ("37-compatibility", "other-vpn", m => m.ShowCompatibility = true, -1),
-    ("40-setup-welcome", "conflicts", null, 0), ("41-setup-connect", "conflicts", null, 1), ("42-setup-check", "conflicts", null, 2), ("43-setup-test", "demo", null, 3), ("44-setup-install", "demo", null, 4),
+    ("40-setup-welcome", "conflicts", null, 0), ("41-setup-connect", "conflicts", null, 1), ("45-setup-back-click", "conflicts", null, 1), ("42-setup-check", "conflicts", null, 2), ("43-setup-test", "demo", null, 3), ("44-setup-install", "demo", null, 4),
 ];
 
 void Pump(double seconds)
@@ -141,6 +141,18 @@ foreach (var (language, dark) in new[] { (AppLanguage.Ru, false), (AppLanguage.E
             var count = Localizer.LF($"Auto uses {vpn.SupportedServers.Count - 1} of {vpn.SupportedServers.Count} servers");
             if (!window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == count))
                 throw new InvalidOperationException("Visible server count did not follow the check mark");
+        }
+        if (shot.Name == "45-setup-back-click")
+        {
+            // Back from the step with the link and forward again: the servers found stay, Continue works at once.
+            window.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible).Text = "https://lumen.example/sub/sandbox-token";
+            Pump(2);
+            if (!Named(Localizer.L("Continue")).IsEnabled) throw new InvalidOperationException("Continue must work when servers are found");
+            Click(Localizer.L("Back"));
+            Pump(.6);
+            Click(Localizer.L("Continue"));
+            if (!window.GetVisualDescendants().OfType<TextBox>().Any(t => t.IsEffectivelyVisible)) throw new InvalidOperationException("The step with the link did not open again");
+            if (!Named(Localizer.L("Continue")).IsEnabled) throw new InvalidOperationException("Continue is off after Back");
         }
         if (shot.Name == "10-two-vpns-click")
         {
