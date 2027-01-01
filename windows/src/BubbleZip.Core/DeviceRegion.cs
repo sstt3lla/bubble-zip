@@ -61,9 +61,15 @@ public sealed record DeviceRegion(TimeZoneInfo Zone, string? Region, string? Lan
             // The region the user picked in Windows settings, not the one of the interface language.
             if (OperatingSystem.IsWindows() && Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\International\Geo", "Name", null) is string { Length: 2 } picked)
                 region = picked;
-            return new(TimeZoneInfo.Local, region, CultureInfo.InstalledUICulture.TwoLetterISOLanguageName);
+            // On Linux it is the country of the formats, which the settings keep apart from the language.
+            if (OperatingSystem.IsLinux())
+                region = LocaleCountry(new[] { "LC_ALL", "LC_TIME", "LC_MONETARY", "LANG" }.Select(Environment.GetEnvironmentVariable).FirstOrDefault(v => !string.IsNullOrEmpty(v)));
+            return new(TimeZoneInfo.Local, region, CultureInfo.InstalledUICulture.Name.Length == 0 ? null : CultureInfo.InstalledUICulture.TwoLetterISOLanguageName);
         }
     }
+
+    /// <summary>`de_DE.UTF-8` gives `DE`; `C.UTF-8` has no country.</summary>
+    internal static string? LocaleCountry(string? locale) => locale?.Split('.', '@')[0].Split('_') is [_, { Length: 2 } country] ? country : null;
 
     /// <summary>Compare with the address. Zones count as equal when their clocks agree.</summary>
     public IReadOnlyList<Row> Rows(string? country, string? timezone, DateTimeOffset? at = null)

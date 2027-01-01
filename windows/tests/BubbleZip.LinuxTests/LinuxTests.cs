@@ -94,6 +94,13 @@ public class CoreTests
     [InlineData("/usr/bin/curl", "/home/a/usr/bin/curl", false)]
     public void PatternsMeetThePathsOfTheKernel(string value, string path, bool meets) => Assert.Equal(meets, Regex.IsMatch(path, KitExporter.ProgramPattern(value, linux: true)));
 
+    [Theory]
+    [InlineData("de_DE.UTF-8", "DE")]
+    [InlineData("ca_ES@valencia", "ES")]
+    [InlineData("C.UTF-8", null)]
+    [InlineData(null, null)]
+    public void TheCountryOfTheFormats(string? locale, string? country) => Assert.Equal(country, DeviceRegion.LocaleCountry(locale));
+
     [Fact] public void TheInstallerOfLinux()
     {
         Assert.Equal("Bubble-Zip-2.7.8-amd64.deb", UpdateChecker.InstallerName("2.7.8", "x64", linux: true));
