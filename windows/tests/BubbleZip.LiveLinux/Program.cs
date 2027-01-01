@@ -94,7 +94,10 @@ void Meter() => Root($$"""
         ct mark 0x425a5a50 accept
         udp dport 53 meta skuid 0 counter comment "service names"
         udp dport 53 meta skuid 0 accept
-        meta skuid >= 0 counter comment "leaks"
+        icmpv6 type nd-router-solicit ip6 daddr ff02::2 counter comment "asks the local network for a router"
+        ip6 daddr { fe80::/10, fc00::/7, ff00::/8 } counter comment "local IPv6"
+        ip6 daddr { fe80::/10, fc00::/7, ff00::/8 } accept
+        meta skuid >= 0 log prefix "bzleak " flags all counter comment "leaks"
       }
     }
     X
@@ -104,7 +107,7 @@ void Meter() => Root($$"""
     var text = Root("nft list table inet bzcheck").Text;
     return (Regex.Match(text, "counter packets (\\d+) bytes \\d+ comment \"leaks\"") is { Success: true } m ? long.Parse(m.Groups[1].Value) : -1, text);
 }
-void NoLeaks(string when) { var l = Leaks(); Report($"packets past the tunnel {when}: 0", l.Count == 0, l.Count == 0 ? null : l.Text); }
+void NoLeaks(string when) { var l = Leaks(); Report($"packets past the tunnel {when}: 0", l.Count == 0, l.Count == 0 ? Regex.Match(l.Text, "counter packets \\d+ bytes \\d+ comment \"asks[^\"]*\"").Value : l.Text + Root("dmesg | grep bzleak | tail -5").Text); }
 
 var secrets = new MemorySecretStore();
 var proxy = new ProxyConnection { Name = "Test", Host = "192.0.2.1", Port = 1080 };

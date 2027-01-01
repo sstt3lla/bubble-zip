@@ -229,7 +229,7 @@ foreach (var (language, dark) in new[] { (AppLanguage.Ru, false), (AppLanguage.E
         {
             var vpn = model.Data.ActiveVpn!;
             var first = vpn.SupportedServers.First();
-            Click(first.Name);
+            Click(first.Name, 70); // the middle of the row can be the button with the score: it depends on the font
             if (vpn.SelectedServer != first.Id || vpn.IsAutomatic(first))
                 throw new InvalidOperationException("The row must still pin a manual-only server");
         }
