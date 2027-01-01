@@ -181,6 +181,22 @@ try
     s = await engine.Snapshot();
     Report("wall and tunnel are up", s is { TurnedOn: true, WallUp: true, Running: true, TunnelUp: true }, s.ToString());
     Meter();
+    // A router may give the network a domain of its own (`lan`, `fritz.box`). resolved then asks the router for such names, and the wall is in the way.
+    Root($"resolvectl domain {card.Name} corp.example");
+    void Router(string how)
+    {
+        string Time(string file, params string[] q) { Root("resolvectl flush-caches"); var t = Stopwatch.StartNew(); var r = Run("timeout", ["30", file, .. q]); return FormattableString.Invariant($"{t.Elapsed.TotalSeconds:0.0} s (exit {r.Code})"); }
+        Console.WriteLine($"router domain, {how}: full name {Time("getent", "ahosts", "nas.corp.example")}; short name {Time("getent", "ahosts", "nas")}; own full name {Time("getent", "ahosts", Environment.MachineName + ".corp.example")}; a site {Time("getent", "ahosts", "www.gstatic.com")}");
+    }
+    Router("the wall drops");
+    var handle = Regex.Match(Root("nft -e -a list chain inet bubblezip output").Text, "jump names # handle (\\d+)").Groups[1].Value;
+    Root($"nft add rule inet bubblezip output position {handle} udp dport {{ 53, 853 }} reject");
+    Root($"nft add rule inet bubblezip output position {handle} tcp dport {{ 53, 853 }} reject with tcp reset");
+    Router("the wall refuses");
+    Console.WriteLine(Root("nft list chain inet bubblezip output").Text);
+    foreach (var h in Regex.Matches(Root("nft -e -a list chain inet bubblezip output").Text, "reject.*# handle (\\d+)").Select(m => m.Groups[1].Value)) Root($"nft delete rule inet bubblezip output handle {h}");
+    Root($"resolvectl domain {card.Name} ''; resolvectl default-route {card.Name} no");
+    Router("the card has no domain");
     Pace("with protection on", true);
     Console.WriteLine(Root("journalctl --no-pager -n 400 -o short-precise -t sudo -t systemd-resolved | tail -12; resolvectl status | head -40").Text);
     var web = await Open(page);
