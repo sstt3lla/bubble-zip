@@ -117,6 +117,26 @@ void Pace(string when, bool mustBeQuick)
     Report($"the system is quick {when}", !mustBeQuick || Math.Max(sudo.Seconds, own.Seconds) < 3, FormattableString.Invariant($"sudo {sudo.Seconds:0.0} s; own name {own.Seconds:0.0} s: {own.Text}; hostname -f {full.Seconds:0.0} s: {full.Text}"));
 }
 
+// A home router answers names itself and may give the network a domain of its own (`lan`, `fritz.box`). resolved asks it for
+// such names, the wall is in the way, and the question must fail at once. First with a wall that is silent, to see the difference.
+void Router(string when)
+{
+    string Was(string what) => Root($"resolvectl {what} {card.Name}").Text.Split(':', 2)[^1].Trim() is { Length: > 0 } t ? t : "''";
+    var (dns, domain) = (Was("dns"), Was("domain"));
+    var gateway = card.GetIPProperties().GatewayAddresses.First(g => g.Address.AddressFamily == AddressFamily.InterNetwork).Address;
+    double Ask(string name) { Root("resolvectl flush-caches"); var t = Stopwatch.StartNew(); Run("timeout", "20", "getent", "ahosts", name); return t.Elapsed.TotalSeconds; }
+    double[] All() => [Ask("nas.corp.example"), Ask(Environment.MachineName + ".corp.example"), Ask("printer")];
+    string Show(double[] t) => string.Join(", ", t.Select(x => FormattableString.Invariant($"{x:0.0} s")));
+    Root($"resolvectl dns {card.Name} {gateway}; resolvectl domain {card.Name} corp.example");
+    Root("nft insert rule inet bubblezip output oifname != lo meta l4proto { tcp, udp } th dport 53 ip daddr " + gateway + " drop");
+    var silent = All();
+    var handle = Regex.Match(Root("nft -a list chain inet bubblezip output").Text, $"{Regex.Escape(gateway.ToString())}.* drop # handle (\\d+)").Groups[1].Value;
+    Root($"nft delete rule inet bubblezip output handle {handle}");
+    var now = All();
+    Root($"resolvectl dns {card.Name} {dns}; resolvectl domain {card.Name} {domain}; resolvectl flush-caches");
+    Report($"names of the router's network do not hold the system up {when}", handle.Length > 0 && now.Max() < 3, $"router {gateway}; silent wall: {Show(silent)}; now: {Show(now)}");
+}
+
 var secrets = new MemorySecretStore();
 var proxy = new ProxyConnection { Name = "Test", Host = "192.0.2.1", Port = 1080 };
 var data = new AppData { Proxies = [proxy], ActiveProxyId = proxy.Id, Mode = RoutingMode.Proxy };
@@ -168,7 +188,8 @@ try
     Console.WriteLine("== the wall alone");
     await engine.RaiseWall();
     Meter();
-    Pace("with the wall alone", false);
+    Pace("with the wall alone", true);
+    Router("with the wall alone");
     Report("internet is closed", await Tcp(false) != "open", await Tcp(false));
     Report("DNS is closed", await Dns(false) != "open", await Dns(false));
     Report("DNS of the system is closed", Run("getent", "ahostsv4", $"{Guid.NewGuid():N}.sslip.io").Code != 0);
@@ -181,24 +202,7 @@ try
     s = await engine.Snapshot();
     Report("wall and tunnel are up", s is { TurnedOn: true, WallUp: true, Running: true, TunnelUp: true }, s.ToString());
     Meter();
-    // A router may give the network a domain of its own (`lan`, `fritz.box`). resolved then asks the router for such names, and the wall is in the way.
-    var domains = Root($"resolvectl domain {card.Name}").Text.Split(':', 2)[^1].Trim();
-    Root($"resolvectl domain {card.Name} corp.example");
-    void Router(string how)
-    {
-        string Time(string file, params string[] q) { Root("resolvectl flush-caches"); var t = Stopwatch.StartNew(); var r = Run("timeout", ["30", file, .. q]); return FormattableString.Invariant($"{t.Elapsed.TotalSeconds:0.0} s (exit {r.Code})"); }
-        Console.WriteLine($"router domain, {how}: full name {Time("getent", "ahosts", "nas.corp.example")}; short name {Time("getent", "ahosts", "nas")}; own full name {Time("getent", "ahosts", Environment.MachineName + ".corp.example")}; a site {Time("getent", "ahosts", "www.gstatic.com")}");
-    }
-    Router("the wall drops");
-    var handle = Regex.Match(Root("nft -e -a list chain inet bubblezip output").Text, "jump names # handle (\\d+)").Groups[1].Value;
-    Root($"nft add rule inet bubblezip output position {handle} udp dport {{ 53, 853 }} reject");
-    Root($"nft add rule inet bubblezip output position {handle} tcp dport {{ 53, 853 }} reject with tcp reset");
-    Router("the wall refuses");
-    Console.WriteLine(Root("nft list chain inet bubblezip output").Text);
-    foreach (var h in Regex.Matches(Root("nft -e -a list chain inet bubblezip output").Text, "reject.*# handle (\\d+)").Select(m => m.Groups[1].Value)) Root($"nft delete rule inet bubblezip output handle {h}");
-    Root($"resolvectl domain {card.Name} ''");
-    Router("the card has no domain");
-    Root($"resolvectl domain {card.Name} {(domains.Length == 0 ? "''" : domains)}");
+    Router("with protection on");
     Pace("with protection on", true);
     Console.WriteLine(Root("journalctl --no-pager -n 400 -o short-precise -t sudo -t systemd-resolved | tail -12; resolvectl status | head -40").Text);
     var web = await Open(page);

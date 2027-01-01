@@ -16,6 +16,10 @@ namespace BubbleZip.Service;
 /// port of your proxy and VPN servers, the local network (without the ports a router could answer names or
 /// pages on) and DHCP. Everything else is closed, IPv4 and IPv6, in both directions, and so is what
 /// containers and virtual machines send through this PC.
+///
+/// A question for a DNS server outside the tunnel is refused, not dropped: the system asks the router for the
+/// names of its network, and without an answer `sudo` and others wait for 10 seconds and more. The refusal
+/// comes from the kernel to the program on this PC; nothing leaves it.
 /// </summary>
 static class Wall
 {
@@ -52,6 +56,8 @@ static class Wall
                 ct mark {{Mark}} accept
                 jump names
                 jump servers
+                udp dport { 53, 853 } reject
+                tcp dport { 53, 853 } reject with tcp reset
                 ip daddr { {{Private4}} } meta l4proto { tcp, udp } th dport { {{RouterPorts}} } drop
                 ip6 daddr { {{Private6}} } meta l4proto { tcp, udp } th dport { {{RouterPorts}} } drop
                 ip daddr { {{Local4}} } accept
