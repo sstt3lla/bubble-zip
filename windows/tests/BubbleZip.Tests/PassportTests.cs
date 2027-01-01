@@ -147,6 +147,8 @@ public class PassportTests
         Assert.Equal("France", rows[1].Address);
         Assert.All(device.Rows(null, null, at), r => Assert.Equal(DeviceRegion.Verdict.Unknown, r.Verdict));
         Assert.Equal("Asia/Kolkata (GMT+5:30)", DeviceRegion.ZoneName(TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata"), at));
-        Assert.NotNull(DeviceRegion.Current.Language);
+        // A Linux without a chosen language (`C.UTF-8`) has none to show; everywhere else there is one.
+        var none = OperatingSystem.IsLinux() && System.Globalization.CultureInfo.InstalledUICulture.Name.Length == 0;
+        Assert.Equal(none, DeviceRegion.Current.Language is null);
     }
 }
