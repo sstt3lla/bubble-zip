@@ -128,9 +128,9 @@ foreach (var (language, dark) in new[] { (AppLanguage.Ru, false), (AppLanguage.E
             .Last(t => t.IsEffectivelyVisible && AutomationProperties.GetName(t) == label);
         void Click(string label, double xOffset = 0)
         {
-            var tap = Named(label);
-            tap.BringIntoView();
+            Named(label).BringIntoView();
             Pump(.1);
+            var tap = Named(label); // the screen may have been drawn anew meanwhile
             Point Middle() => tap.TranslatePoint(new Point(tap.Bounds.Width / 2 + xOffset, tap.Bounds.Height / 2), window)!.Value;
             // Brought into view at the very top, it lies under the fixed title bar.
             if (Middle().Y < Th.ContentTop && tap.FindAncestorOfType<ScrollViewer>() is { } around) { around.Offset = new(0, Math.Max(0, around.Offset.Y - Th.ContentTop)); Pump(.1); }

@@ -111,7 +111,7 @@ jobs:
         if: always()
         with: { name: "window-${{ matrix.os }}", path: window.png }
       - name: Protect
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: |
           docker pull -q busybox || true
           # The service answers only the app of this folder, so the check takes its place.
@@ -121,7 +121,7 @@ jobs:
           sudo systemctl restart bubblezip.service
           sleep 2
           # If the check hangs behind the wall, this opens the network again.
-          sudo systemd-run --quiet --on-active=500 /usr/bin/bubblezip off
+          sudo systemd-run --quiet --on-active=800 /usr/bin/bubblezip off
           /opt/bubble-zip/BubbleZip
       - name: Install over it, with the protection on
         run: |

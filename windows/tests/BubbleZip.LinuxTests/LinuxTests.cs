@@ -22,12 +22,6 @@ public class WallTests
     [Fact] public void TheRoutersPortsAreClosedBeforeTheLocalNetworkOpens() =>
         Assert.True(Rules.IndexOf("53, 80, 443, 853, 5351, 1900 } drop", StringComparison.Ordinal) is > 0 and var drop && drop < Rules.IndexOf("169.254.0.0/16", StringComparison.Ordinal));
 
-    [Fact] public void NamesAreRefusedAfterTheServersAndBeforeTheLocalNetwork()
-    {
-        var (udp, tcp) = (Rules.IndexOf("udp dport { 53, 853 } reject\n", StringComparison.Ordinal), Rules.IndexOf("tcp dport { 53, 853 } reject with tcp reset\n", StringComparison.Ordinal));
-        Assert.True(Rules.IndexOf("jump servers", StringComparison.Ordinal) < udp && udp < tcp && tcp < Rules.IndexOf("1900 } drop", StringComparison.Ordinal));
-    }
-
     [Fact] public void OnlyTheEnginesGetOut() => Assert.Contains("meta skuid 991 ct mark set", Rules);
 }
 

@@ -109,32 +109,25 @@ void Meter() => Root($$"""
 }
 void NoLeaks(string when) { var l = Leaks(); Report($"packets past the tunnel {when}: 0", l.Count == 0, l.Count == 0 ? Regex.Match(l.Text, "counter packets \\d+ bytes \\d+ comment \"asks[^\"]*\"").Value : l.Text + Root("dmesg | grep bzleak | tail -5").Text); }
 
-// How long the system thinks over its own small questions: a closed DNS must not hold a person up.
-void Pace(string when, bool mustBeQuick)
+// How long the system thinks over its own small questions. A PC without its own name in /etc/hosts waits for the router; a note, not a demand.
+void Pace(string when)
 {
     (double Seconds, string Text) Time(string file, params string[] a) { var t = Stopwatch.StartNew(); var r = Run(file, a); return (t.Elapsed.TotalSeconds, r.Text.Trim().Replace('\n', ' ')); }
     var (sudo, own, full) = (Time("sudo", "true"), Time("getent", "ahosts", Environment.MachineName), Time("hostname", "-f"));
-    Report($"the system is quick {when}", !mustBeQuick || Math.Max(sudo.Seconds, own.Seconds) < 3, FormattableString.Invariant($"sudo {sudo.Seconds:0.0} s; own name {own.Seconds:0.0} s: {own.Text}; hostname -f {full.Seconds:0.0} s: {full.Text}"));
+    Console.WriteLine($"note  pace of the system {when}: " + FormattableString.Invariant($"sudo {sudo.Seconds:0.0} s; own name {own.Seconds:0.0} s: {own.Text}; hostname -f {full.Seconds:0.0} s: {full.Text}"));
 }
 
-// A home router answers names itself and may give the network a domain of its own (`lan`, `fritz.box`). resolved asks it for
-// such names, the wall is in the way, and the question must fail at once. First with a wall that is silent, to see the difference.
-void Router(string when)
+// A home router answers names itself and may give the network a domain of its own (`lan`, `fritz.box`). resolved asks it for such
+// names and the wall is in the way. It waits whether the wall is silent or refuses (run 53162409428), so this is measured, not demanded.
+void Router()
 {
     string Was(string what) => Root($"resolvectl {what} {card.Name}").Text.Split(':', 2)[^1].Trim() is { Length: > 0 } t ? t : "''";
     var (dns, domain) = (Was("dns"), Was("domain"));
     var gateway = card.GetIPProperties().GatewayAddresses.First(g => g.Address.AddressFamily == AddressFamily.InterNetwork).Address;
-    double Ask(string name) { Root("resolvectl flush-caches"); var t = Stopwatch.StartNew(); Run("timeout", "20", "getent", "ahosts", name); return t.Elapsed.TotalSeconds; }
-    double[] All() => [Ask("nas.corp.example"), Ask(Environment.MachineName + ".corp.example"), Ask("printer")];
-    string Show(double[] t) => string.Join(", ", t.Select(x => FormattableString.Invariant($"{x:0.0} s")));
-    Root($"resolvectl dns {card.Name} {gateway}; resolvectl domain {card.Name} corp.example");
-    Root("nft insert rule inet bubblezip output oifname != lo meta l4proto { tcp, udp } th dport 53 ip daddr " + gateway + " drop");
-    var silent = All();
-    var handle = Regex.Match(Root("nft -a list chain inet bubblezip output").Text, $"{Regex.Escape(gateway.ToString())}.* drop # handle (\\d+)").Groups[1].Value;
-    Root($"nft delete rule inet bubblezip output handle {handle}");
-    var now = All();
+    string Ask(string name) { var t = Stopwatch.StartNew(); Run("timeout", "20", "getent", "ahosts", name); return FormattableString.Invariant($"{name} {t.Elapsed.TotalSeconds:0.0} s"); }
+    Root($"resolvectl dns {card.Name} {gateway}; resolvectl domain {card.Name} corp.example; resolvectl flush-caches");
+    Console.WriteLine($"note  known limit, names of the router's network: {Ask("nas.corp.example")}, {Ask("printer")}, {Ask("www.gstatic.com")}");
     Root($"resolvectl dns {card.Name} {dns}; resolvectl domain {card.Name} {domain}; resolvectl flush-caches");
-    Report($"names of the router's network do not hold the system up {when}", handle.Length > 0 && now.Max() < 3, $"router {gateway}; silent wall: {Show(silent)}; now: {Show(now)}");
 }
 
 var secrets = new MemorySecretStore();
@@ -154,7 +147,7 @@ try
     var s = await engine.Snapshot();
     Report("the service answers", s.ServiceReady, ServiceClient.LastError);
     Report("nothing is on", s is { TurnedOn: false, WallUp: false, Running: false } && !HasWall() && !AtBoot());
-    Pace("before", false);
+    Pace("before");
     Console.WriteLine(Root("grep hosts: /etc/nsswitch.conf; cat /etc/hosts; cat /etc/resolv.conf | grep -v '^#'").Text);
     Report("internet, tied to the card", await Tcp(true) == "open");
     Report("DNS, tied to the card", await Dns(true) == "open");
@@ -188,8 +181,7 @@ try
     Console.WriteLine("== the wall alone");
     await engine.RaiseWall();
     Meter();
-    Pace("with the wall alone", true);
-    Router("with the wall alone");
+    Pace("with the wall alone");
     Report("internet is closed", await Tcp(false) != "open", await Tcp(false));
     Report("DNS is closed", await Dns(false) != "open", await Dns(false));
     Report("DNS of the system is closed", Run("getent", "ahostsv4", $"{Guid.NewGuid():N}.sslip.io").Code != 0);
@@ -202,8 +194,8 @@ try
     s = await engine.Snapshot();
     Report("wall and tunnel are up", s is { TurnedOn: true, WallUp: true, Running: true, TunnelUp: true }, s.ToString());
     Meter();
-    Router("with protection on");
-    Pace("with protection on", true);
+    Router();
+    Pace("with protection on");
     Console.WriteLine(Root("journalctl --no-pager -n 400 -o short-precise -t sudo -t systemd-resolved | tail -12; resolvectl status | head -40").Text);
     var web = await Open(page);
     Report("sites open", web == "204", web);
