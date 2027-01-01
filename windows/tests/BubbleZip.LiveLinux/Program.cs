@@ -182,6 +182,7 @@ try
     Report("wall and tunnel are up", s is { TurnedOn: true, WallUp: true, Running: true, TunnelUp: true }, s.ToString());
     Meter();
     // A router may give the network a domain of its own (`lan`, `fritz.box`). resolved then asks the router for such names, and the wall is in the way.
+    var domains = Root($"resolvectl domain {card.Name}").Text.Split(':', 2)[^1].Trim();
     Root($"resolvectl domain {card.Name} corp.example");
     void Router(string how)
     {
@@ -195,8 +196,9 @@ try
     Router("the wall refuses");
     Console.WriteLine(Root("nft list chain inet bubblezip output").Text);
     foreach (var h in Regex.Matches(Root("nft -e -a list chain inet bubblezip output").Text, "reject.*# handle (\\d+)").Select(m => m.Groups[1].Value)) Root($"nft delete rule inet bubblezip output handle {h}");
-    Root($"resolvectl domain {card.Name} ''; resolvectl default-route {card.Name} no");
+    Root($"resolvectl domain {card.Name} ''");
     Router("the card has no domain");
+    Root($"resolvectl domain {card.Name} {(domains.Length == 0 ? "''" : domains)}");
     Pace("with protection on", true);
     Console.WriteLine(Root("journalctl --no-pager -n 400 -o short-precise -t sudo -t systemd-resolved | tail -12; resolvectl status | head -40").Text);
     var web = await Open(page);
