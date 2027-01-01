@@ -109,6 +109,14 @@ void Meter() => Root($$"""
 }
 void NoLeaks(string when) { var l = Leaks(); Report($"packets past the tunnel {when}: 0", l.Count == 0, l.Count == 0 ? Regex.Match(l.Text, "counter packets \\d+ bytes \\d+ comment \"asks[^\"]*\"").Value : l.Text + Root("dmesg | grep bzleak | tail -5").Text); }
 
+// How long the system thinks over its own small questions: a closed DNS must not hold a person up.
+void Pace(string when, bool mustBeQuick)
+{
+    (double Seconds, string Text) Time(string file, params string[] a) { var t = Stopwatch.StartNew(); var r = Run(file, a); return (t.Elapsed.TotalSeconds, r.Text.Trim().Replace('\n', ' ')); }
+    var (sudo, own, full) = (Time("sudo", "true"), Time("getent", "ahosts", Environment.MachineName), Time("hostname", "-f"));
+    Report($"the system is quick {when}", !mustBeQuick || Math.Max(sudo.Seconds, own.Seconds) < 3, FormattableString.Invariant($"sudo {sudo.Seconds:0.0} s; own name {own.Seconds:0.0} s: {own.Text}; hostname -f {full.Seconds:0.0} s: {full.Text}"));
+}
+
 var secrets = new MemorySecretStore();
 var proxy = new ProxyConnection { Name = "Test", Host = "192.0.2.1", Port = 1080 };
 var data = new AppData { Proxies = [proxy], ActiveProxyId = proxy.Id, Mode = RoutingMode.Proxy };
@@ -126,6 +134,8 @@ try
     var s = await engine.Snapshot();
     Report("the service answers", s.ServiceReady, ServiceClient.LastError);
     Report("nothing is on", s is { TurnedOn: false, WallUp: false, Running: false } && !HasWall() && !AtBoot());
+    Pace("before", false);
+    Console.WriteLine(Root("grep hosts: /etc/nsswitch.conf; cat /etc/hosts; cat /etc/resolv.conf | grep -v '^#'").Text);
     Report("internet, tied to the card", await Tcp(true) == "open");
     Report("DNS, tied to the card", await Dns(true) == "open");
     var other = Directory.CreateTempSubdirectory("bz-other-").FullName;
@@ -136,6 +146,21 @@ try
     var found = await engine.InspectCompatibility();
     Report("looks for other VPNs", true, string.Join("; ", found.Select(f => f.Title)));
 
+    Console.WriteLine("== another VPN is turned off; the removal of the package puts it back");
+    {
+        // Stand-ins with the names of real ones: a service that starts with the PC and a program that opens at login.
+        Root("printf '[Service]\\nExecStart=/usr/bin/sleep 9999\\n[Install]\\nWantedBy=multi-user.target\\n' > /etc/systemd/system/nordvpnd.service; systemctl daemon-reload; systemctl enable --now nordvpnd.service");
+        var autostart = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config/autostart/hiddify.desktop");
+        Directory.CreateDirectory(Path.GetDirectoryName(autostart)!);
+        File.WriteAllText(autostart, "[Desktop Entry]\nType=Application\nName=Hiddify\nExec=env A=1 /opt/hiddify/hiddify --tray\n");
+        var others = (await engine.InspectCompatibility()).Where(f => f.Title.Contains("NordVPN") || f.Title.Contains("Hiddify")).ToList();
+        Report("both are found", others.Count == 2, string.Join("; ", others.Select(f => $"{f.Title}: {f.Message}")));
+        foreach (var f in others) await engine.Fix(f);
+        Report("the service is off", Root("systemctl is-active nordvpnd.service").Code != 0 && Root("systemctl is-enabled nordvpnd.service").Code != 0);
+        Report("it does not open at login, and the file is still the person's", DesktopFile.Parse(File.ReadAllText(autostart)) is { Hidden: true } && Run("stat", "-c", "%U", autostart).Text.Trim() == Environment.UserName);
+        Report("not found again", !(await engine.InspectCompatibility()).Any(f => f.Title.Contains("NordVPN") || f.Title.Contains("Hiddify")));
+    }
+
     Console.WriteLine("== a config that tries to write a file");
     try { await engine.Start(new ServiceConfig(real.With("log", JsonValue.Obj(("output", "/tmp/evil.txt")))).Encoded()); Report("is refused", false); }
     catch (CoreException e) { Report("is refused", !File.Exists("/tmp/evil.txt"), e.Message); }
@@ -143,6 +168,7 @@ try
     Console.WriteLine("== the wall alone");
     await engine.RaiseWall();
     Meter();
+    Pace("with the wall alone", false);
     Report("internet is closed", await Tcp(false) != "open", await Tcp(false));
     Report("DNS is closed", await Dns(false) != "open", await Dns(false));
     Report("DNS of the system is closed", Run("getent", "ahostsv4", $"{Guid.NewGuid():N}.sslip.io").Code != 0);
@@ -155,6 +181,8 @@ try
     s = await engine.Snapshot();
     Report("wall and tunnel are up", s is { TurnedOn: true, WallUp: true, Running: true, TunnelUp: true }, s.ToString());
     Meter();
+    Pace("with protection on", true);
+    Console.WriteLine(Root("journalctl --no-pager -n 400 -o short-precise -t sudo -t systemd-resolved | tail -12; resolvectl status | head -40").Text);
     var web = await Open(page);
     Report("sites open", web == "204", web);
     Report("names of sites go into the tunnel", Root("resolvectl status").Text is var names && names.Contains("~."), Regex.Match(Run("resolvectl", "query", "example.com").Text, "link: \\S+").Value);

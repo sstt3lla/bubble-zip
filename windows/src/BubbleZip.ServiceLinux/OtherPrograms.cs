@@ -57,7 +57,7 @@ static class OtherPrograms
             {
                 // A huge file or a link to a device is not an autostart entry.
                 if (new FileInfo(file) is { Length: > 64 * 1024 } || Native.ReadOrNull(file) is not { } text) continue;
-                seen.TryAdd(Path.GetFileName(file), DesktopFile.Parse(text) is { Hidden: false, Exec: { } exec } d && d.AutostartEnabled ? new("autostart", Path.GetFileName(file), exec) : null);
+                seen.TryAdd(Path.GetFileName(file), DesktopFile.Parse(text) is { Hidden: false, Exec: { } exec } d && d.AutostartEnabled ? new("autostart", Path.GetFileName(file), Path.GetFileName(DesktopFile.Program(exec)) ?? exec) : null);
             }
         return [.. seen.Values.OfType<SeenAutostart>()];
     }

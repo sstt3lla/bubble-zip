@@ -137,6 +137,9 @@ jobs:
           ! systemctl is-active bubblezip.service
           ! pgrep -u bubblezip
           curl -fsS -m 10 -o /dev/null https://www.gstatic.com/generate_204
+          echo "what was turned off is back:"
+          systemctl is-enabled nordvpnd.service
+          ! grep -i hidden ~/.config/autostart/hiddify.desktop
           sudo apt-get purge -y -q bubble-zip
           test ! -e /var/lib/bubblezip
           ! getent passwd bubblezip
