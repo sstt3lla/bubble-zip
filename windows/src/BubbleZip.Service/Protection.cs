@@ -309,7 +309,7 @@ sealed partial class Protection
         string version = request["version"]?.Str ?? "", source = request["path"]?.Str ?? "";
         if (Directory.Exists(Files.Update)) Directory.Delete(Files.Update, true);
         Directory.CreateDirectory(Files.Update);
-        var installer = Path.Combine(Files.Update, "update.exe");
+        var installer = Path.Combine(Files.Update, Files.Installer);
         try
         {
             var info = new FileInfo(source);
@@ -321,6 +321,6 @@ sealed partial class Protection
         catch { Directory.Delete(Files.Update, true); throw; }
         state.ReopenApp = true;
         state.Save();
-        Process.Start(new ProcessStartInfo(installer, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]) { UseShellExecute = false, CreateNoWindow = true })!.Dispose();
+        Native.StartInstaller(installer);
     }
 }

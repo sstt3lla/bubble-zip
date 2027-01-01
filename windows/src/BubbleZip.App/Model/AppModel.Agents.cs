@@ -147,5 +147,5 @@ public sealed partial class AppModel : IAgentHost
     }
 
     /// <summary>The program that starts the MCP server, for the agent's settings.</summary>
-    public static string McpCommandPath => Path.Combine(AppContext.BaseDirectory, "bubblezip-mcp.exe");
+    public static string McpCommandPath => Path.Combine(AppContext.BaseDirectory, Os.Exe("bubblezip-mcp"));
 }

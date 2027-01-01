@@ -171,6 +171,13 @@ public sealed class SandboxEngine : IProtectionEngine
         Record("wall put up again");
     }
 
+    /// <summary>`C:\\A\\Chrome.exe` is `Chrome.exe`, and `chrome` on the simulated Linux.</summary>
+    static string FileOf(string path)
+    {
+        var file = path[(path.LastIndexOf('\\') + 1)..];
+        return Os.IsLinux ? file.ToLowerInvariant().Replace(".exe", "", StringComparison.Ordinal) : file;
+    }
+
     public Task<IReadOnlyList<string>> Log(int lines)
     {
         var w = Load();
@@ -182,7 +189,7 @@ public sealed class SandboxEngine : IProtectionEngine
         var made = Enumerable.Range(0, w.LogCleared ? 0 : Math.Max(0, lines - w.Actions.Count)).Select(i =>
         {
             var s = samples[i % samples.Length];
-            return $"{DateTimeOffset.Now.AddSeconds(-(lines - i) * 7):zz00 yyyy-MM-dd HH:mm:ss} INFO [{1000 + i}] outbound/{s.Item3}: process {s.Item1} → {s.Item2}";
+            return $"{DateTimeOffset.Now.AddSeconds(-(lines - i) * 7):zz00 yyyy-MM-dd HH:mm:ss} INFO [{1000 + i}] outbound/{s.Item3}: process {FileOf(s.Item1)} → {s.Item2}";
         });
         return Task.FromResult<IReadOnlyList<string>>([.. made, .. w.Actions.TakeLast(lines)]);
     }
@@ -262,7 +269,7 @@ public sealed class SandboxEngine : IProtectionEngine
         string[] vpn = [KitExporter.VpnTag, KitExporter.VpnFastestTag, Now(KitExporter.VpnFastestTag) ?? "vless-1-netherlands-2"];
         string[] main = Final == KitExporter.VpnTag ? vpn : [Final];
         LiveConnection C(string path, string host, string ip, int port, string rule, string[] chain, long up, long down, int seconds) =>
-            new(path[(path.LastIndexOf('\\') + 1)..], path, host, ip, port, "tcp", rule, chain, up, down, DateTimeOffset.Now.AddSeconds(-seconds));
+            new(FileOf(path), Os.IsLinux ? "/usr/bin/" + FileOf(path) : path, host, ip, port, "tcp", rule, chain, up, down, DateTimeOffset.Now.AddSeconds(-seconds));
         return Task.FromResult<IReadOnlyList<LiveConnection>>(
         [
             C(@"C:\Users\user\AppData\Roaming\Telegram Desktop\Telegram.exe", "149.154.167.51", "149.154.167.51", 443, "ip_cidr=149.154.160.0/20", vpn, 48_000, 1_200_000, 600),

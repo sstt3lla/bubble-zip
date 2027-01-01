@@ -61,6 +61,7 @@ public sealed record DeviceRegion(TimeZoneInfo Zone, string? Region, string? Lan
             // The region the user picked in Windows settings, not the one of the interface language.
             if (OperatingSystem.IsWindows() && Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\International\Geo", "Name", null) is string { Length: 2 } picked)
                 region = picked;
+            if (Os.IsLinux) return new(TimeZoneInfo.Local, Os.Region, Os.UiLanguage);
             return new(TimeZoneInfo.Local, region, CultureInfo.InstalledUICulture.TwoLetterISOLanguageName);
         }
     }

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+case "$1" in
+    remove|purge)
+        # A wall without its app would leave the computer without internet: make sure nothing is left.
+        nft delete table inet bubblezip 2>/dev/null || true
+        rm -rf /var/lib/bubblezip /run/bubblezip /run/bubblezip.reopen
+        ;;
+esac
+if [ "$1" = purge ]; then deluser --system --quiet bubblezip 2>/dev/null || true; fi

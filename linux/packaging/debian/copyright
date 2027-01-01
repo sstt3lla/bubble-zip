@@ -1,0 +1,17 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Bubble Zip
+Source: https://github.com/sstt3lla/bubble-zip
+
+Files: *
+Copyright: 2026 Bubble Zip
+License: MIT
+
+Files: usr/lib/bubblezip/engines/sing-box
+Copyright: nekohasekai <contact-sagernet@sekai.icu>
+License: GPL-3.0-or-later
+Comment: Unmodified. Source: https://github.com/SagerNet/sing-box, license text: engines/sing-box.LICENSE
+
+Files: usr/lib/bubblezip/engines/xray
+Copyright: Project X
+License: MPL-2.0
+Comment: Unmodified. Source: https://github.com/XTLS/Xray-core, license text: engines/xray.LICENSE

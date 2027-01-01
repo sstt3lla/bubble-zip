@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace BubbleZip.Core;
 
-/// <summary>Non-secret data in `%AppData%\Bubble Zip\state.json`, outside the program's folder, so updates keep it.</summary>
+/// <summary>Non-secret data in `%AppData%\Bubble Zip\state.json` (`~/.config/bubble-zip` on Linux), outside the program's folder, so updates keep it.</summary>
 public sealed class DataStore(string directory)
 {
     public static readonly JsonSerializerOptions Options = new()
@@ -18,9 +18,9 @@ public sealed class DataStore(string directory)
     public string SecretsPath => Path.Combine(Folder, "secrets.dat");
 
     public static string DefaultDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Bubble Zip");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Os.IsLinux ? "bubble-zip" : "Bubble Zip");
     /// <summary>`--sandbox` keeps its own data next to the real ones.</summary>
-    public static string SandboxDirectory => DefaultDirectory + " Sandbox";
+    public static string SandboxDirectory => DefaultDirectory + (Os.IsLinux ? "-sandbox" : " Sandbox");
 
     /// <summary>Null when there is no document yet; throws JsonException when it is damaged.</summary>
     public AppData? Load() => File.Exists(FilePath) ? JsonSerializer.Deserialize<AppData>(File.ReadAllBytes(FilePath), Options) : null;

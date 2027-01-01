@@ -20,8 +20,10 @@ public sealed class FileSecretStore(string path, Func<byte[], byte[]> protect, F
     readonly Lock gate = new();
     Dictionary<string, string>? cache;
 
-    /// <summary>The store of the Windows app: DPAPI, readable by this Windows account only.</summary>
-    public static FileSecretStore ForCurrentUser(string path) => new(path, Dpapi.Protect, Dpapi.Unprotect);
+    /// <summary>The store of the app, readable by this account only: DPAPI on Windows, the system keyring on Linux.</summary>
+    public static FileSecretStore ForCurrentUser(string path) => Os.IsLinux
+        ? new(path, data => KeyringSecrets.Protect(data, firstTime: !File.Exists(path)), KeyringSecrets.Unprotect)
+        : new(path, Dpapi.Protect, Dpapi.Unprotect);
 
     Dictionary<string, string> Load()
     {
@@ -74,7 +76,10 @@ public static class AtomicFile
         var temp = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
-            using (var f = new FileStream(temp, FileMode.CreateNew, FileAccess.Write)) { f.Write(data); f.Flush(flushToDisk: true); }
+            // On Linux a home folder may be open to other people of the computer.
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var f = new FileStream(temp, options)) { f.Write(data); f.Flush(flushToDisk: true); }
             File.Move(temp, path, overwrite: true);
         }
         catch { File.Delete(temp); throw; }

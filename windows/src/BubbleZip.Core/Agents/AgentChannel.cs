@@ -12,7 +12,8 @@ public static class AgentChannel
 {
     const int Limit = 4_000_000;
 
-    public static string Name(string dataFolder) => "BubbleZip.Agent." + Convert.ToHexStringLower(
+    /// <summary>On Linux a socket in the data folder, as on the Mac: a name in /tmp would depend on TMPDIR, which agents change.</summary>
+    public static string Name(string dataFolder) => Os.IsLinux ? Path.Combine(Path.GetFullPath(dataFolder), "agent.sock") : "BubbleZip.Agent." + Convert.ToHexStringLower(
         System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(dataFolder).ToLowerInvariant())))[..16];
 
     public static async Task Serve(string name, Func<JsonValue, Task<JsonValue>> handler, CancellationToken ct)
@@ -22,6 +23,12 @@ public static class AgentChannel
             NamedPipeServerStream pipe;
             try
             {
+                if (Os.IsLinux && !OperatingSystem.IsWindows())
+                {
+                    var folder = Path.GetDirectoryName(name)!;
+                    Directory.CreateDirectory(folder);
+                    File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
                 pipe = new(name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             }

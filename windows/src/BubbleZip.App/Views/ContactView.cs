@@ -17,11 +17,13 @@ public static class ContactView
     public static SupportContact Contact => Saved.Value.IsEmpty && Model.IsSandbox ? new("example_bot", "support@example.com") : Saved.Value;
 
     static string Windows => Environment.OSVersion.Version.ToString(3);
+    /// <summary>`Windows 10.0.26100`, `Linux 6.8.0`.</summary>
+    static string SystemName => $"{(Os.IsLinux ? "Linux" : "Windows")} {Windows}";
 
     public static Control Sheet(Action close)
     {
         var letter = Contact.MailUrl(L("Bubble Zip: my question"), L("What happened, or what is missing:") + "\n\n\n" + L("What I did before that:") + "\n\n\n"
-            + L("Please do not write passwords, subscription links or proxy addresses here.") + "\n" + $"Bubble Zip {AppModel.AppVersion}, Windows {Windows}");
+            + L("Please do not write passwords, subscription links or proxy addresses here.") + "\n" + $"Bubble Zip {AppModel.AppVersion}, {SystemName}");
         return SupportView.Cornered(V(20,
             V(4, Text(L("Contact support"), 17, FontWeight.Bold, center: true), Text(L("Tell us what is broken, share an idea or your impression."), 12, color: Th.Label2, wrap: true, center: true)).Pad(12, 0),
             Contact.TelegramUrl(AppModel.AppVersion, Windows) is { } chat ? SupportView.Light(() => Chat(chat)) : null,

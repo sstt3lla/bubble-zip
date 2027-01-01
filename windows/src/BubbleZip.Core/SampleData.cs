@@ -6,7 +6,7 @@ namespace BubbleZip.Core;
 /// of the mockups and is used only by the sandbox and the tests.</summary>
 public static class SampleData
 {
-    /// <summary>The Mac app's starter rules with the Windows names of the same programs.</summary>
+    /// <summary>The Mac app's starter rules with the Windows or Linux names of the same programs.</summary>
     public static List<RuleSet> DefaultRuleSets() =>
     [
         new()
@@ -14,7 +14,7 @@ public static class SampleData
             Name = "Messengers",
             Rules =
             [
-                new() { Name = "Telegram", Kind = MatchKind.App, Values = ["Telegram.exe"], Route = RouteTarget.Vpn },
+                new() { Name = "Telegram", Kind = MatchKind.App, Values = Os.IsLinux ? ["telegram-desktop", "Telegram"] : ["Telegram.exe"], Route = RouteTarget.Vpn },
                 new() { Name = "Telegram servers", Kind = MatchKind.Ip, Values = ["149.154.160.0/20", "91.108.0.0/16", "95.161.76.100/32", "194.221.250.50/32"], Route = RouteTarget.Vpn },
                 new() { Name = "WhatsApp", Kind = MatchKind.Website, Values = ["whatsapp.com", "whatsapp.net"], Route = RouteTarget.Proxy },
             ],
@@ -28,7 +28,12 @@ public static class SampleData
                 new()
                 {
                     Name = "AI apps and Terminal tools", Kind = MatchKind.App, Route = RouteTarget.Proxy,
-                    Values =
+                    Values = Os.IsLinux ?
+                    [
+                        "claude", "claude-desktop", "^/.+/claude/versions/", "codex", "antigravity", "language_server", "opencode",
+                        "curl", "wget", "python3", "node", "gh", "git", "git-remote-http", "bash", "zsh",
+                        "dig", "nslookup", "ssh", "scp", "sftp", "bun", "deno",
+                    ] :
                     [
                         "claude.exe", "ChatGPT.exe", "codex.exe", "Antigravity.exe", "language_server.exe", "OpenCode.exe",
                         "opencode-cli.exe", "opencode-pty.exe", "curl.exe", "wget.exe", "python.exe", "pythonw.exe", "py.exe",

@@ -1,0 +1,31 @@
+#!/bin/bash
+# "Remove Bubble Zip" in the list of apps and in the app's settings. `--sure`: already asked there.
+# The package takes the protection down and puts other programs back (see prerm). The connections and passwords belong to
+# the person, not to the package, so they are deleted only when the person says so.
+main() {
+    local sure ask keep drop yes no data gone failed
+    case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+        ru*) sure="Удалить Bubble Zip?\n\nЗащита снимется, интернет пойдёт напрямую, и все приложения увидят твой настоящий IP-адрес."; yes="Удалить"; no="Отмена"
+             ask="Удалить и сохранённые подключения, правила и пароли?\n\nЕсли оставить, они вернутся при новой установке."; drop="Удалить их"; keep="Оставить"
+             gone="Bubble Zip удалён. Интернет работает напрямую."; failed="Bubble Zip не удалён." ;;
+        *) sure="Remove Bubble Zip?\n\nThe protection comes down, the internet becomes direct, and every app sees your real IP address."; yes="Remove"; no="Cancel"
+             ask="Delete the saved connections, rules and passwords too?\n\nIf you keep them, they are back after a new installation."; drop="Delete them"; keep="Keep"
+             gone="Bubble Zip is removed. The internet works directly."; failed="Bubble Zip was not removed." ;;
+    esac
+    question() { # text yes no [one more option]; no --icon: zenity of Ubuntu 22.04 does not know it and refuses to ask
+        if command -v zenity >/dev/null && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then zenity --question --title="Bubble Zip" ${4:+"$4"} --width=420 --text="$1" --ok-label="$2" --cancel-label="$3" 2>/dev/null
+        elif [ -t 0 ]; then local a; printf '%b\n[y/N] ' "$1"; read -r a; [[ "$a" == [yYдД]* ]]
+        else return 1; fi
+    }
+    say() { notify-send -i bubble-zip "Bubble Zip" "$1" 2>/dev/null || echo "$1"; }
+    [ "${1:-}" = --sure ] || question "$sure" "$yes" "$no" || exit 0
+    data=keep; question "$ask" "$drop" "$keep" --default-cancel && data=drop
+    if [ "$(id -u)" = 0 ]; then apt-get remove -y bubble-zip; else pkexec apt-get remove -y bubble-zip; fi || { say "$failed"; exit 1; }
+    rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/bubble-zip.desktop"
+    if [ "$data" = drop ]; then
+        rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/bubble-zip" "${XDG_CONFIG_HOME:-$HOME/.config}/bubble-zip-sandbox"
+        secret-tool clear application bubble-zip kind master-key 2>/dev/null
+    fi
+    say "$gone"
+}
+main "$@"; exit # read whole before it runs: the package deletes this file on the way

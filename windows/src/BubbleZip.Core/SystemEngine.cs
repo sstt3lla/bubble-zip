@@ -145,7 +145,7 @@ public sealed class SystemEngine(string clashSecret, string engineFolder, string
             p.StandardInput.Close();
             return p;
         }
-        static string Name(string file) => OperatingSystem.IsWindows() ? file + ".exe" : file;
+        static string Name(string file) => Os.Exe(file);
         var singBox = Launch(Name("sing-box"), ["run", "-c", "stdin"], service.SingBox);
         try { return new(singBox, service.Xray is { } xray ? Launch(Name("xray"), ["run", "-config", "stdin:"], xray) : null); }
         catch { new CheckRun(singBox, null).Stop(); throw; }
@@ -156,7 +156,7 @@ public sealed class SystemEngine(string clashSecret, string engineFolder, string
     {
         string? Ask(string file, string[] arguments, JsonValue config)
         {
-            using var p = Process.Start(new ProcessStartInfo(Path.Combine(engineFolder, OperatingSystem.IsWindows() ? file + ".exe" : file), arguments)
+            using var p = Process.Start(new ProcessStartInfo(Path.Combine(engineFolder, Os.Exe(file)), arguments)
             {
                 UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath(),
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
@@ -264,7 +264,7 @@ public sealed class SystemEngine(string clashSecret, string engineFolder, string
     static async Task<byte[]> Get(string url, int port, TimeSpan timeout, CancellationToken ct)
     {
         // A plain client name: nothing about the person goes into the request.
-        using var http = Client(port, timeout, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BubbleZip");
+        using var http = Client(port, timeout, Os.IsLinux ? "Mozilla/5.0 (X11; Linux x86_64) BubbleZip" : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BubbleZip");
         return await Read(http, url, ct).ConfigureAwait(false);
     }
 
@@ -313,7 +313,7 @@ public sealed class SystemEngine(string clashSecret, string engineFolder, string
     /// unknown clients or ones without a device id.</summary>
     public Task<byte[]> FetchSubscription(string url, string deviceId, CancellationToken ct = default) => Attempt("Happ/2.7.0", http =>
     {
-        foreach (var (name, value) in new[] { ("Accept", "*/*"), ("x-hwid", deviceId), ("x-device-os", "Windows"), ("x-ver-os", Environment.OSVersion.Version.ToString(3)), ("x-device-model", "PC") })
+        foreach (var (name, value) in new[] { ("Accept", "*/*"), ("x-hwid", deviceId), ("x-device-os", Os.IsLinux ? "Linux" : "Windows"), ("x-ver-os", Environment.OSVersion.Version.ToString(3)), ("x-device-model", "PC") })
             http.DefaultRequestHeaders.TryAddWithoutValidation(name, value);
         return Read(http, url, ct);
     }, ct);
@@ -362,7 +362,9 @@ public sealed class SystemEngine(string clashSecret, string engineFolder, string
                 if (OperatingSystem.IsWindows()) { InternetSetOptionW(0, 39, 0, 0); InternetSetOptionW(0, 37, 0, 0); }
                 break;
             case FindingKind.SystemVpn vpn:
-                using (var p = Process.Start(new ProcessStartInfo("rasdial.exe", [vpn.Name, "/disconnect"]) { UseShellExecute = false, CreateNoWindow = true })!)
+                using (var p = Process.Start(Os.IsLinux
+                    ? new ProcessStartInfo("nmcli", ["connection", "down", "id", vpn.Name]) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true }
+                    : new ProcessStartInfo("rasdial.exe", [vpn.Name, "/disconnect"]) { UseShellExecute = false, CreateNoWindow = true })!)
                 {
                     await p.WaitForExitAsync().ConfigureAwait(false);
                     if (p.ExitCode != 0) throw new CoreException(LF($"“{vpn.Name}” could not be disconnected. Turn it off in Windows Settings → Network → VPN."));

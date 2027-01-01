@@ -62,7 +62,7 @@ sealed partial class Engines(LogFile log)
     async Task RunSingBox(JsonValue config, CancellationToken ct)
     {
         // A name that was in use when sing-box died can stay taken until Windows restarts.
-        var name = "BubbleZip " + Convert.ToHexStringLower(Guid.NewGuid().ToByteArray()[..2]);
+        var name = Native.TunnelPrefix + Convert.ToHexStringLower(Guid.NewGuid().ToByteArray()[..2]);
         var process = Launch(Files.SingBox, ["run", "-c", "stdin", "-D", Files.Work], WithTunnelName(config, name));
         singBox = process;
         try
@@ -73,6 +73,7 @@ sealed partial class Engines(LogFile log)
                 if (IsUp(name) && Native.AdapterLuid(name) is { } luid)
                 {
                     Wall.OpenTunnel(luid);
+                    Native.TunnelIsUp(name);
                     tunnel = name;
                     log.Add($"[Bubble Zip] the tunnel is up ({name})");
                     break;
@@ -97,7 +98,7 @@ sealed partial class Engines(LogFile log)
         finally { Close(process); }
     }
 
-    static bool IsUp(string name) => NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name == name && n.OperationalStatus == OperationalStatus.Up);
+    static bool IsUp(string name) => NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name == name && (n.OperationalStatus == OperationalStatus.Up || Os.IsLinux && n.OperationalStatus == OperationalStatus.Unknown));
 
     internal static JsonValue WithTunnelName(JsonValue config, string name) => config.With("inbounds",
         (config["inbounds"]?.Items ?? []).Select(i => i["type"]?.Str == "tun" ? i.With("interface_name", name) : i).ToArray());
@@ -111,6 +112,7 @@ sealed partial class Engines(LogFile log)
     /// <summary>The config goes in through standard input: passwords are not on a command line or in one more file.</summary>
     Process Launch(string path, string[] arguments, JsonValue config)
     {
+        (path, arguments) = Native.AsEngine(path, arguments);
         var p = new Process
         {
             StartInfo = new(path, arguments)
@@ -134,6 +136,7 @@ sealed partial class Engines(LogFile log)
     /// <summary>Asks the engine itself whether it accepts a config. Returns its words when it does not.</summary>
     public static async Task<string?> Check(string path, string[] arguments, JsonValue config)
     {
+        (path, arguments) = Native.AsEngine(path, arguments);
         using var p = Process.Start(new ProcessStartInfo(path, arguments)
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Files.Work,

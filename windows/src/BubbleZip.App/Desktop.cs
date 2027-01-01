@@ -18,7 +18,7 @@ public static class Desktop
 {
     static IClassicDesktopStyleApplicationLifetime? life;
     static Window? main, setup;
-    static Tray? tray;
+    static IDisposable? tray;
     static AppModel Model => Ui.Model;
 
     public static readonly Bitmap Logo = LoadLogo();
@@ -41,10 +41,17 @@ public static class Desktop
         if (OperatingSystem.IsWindows())
         {
             if (!model.IsSandbox) model.RegisterAtLogin = LoginItem.Set;
-            tray = new(model);
-            model.Notifier = tray;
+            var icon = new Tray(model);
+            (tray, model.Notifier) = (icon, icon);
             SecretFieldsView.CopySecret = Clipboard.CopySecret;
             SecretFieldsView.HideFromCapture = (w, on) => { if (w.TryGetPlatformHandle()?.Handle is { } h) Win32.SetWindowDisplayAffinity(h, on ? Win32.ExcludeFromCapture : 0); };
+        }
+        else if (Os.IsLinux)
+        {
+            if (!model.IsSandbox) model.RegisterAtLogin = LinuxDesktop.OpenAtLogin;
+            var icon = new LinuxTray(model);
+            (tray, model.Notifier) = (icon, icon);
+            SecretFieldsView.CopySecret = LinuxDesktop.CopySecret;
         }
         ApplyTheme();
         model.Start();
@@ -201,5 +208,6 @@ public static class Desktop
     public static void Copy(string text)
     {
         if (OperatingSystem.IsWindows()) Clipboard.Copy(text, secret: false);
+        else if (Os.IsLinux) LinuxDesktop.Copy(text);
     }
 }

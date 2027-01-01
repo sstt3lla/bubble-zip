@@ -90,6 +90,10 @@ static partial class Trouble
     [GeneratedRegex(@"\b[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{0,4}){2,7}")] private static partial Regex V6();
     [GeneratedRegex(@"^.*?(?=FATAL|ERROR|\[Error\])")] private static partial Regex Prefix();
 
+#if LINUX
+    static IEnumerable<string> Drops(ServiceConfig config) => OtherPrograms.UfwClosesOutgoing()
+        ? [L("The firewall of the system (UFW) blocks outgoing connections. Allow them: sudo ufw default allow outgoing")] : [];
+#else
     /// <summary>What Windows remembers of the last minutes: connections of the engines, or to the servers, that some filter dropped.</summary>
     static IEnumerable<string> Drops(ServiceConfig config)
     {
@@ -120,4 +124,5 @@ static partial class Trouble
         }
         return [.. found.GroupBy(x => x).OrderByDescending(g => g.Count()).Take(3).Select(g => $"{g.Key} ×{g.Count()}")];
     }
+#endif
 }

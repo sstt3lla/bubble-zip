@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>bubblezip-service</AssemblyName>
+    <RootNamespace>BubbleZip.Service</RootNamespace>
+    <DefineConstants>$(DefineConstants);LINUX</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- One logic for both systems; what touches the system itself is in this folder. -->
+    <Compile Include="../../../windows/src/BubbleZip.Service/Engines.cs;../../../windows/src/BubbleZip.Service/Names.cs;../../../windows/src/BubbleZip.Service/Protection.cs;../../../windows/src/BubbleZip.Service/Trouble.cs;../../../windows/src/BubbleZip.Service/GlobalUsings.cs" LinkBase="Shared" />
+    <ProjectReference Include="../../../windows/src/BubbleZip.Core/BubbleZip.Core.csproj" />
+    <InternalsVisibleTo Include="BubbleZip.Linux.Tests" />
+  </ItemGroup>
+</Project>

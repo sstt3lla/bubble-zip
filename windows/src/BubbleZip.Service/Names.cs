@@ -97,7 +97,7 @@ static class Names
                 {
                     using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
                     s.Bind(new IPEndPoint(c.Address!, 0));
-                    s.SetSocketOption(SocketOptionLevel.IP, (SocketOptionName)31 /* IP_UNICAST_IF */, IPAddress.HostToNetworkOrder(c.Index!.Value));
+                    Native.TieToCard(s, c.Index!.Value);
                     using var limit = new CancellationTokenSource(2000);
                     await s.ConnectAsync(new IPEndPoint(dns, 53), limit.Token).ConfigureAwait(false);
                     await s.SendAsync(question, limit.Token).ConfigureAwait(false);
