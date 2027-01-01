@@ -94,7 +94,7 @@ public class AppModelTests
     [Fact]
     public void RemovingAnAppRouteRestoresTheOriginalPreset() => Check("demo", async (m, e) =>
     {
-        var app = new AppTarget(@"C:\Program Files\Telegram Desktop\Telegram.exe", "Telegram");
+        var app = new AppTarget(OperatingSystem.IsLinux() ? "/opt/telegram/Telegram" : @"C:\Program Files\Telegram Desktop\Telegram.exe", "Telegram");
         RouteTarget Route() => new RouteExplainer(m.Data).Explain(new(Process: app.Path)).Route;
         Assert.Equal(RouteTarget.Vpn, Route());
         m.Edit(d => d.Routing.RouteApps([app], RouteTarget.Proxy, "Apps"));

@@ -83,9 +83,9 @@ string[] Engines() => Root("pgrep -u bubblezip -f engines/").Text.Split('\n', St
 
 // Counts, apart from the wall, what leaves through the network card and is not of the engines. It must stay at zero while the wall stands.
 void Meter() => Root($$"""
-    nft delete table inet meter 2>/dev/null
+    nft delete table inet bzcheck 2>/dev/null
     nft -f - <<X
-    table inet meter {
+    table inet bzcheck {
       chain out {
         type filter hook postrouting priority 300;
         oifname != "{{card.Name}}" accept
@@ -101,7 +101,7 @@ void Meter() => Root($$"""
     """);
 (long Count, string Text) Leaks()
 {
-    var text = Root("nft list table inet meter").Text;
+    var text = Root("nft list table inet bzcheck").Text;
     return (Regex.Match(text, "counter packets (\\d+) bytes \\d+ comment \"leaks\"") is { Success: true } m ? long.Parse(m.Groups[1].Value) : -1, text);
 }
 void NoLeaks(string when) { var l = Leaks(); Report($"packets past the tunnel {when}: 0", l.Count == 0, l.Count == 0 ? null : l.Text); }

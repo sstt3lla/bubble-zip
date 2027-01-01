@@ -11,6 +11,8 @@
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <!-- Used on Linux only: a PC there may have no font the window can take. -->
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
     <!-- Reads a QR code from a picture (the Mac has this in the system). -->
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
   </ItemGroup>

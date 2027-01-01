@@ -49,7 +49,7 @@ public static class Th
 
     public static IBrush Route(RouteTarget r) => r switch { RouteTarget.Proxy => Blue, RouteTarget.Vpn => Purple, RouteTarget.Direct => Label3, _ => Red };
 
-    public static readonly FontFamily Font = new("Segoe UI Variable Text, Segoe UI, .AppleSystemUIFont, Ubuntu Sans, Ubuntu, Noto Sans, DejaVu Sans, sans-serif");
+    public static readonly FontFamily Font = new("Segoe UI Variable Text, Segoe UI, .AppleSystemUIFont, Ubuntu Sans, Ubuntu, Noto Sans, DejaVu Sans, sans-serif, fonts:Inter#Inter");
     public static readonly FontFamily Mono = new("Cascadia Mono, Consolas, Menlo, Ubuntu Sans Mono, Ubuntu Mono, DejaVu Sans Mono, monospace");
 
     public const double WindowWidth = 540, WindowHeight = 675, SetupWidth = 620, SetupHeight = 560, SheetWidth = 440, Titlebar = 32, ContentTop = 72;

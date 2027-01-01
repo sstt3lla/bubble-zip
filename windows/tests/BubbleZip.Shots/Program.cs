@@ -131,7 +131,10 @@ foreach (var (language, dark) in new[] { (AppLanguage.Ru, false), (AppLanguage.E
             var tap = Named(label);
             tap.BringIntoView();
             Pump(.1);
-            var point = tap.TranslatePoint(new Point(tap.Bounds.Width / 2 + xOffset, tap.Bounds.Height / 2), window)!.Value;
+            Point Middle() => tap.TranslatePoint(new Point(tap.Bounds.Width / 2 + xOffset, tap.Bounds.Height / 2), window)!.Value;
+            // Brought into view at the very top, it lies under the fixed title bar.
+            if (Middle().Y < Th.ContentTop && tap.FindAncestorOfType<ScrollViewer>() is { } around) { around.Offset = new(0, Math.Max(0, around.Offset.Y - Th.ContentTop)); Pump(.1); }
+            var point = Middle();
             window.MouseMove(point);
             window.MouseDown(point, Avalonia.Input.MouseButton.Left);
             window.MouseUp(point, Avalonia.Input.MouseButton.Left);

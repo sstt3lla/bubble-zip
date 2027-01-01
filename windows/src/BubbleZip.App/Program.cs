@@ -19,7 +19,15 @@ static class Program
         return Build().StartWithClassicDesktopLifetime([], Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
     }
 
-    public static AppBuilder Build() => AppBuilder.Configure<App>().UsePlatformDetect();
+    // Avalonia calls it experimental; the version is pinned, and the check on GitHub takes a picture of the window.
+#pragma warning disable AVALONIA_X11_CSD
+    public static AppBuilder Build()
+    {
+        var b = AppBuilder.Configure<App>().UsePlatformDetect();
+        // Linux: our own strip with the buttons, as on Windows, and the name the menu knows the window by.
+        return OperatingSystem.IsLinux() ? b.WithInterFont().With(new X11PlatformOptions { EnableDrawnDecorations = true, WmClass = "BubbleZip" }) : b;
+    }
+#pragma warning restore AVALONIA_X11_CSD
 }
 
 /// <summary>Named by the data folder, so the sandbox and the real app run side by side.</summary>

@@ -100,8 +100,9 @@ jobs:
           export LANG=C.UTF-8
           xvfb-run -a -s "-screen 0 1000x800x24" dbus-run-session -- sh -c '
             metacity --no-composite >/dev/null 2>&1 & sleep 2
-            bubblezip --sandbox --scenario demo > app.log 2>&1 & sleep 12
+            bubblezip --sandbox --scenario proxy > app.log 2>&1 & sleep 12
             import -window root window.png
+            fc-match; fc-match sans-serif:medium
             xwininfo -root -tree | grep "Bubble Zip"; found=$?
             bubblezip --sandbox; echo "the second copy left with $?"
             pkill -x BubbleZip; exit $found'

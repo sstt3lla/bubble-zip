@@ -28,7 +28,7 @@ public static class SampleData
             Name = "Messengers",
             Rules =
             [
-                new() { Name = "Telegram", Kind = MatchKind.App, Values = ["Telegram.exe"], Route = RouteTarget.Vpn },
+                new() { Name = "Telegram", Kind = MatchKind.App, Values = OperatingSystem.IsLinux() ? ["Telegram", "telegram-desktop"] : ["Telegram.exe"], Route = RouteTarget.Vpn },
                 new() { Name = "Telegram servers", Kind = MatchKind.Ip, Values = ["149.154.160.0/20", "91.108.0.0/16", "95.161.76.100/32", "194.221.250.50/32"], Route = RouteTarget.Vpn },
                 new() { Name = "WhatsApp", Kind = MatchKind.Website, Values = ["whatsapp.com", "whatsapp.net"], Route = RouteTarget.Proxy },
             ],
