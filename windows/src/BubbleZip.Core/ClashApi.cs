@@ -94,8 +94,14 @@ public sealed class ClashApi : IDisposable
     }
 
     /// <summary>Bytes per outbound since the service started; null when it does not answer.</summary>
-    public async Task<TrafficSnapshot?> Traffic(TrafficMemory memory) =>
-        (await TryRequest("/connections").ConfigureAwait(false)) is { } v ? memory.Update(v["connections"]?.Items ?? []) : null;
+    public async Task<TrafficSnapshot?> Traffic(TrafficMemory memory)
+    {
+        // The window asks from several places at once. One at a time, with the request: an older answer counted
+        // after a newer one would add the same bytes twice, and two at once break the memory for good.
+        await memory.Turn.WaitAsync().ConfigureAwait(false);
+        try { return await TryRequest("/connections").ConfigureAwait(false) is { } v ? memory.Update(v["connections"]?.Items ?? []) : null; }
+        finally { memory.Turn.Release(); }
+    }
 }
 
 /// <summary>Counts bytes per first outbound of each chain. sing-box lists open connections only:
@@ -106,6 +112,7 @@ public sealed class TrafficMemory
     readonly Dictionary<string, long> closed = [];
     readonly Dictionary<string, SortedSet<string>> apps = [];
 
+    internal readonly SemaphoreSlim Turn = new(1, 1);
     internal int OpenCount => open.Count;
 
     public TrafficSnapshot Update(IEnumerable<JsonValue> connections)
