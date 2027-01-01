@@ -95,15 +95,16 @@ jobs:
           test -z "$(find /opt/bubble-zip \( -not -user root -o -perm /022 \) -not -type l)"
       - name: Open the window
         run: |
-          sudo apt-get install -y -q xvfb imagemagick desktop-file-utils x11-utils >/dev/null
+          sudo apt-get install -y -q xvfb imagemagick desktop-file-utils x11-utils metacity >/dev/null
           desktop-file-validate /usr/share/applications/bubble-zip.desktop
           export LANG=C.UTF-8
           xvfb-run -a -s "-screen 0 1000x800x24" dbus-run-session -- sh -c '
-            bubblezip --sandbox > app.log 2>&1 & sleep 12
+            metacity --no-composite >/dev/null 2>&1 & sleep 2
+            bubblezip --sandbox --scenario demo > app.log 2>&1 & sleep 12
             import -window root window.png
             xwininfo -root -tree | grep "Bubble Zip"; found=$?
             bubblezip --sandbox; echo "the second copy left with $?"
-            pkill -f "^/opt/bubble-zip/BubbleZip"; exit $found'
+            pkill -x BubbleZip; exit $found'
           cat app.log
       - uses: actions/upload-artifact@v4
         if: always()
