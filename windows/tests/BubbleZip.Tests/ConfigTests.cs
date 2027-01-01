@@ -133,7 +133,7 @@ public class ConfigTests
     [InlineData(@"C:\App\app.exe", @"D:\C:\App\app.exe", false)]
     [InlineData("Яндекс Музыка.exe", @"C:\Apps\яндекс музыка.exe", true)]
     public void ProgramNamesIgnoreCase(string value, string path, bool matches) =>
-        Assert.Equal(matches, Regex.IsMatch(path, KitExporter.ProgramPattern(value)));
+        Assert.Equal(matches, Regex.IsMatch(path, KitExporter.ProgramPattern(value, linux: false)));
 
     [Fact]
     public void AppRuleHasOneProcessCondition()

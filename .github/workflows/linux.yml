@@ -32,6 +32,7 @@ jobs:
       - run: dotnet test windows/tests/BubbleZip.LinuxTests --nologo
       - run: dotnet test windows/tests/BubbleZip.Tests --nologo
       - name: Pictures of the screens with the fonts of Ubuntu
+        if: always()
         run: |
           sudo apt-get install -y -q fonts-ubuntu fonts-noto-core >/dev/null
           dotnet run --project windows/tests/BubbleZip.Shots -- shots
@@ -112,8 +113,11 @@ jobs:
         run: |
           docker pull -q busybox || true
           # The service answers only the app of this folder, so the check takes its place.
-          sudo cp -r live/. /opt/bubble-zip/
+          # New files next to the old ones, as dpkg does it: a running program must not change under its feet.
+          sudo cp -r --remove-destination live/. /opt/bubble-zip/
           sudo chmod 755 /opt/bubble-zip/BubbleZip
+          sudo systemctl restart bubblezip.service
+          sleep 2
           # If the check hangs behind the wall, this opens the network again.
           sudo systemd-run --quiet --on-active=500 /usr/bin/bubblezip off
           /opt/bubble-zip/BubbleZip

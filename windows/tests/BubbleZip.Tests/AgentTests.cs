@@ -133,8 +133,11 @@ public class AgentTests
     [InlineData("ip", "149.154.167.51", "vpn")]
     [InlineData("domain", "api.openai.com", "proxy")]
     [InlineData("domain", "web.whatsapp.com", "proxy")]
-    public async Task RoutesAreExplained(string what, string value, string route) =>
+    public async Task RoutesAreExplained(string what, string value, string route)
+    {
+        if (OperatingSystem.IsLinux()) value = value.Replace(@"C:\Apps\Telegram.exe", "/opt/telegram/Telegram", StringComparison.Ordinal);
         Assert.Equal(route, (await Good("explain_route", (what, value)))["route"]?.Str);
+    }
 
     [Fact]
     public async Task PortsAndDatabasesAreExplained()
@@ -256,7 +259,7 @@ public class AgentTests
     public void ContactLinks()
     {
         var c = new SupportContact("example_bot", "a.b@example.com");
-        Assert.Equal("https://t.me/example_bot?start=win_2-8-0_10-0-19045", c.TelegramUrl("2.8.0", "10.0.19045"));
+        Assert.Equal($"https://t.me/example_bot?start={(OperatingSystem.IsLinux() ? "linux" : "win")}_2-8-0_10-0-19045", c.TelegramUrl("2.8.0", "10.0.19045"));
         Assert.Equal("https://t.me/example_bot", c.TelegramUrl("2.8 beta", "10"));
         Assert.Equal("mailto:a.b@example.com?subject=%D0%94%D0%B0%20%26%20%D0%BD%D0%B5%D1%82%3F&body=1%2B1%0D%0A2", c.MailUrl("Да & нет?", "1+1\n2"));
         Assert.True(new SupportContact("", "").IsEmpty);

@@ -61,11 +61,11 @@ public sealed class UpdateTests : IDisposable
         Assert.True(Ed25519.Verify(Convert.FromHexString(publicHalf), Convert.FromHexString(message), Convert.FromHexString(signature)));
 
     [Fact]
-    public void ReleaseNeedsAWindowsInstaller()
+    public void ReleaseNeedsAnInstallerForThisSystem()
     {
         static JsonValue Release(params string[] names) => JsonValue.Obj(("tag_name", "v2.8.0"), ("body", "Text\r\n- One\n* Two\n-no"),
             ("assets", names.Select(n => JsonValue.Obj(("name", n), ("browser_download_url", "https://github.com/o/r/" + n))).ToArray()));
-        const string exe = "Bubble-Zip-2.8.0-x64.exe";
+        var exe = OperatingSystem.IsLinux() ? "Bubble-Zip-2.8.0-amd64.deb" : "Bubble-Zip-2.8.0-x64.exe";
         var r = UpdateChecker.Release(Release("Bubble-Zip-2.8.0.pkg", exe + ".sig", exe), "2.7.4", "x64")!;
         Assert.Equal(("2.8.0", "https://github.com/o/r/" + exe, "https://github.com/o/r/" + exe + ".sig"), (r.Version, r.DownloadUrl, r.SignatureUrl));
         Assert.Equal(["One", "Two"], r.Notes);
