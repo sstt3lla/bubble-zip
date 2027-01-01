@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Net.NetworkInformation;
 using System.Text;
 using System.Text.RegularExpressions;
 using BubbleZip.Core;
@@ -62,7 +61,7 @@ sealed partial class Engines(LogFile log)
     async Task RunSingBox(JsonValue config, CancellationToken ct)
     {
         // A name that was in use when sing-box died can stay taken until Windows restarts.
-        var name = "BubbleZip " + Convert.ToHexStringLower(Guid.NewGuid().ToByteArray()[..2]);
+        var name = Native.TunnelPrefix + Convert.ToHexStringLower(Guid.NewGuid().ToByteArray()[..2]);
         var process = Launch(Files.SingBox, ["run", "-c", "stdin", "-D", Files.Work], WithTunnelName(config, name));
         singBox = process;
         try
@@ -70,7 +69,7 @@ sealed partial class Engines(LogFile log)
             var exited = process.WaitForExitAsync(ct);
             for (var i = 0; i < 300 && !exited.IsCompleted; i++)
             {
-                if (IsUp(name) && Native.AdapterLuid(name) is { } luid)
+                if (Native.IsUp(name) && Native.AdapterLuid(name) is { } luid)
                 {
                     Wall.OpenTunnel(luid);
                     tunnel = name;
@@ -97,29 +96,28 @@ sealed partial class Engines(LogFile log)
         finally { Close(process); }
     }
 
-    static bool IsUp(string name) => NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name == name && n.OperationalStatus == OperationalStatus.Up);
-
     internal static JsonValue WithTunnelName(JsonValue config, string name) => config.With("inbounds",
         (config["inbounds"]?.Items ?? []).Select(i => i["type"]?.Str == "tun" ? i.With("interface_name", name) : i).ToArray());
 
     static void Close(Process p)
     {
-        try { if (!p.HasExited) { p.Kill(); p.WaitForExit(5000); } } catch (InvalidOperationException) { }
+        try { if (!p.HasExited) { Native.End(p); p.WaitForExit(5000); } } catch (InvalidOperationException) { }
         p.Dispose();
+    }
+
+    static ProcessStartInfo Hidden(string path, string[] arguments)
+    {
+        var info = Native.Engine(path, arguments);
+        (info.UseShellExecute, info.CreateNoWindow, info.WorkingDirectory) = (false, true, Files.Work);
+        info.RedirectStandardInput = info.RedirectStandardOutput = info.RedirectStandardError = true;
+        return info;
     }
 
     /// <summary>The config goes in through standard input: passwords are not on a command line or in one more file.</summary>
     Process Launch(string path, string[] arguments, JsonValue config)
     {
-        var p = new Process
-        {
-            StartInfo = new(path, arguments)
-            {
-                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Files.Work,
-                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-            },
-        };
+        var p = new Process { StartInfo = Hidden(path, arguments) };
+        p.StartInfo.StandardOutputEncoding = p.StartInfo.StandardErrorEncoding = Encoding.UTF8;
         p.OutputDataReceived += (_, e) => log.Add(e.Data);
         p.ErrorDataReceived += (_, e) => log.Add(e.Data);
         p.Start();
@@ -134,11 +132,7 @@ sealed partial class Engines(LogFile log)
     /// <summary>Asks the engine itself whether it accepts a config. Returns its words when it does not.</summary>
     public static async Task<string?> Check(string path, string[] arguments, JsonValue config)
     {
-        using var p = Process.Start(new ProcessStartInfo(path, arguments)
-        {
-            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Files.Work,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-        })!;
+        using var p = Process.Start(Hidden(path, arguments))!;
         Task<string> output = p.StandardOutput.ReadToEndAsync(), error = p.StandardError.ReadToEndAsync();
         try
         {

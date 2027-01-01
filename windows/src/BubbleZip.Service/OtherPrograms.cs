@@ -8,10 +8,6 @@ using Microsoft.Win32;
 
 namespace BubbleZip.Service;
 
-/// <summary>One setting of another program or of Windows that the service changed, and what it was.
-/// Kinds: `startup` (Where = hive|list), `service` (Before = how it started), `task`, `proxy` (Where = the person's SID).</summary>
-sealed record Change(string Kind, string Where, string Name, string? Before);
-
 /// <summary>Finds what would clash with Bubble Zip, turns it off and puts it back on removal.
 /// Autostart is switched off the way Task Manager does it, so nothing of another program is deleted.</summary>
 static class OtherPrograms

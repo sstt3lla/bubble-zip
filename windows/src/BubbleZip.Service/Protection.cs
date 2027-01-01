@@ -28,7 +28,9 @@ sealed partial class Protection
         {
             state.ReopenApp = false;
             state.Save();
+#if !LINUX
             Native.StartForUser(Path.Combine(Files.App, ServiceProtocol.AppFile), "");
+#endif
         }
         if (!state.On) return true;
         try
@@ -253,6 +255,7 @@ sealed partial class Protection
                 throw new CoreException(LF($"rule database {name} is missing or has a bad name"));
             var target = Path.Combine(Files.Rules, name);
             AtomicFile.Write(target, Convert.FromBase64String(bytes));
+            Files.LetEnginesRead(target);
             sets.Add(set.With("path", target));
         }
         var singBox = config.SingBox;
@@ -287,16 +290,21 @@ sealed partial class Protection
     void Fix(JsonValue request, string? sid)
     {
         var name = request["name"]?.Str ?? "";
+#if LINUX
+        OtherPrograms.Person = sid;
+#endif
         switch (request["what"]?.Str)
         {
             // Looked up again here: the service never takes a list of programs from outside.
             case "app": if (OtherPrograms.Look(sid).Facts.Programs.FirstOrDefault(p => p.Name == name) is { } program) OtherPrograms.TurnOff(program, Remember); break;
             case "singbox": OtherPrograms.KillSingBox(OtherPrograms.Look(sid).Facts.SingBoxPids); break;
-            case "kit": OtherPrograms.TakeOverKit(); break;
             case "proxy": if (sid is not null) OtherPrograms.TurnOffProxy(sid, Remember); break;
             case "port": if (request["port"]?.Int is { } port) OtherPrograms.FreePort(port); break;
+#if !LINUX
+            case "kit": OtherPrograms.TakeOverKit(); break;
             case "firewall": OtherPrograms.CloseFirewall(); break;
             case "oldguard": OtherPrograms.RemoveOldGuard(); break;
+#endif
         }
     }
 
@@ -304,6 +312,10 @@ sealed partial class Protection
 
     /// <summary>The installer is copied into the service's own folder first and checked there, so it cannot be
     /// swapped between the check and the start. It stops this service, replaces the files and starts it again.</summary>
+#if LINUX
+    /// <summary>On Linux the person installs the package: the app opens the page of the release.</summary>
+    static void Update(JsonValue request) => throw new CoreException(LF($"Not allowed: {"update"}"));
+#else
     void Update(JsonValue request)
     {
         string version = request["version"]?.Str ?? "", source = request["path"]?.Str ?? "";
@@ -323,4 +335,5 @@ sealed partial class Protection
         state.Save();
         Process.Start(new ProcessStartInfo(installer, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]) { UseShellExecute = false, CreateNoWindow = true })!.Dispose();
     }
+#endif
 }

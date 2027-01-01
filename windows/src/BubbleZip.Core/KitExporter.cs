@@ -83,9 +83,12 @@ public sealed class KitExporter(AppData data, ISecretStore secrets, string? clas
     static bool IsPath(string v) => v.Contains('\\') || v.Contains('/');
 
     /// <summary>`Telegram.exe`, `Telegram` (.exe is implied), a full path, or a ready ^pattern.</summary>
-    internal static string ProgramPattern(string v)
+    internal static string ProgramPattern(string v) => ProgramPattern(v, OperatingSystem.IsLinux());
+
+    internal static string ProgramPattern(string v, bool linux)
     {
         if (v.StartsWith('^')) return v;
+        if (linux) return v.Contains('/') ? $"^{AppTarget.Escape(v)}$" : $"(?i)(^|/){AppTarget.Escape(v)}$";
         // Not Regex.Escape: sing-box reads the pattern with Go's syntax.
         var literal = string.Concat(v.Replace('/', '\\').Select(c => char.IsAscii(c) && !char.IsAsciiLetterOrDigit(c) && c != ' ' && c != '_' ? "\\" + c : c.ToString()));
         var exe = v.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? "" : "(\\.exe)?";

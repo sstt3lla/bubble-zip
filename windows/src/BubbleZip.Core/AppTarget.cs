@@ -21,6 +21,7 @@ public sealed record AppTarget(string Path, string Name)
     {
         get
         {
+            if (Path.StartsWith('/')) return LinuxValues(Path);
             var cut = Path.LastIndexOf('\\');
             if (cut < 3) return [Path];
             var folder = Path[..cut];
@@ -38,14 +39,28 @@ public sealed record AppTarget(string Path, string Name)
         }
     }
 
+    /// <summary>On Linux a program with a folder of its own (/opt/google/chrome, /snap/firefox/123) is matched by the folder,
+    /// one from /usr/bin and its like by its own file.</summary>
+    static string[] LinuxValues(string path)
+    {
+        if (Regex.Match(path, @"\A/snap/([^/]+)/[^/]+/") is { Success: true } snap) return [$"^/snap/{Escape(snap.Groups[1].Value)}/"];
+        var own = Regex.Match(path, @"\A(/opt/[^/]+/|/usr/(lib|lib64|libexec|share)/[^/]+/)");
+        return own.Success && !own.Value.Contains("-linux-gnu", StringComparison.Ordinal) ? [$"^{Escape(own.Value)}"] : [path];
+    }
+
     /// <summary>Escapes for a regular expression both Go (sing-box) and .NET read alike.</summary>
     internal static string Escape(string s) => string.Concat(s.Select(c => @"\.+*?()|[]{}^$".Contains(c) ? "\\" + c : c.ToString()));
 
-    static string Unescape(string s) => Regex.Replace(s, @"\\(.)", "$1");
+    internal static string Unescape(string s) => Regex.Replace(s, @"\\(.)", "$1");
 
     /// <summary>How a rule's value reads in the list: the program or folder, not the pattern.</summary>
     public static string Label(string value)
     {
+        if (value.TrimStart('^').StartsWith('/'))
+        {
+            var file = (value.StartsWith('^') ? Unescape(value[1..]) : value).TrimEnd('$', '/');
+            return file[(file.LastIndexOf('/') + 1)..];
+        }
         if (!value.StartsWith('^') && !value.Contains('\\')) return value;
         var plain = value;
         if (plain.StartsWith('^'))

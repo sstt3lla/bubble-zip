@@ -392,7 +392,7 @@ public static class AppPicker
             Capsule(L("Other…"), async () =>
             {
                 // A program outside the usual places.
-                if (await Desktop.PickFile(L("Add App"), "*.exe") is not { } path) return;
+                if (await Desktop.PickFile(L("Add App"), OperatingSystem.IsLinux() ? [] : ["*.exe"]) is not { } path) return;
                 if (apps?.Any(a => a.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) != true) apps = [InstalledApps.Target(path), .. apps ?? []];
                 picked.Add(apps!.First(a => a.Path.Equals(path, StringComparison.OrdinalIgnoreCase)).Path);
                 runningOnly = false;

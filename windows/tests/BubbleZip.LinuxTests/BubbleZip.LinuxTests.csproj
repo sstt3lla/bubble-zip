@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Apart from BubbleZip.Tests: the two services have the same names inside. Runs on any system. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BubbleZip.Core\BubbleZip.Core.csproj" />
+    <ProjectReference Include="..\..\src\BubbleZip.ServiceLinux\BubbleZip.ServiceLinux.csproj" />
+  </ItemGroup>
+</Project>

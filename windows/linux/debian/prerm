@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+# The app that is open belongs to the old files: the service would not answer it.
+pkill -f '^/opt/bubble-zip/BubbleZip( |$)' || true
+if [ "$1" = remove ]; then
+    if [ -d /run/systemd/system ]; then systemctl stop bubblezip.service || true; fi
+    # Takes the wall down and puts back what Bubble Zip had turned off.
+    /opt/bubble-zip/BubbleZipService uninstall || echo "Bubble Zip: some settings of other programs may not be back" >&2
+    # Whatever happened above, the PC must not stay closed for good.
+    rm -f /var/lib/bubblezip/wall.nft
+    nft delete table inet bubblezip 2>/dev/null || true
+    if [ -d /run/systemd/system ]; then systemctl disable --quiet bubblezip-wall.service bubblezip.service || true; fi
+fi

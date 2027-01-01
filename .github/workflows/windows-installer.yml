@@ -6,7 +6,7 @@ on:
   workflow_call:
   workflow_dispatch:
   push:
-    branches: ["claude/windows-*"]
+    branches: ["claude/windows-*", "claude/linux-*"]
     paths: ["windows/**", "scripts/app/vendor.lock", "VERSION", ".github/workflows/windows-installer.yml"]
 
 permissions:

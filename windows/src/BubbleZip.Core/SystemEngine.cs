@@ -24,6 +24,15 @@ public static class ServiceClient
         try
         {
             using var limit = new CancellationTokenSource(Patience);
+            if (OperatingSystem.IsLinux())
+            {
+                using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                await socket.ConnectAsync(new UnixDomainSocketEndPoint(ServiceProtocol.SocketPath), limit.Token).ConfigureAwait(false);
+                await using var stream = new NetworkStream(socket);
+                await ServiceProtocol.Write(stream, request, limit.Token).ConfigureAwait(false);
+                answer = await ServiceProtocol.Read(stream, limit.Token).ConfigureAwait(false);
+                return answer["error"]?.Str is { } refusal ? throw new CoreException(refusal) : answer;
+            }
             using var pipe = new NamedPipeClientStream(".", ServiceProtocol.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
             await pipe.ConnectAsync(3000, limit.Token).ConfigureAwait(false);
             uint session = 0;
@@ -32,7 +41,7 @@ public static class ServiceClient
             await ServiceProtocol.Write(pipe, request, limit.Token).ConfigureAwait(false);
             answer = await ServiceProtocol.Read(pipe, limit.Token).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or UnauthorizedAccessException) { LastError = $"{e.GetType().Name}: {e.Message}"; throw Unavailable; }
+        catch (Exception e) when (e is IOException or SocketException or TimeoutException or OperationCanceledException or UnauthorizedAccessException) { LastError = $"{e.GetType().Name}: {e.Message}"; throw Unavailable; }
         return answer["error"]?.Str is { } error ? throw new CoreException(error) : answer;
     }
 
@@ -264,7 +273,7 @@ public sealed class SystemEngine(string clashSecret, string engineFolder, string
     static async Task<byte[]> Get(string url, int port, TimeSpan timeout, CancellationToken ct)
     {
         // A plain client name: nothing about the person goes into the request.
-        using var http = Client(port, timeout, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BubbleZip");
+        using var http = Client(port, timeout, OperatingSystem.IsLinux() ? "Mozilla/5.0 (X11; Linux x86_64) BubbleZip" : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BubbleZip");
         return await Read(http, url, ct).ConfigureAwait(false);
     }
 
@@ -313,7 +322,7 @@ public sealed class SystemEngine(string clashSecret, string engineFolder, string
     /// unknown clients or ones without a device id.</summary>
     public Task<byte[]> FetchSubscription(string url, string deviceId, CancellationToken ct = default) => Attempt("Happ/2.7.0", http =>
     {
-        foreach (var (name, value) in new[] { ("Accept", "*/*"), ("x-hwid", deviceId), ("x-device-os", "Windows"), ("x-ver-os", Environment.OSVersion.Version.ToString(3)), ("x-device-model", "PC") })
+        foreach (var (name, value) in new[] { ("Accept", "*/*"), ("x-hwid", deviceId), ("x-device-os", OperatingSystem.IsLinux() ? "Linux" : "Windows"), ("x-ver-os", Environment.OSVersion.Version.ToString(3)), ("x-device-model", "PC") })
             http.DefaultRequestHeaders.TryAddWithoutValidation(name, value);
         return Read(http, url, ct);
     }, ct);
@@ -362,7 +371,8 @@ public sealed class SystemEngine(string clashSecret, string engineFolder, string
                 if (OperatingSystem.IsWindows()) { InternetSetOptionW(0, 39, 0, 0); InternetSetOptionW(0, 37, 0, 0); }
                 break;
             case FindingKind.SystemVpn vpn:
-                using (var p = Process.Start(new ProcessStartInfo("rasdial.exe", [vpn.Name, "/disconnect"]) { UseShellExecute = false, CreateNoWindow = true })!)
+                var (program, arguments) = OperatingSystem.IsLinux() ? ("nmcli", new[] { "connection", "down", "id", vpn.Name }) : ("rasdial.exe", [vpn.Name, "/disconnect"]);
+                using (var p = Process.Start(new ProcessStartInfo(program, arguments) { UseShellExecute = false, CreateNoWindow = true })!)
                 {
                     await p.WaitForExitAsync().ConfigureAwait(false);
                     if (p.ExitCode != 0) throw new CoreException(LF($"“{vpn.Name}” could not be disconnected. Turn it off in Windows Settings → Network → VPN."));

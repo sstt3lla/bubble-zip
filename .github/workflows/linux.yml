@@ -1,0 +1,144 @@
+name: Linux
+
+# Unit tests, the .deb packages, and a live check of the package, its service and its wall on
+# throwaway GitHub machines: the check closes the network of the PC it runs on.
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: ["claude/linux-*"]
+    paths: ["windows/**", "scripts/app/vendor.lock", "VERSION", ".github/workflows/linux.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["windows/**", "scripts/app/vendor.lock", ".github/workflows/linux.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet test windows/tests/BubbleZip.LinuxTests --nologo
+      - run: dotnet test windows/tests/BubbleZip.Tests --nologo
+      - name: Pictures of the screens with the fonts of Ubuntu
+        run: |
+          sudo apt-get install -y -q fonts-ubuntu fonts-noto-core >/dev/null
+          dotnet run --project windows/tests/BubbleZip.Shots -- shots
+        timeout-minutes: 8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: linux-shots, path: shots }
+
+  build:
+    name: Package (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - { arch: x64, os: ubuntu-24.04 }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: windows/linux/build.sh ${{ matrix.arch }}
+      - name: The live check, built next to it
+        run: dotnet publish windows/tests/BubbleZip.LiveLinux -c Release -r linux-${{ matrix.arch }} --self-contained -o build/live --nologo -v q
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bubble-Zip-linux-${{ matrix.arch }}
+          path: build/Bubble-Zip-*.deb*
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with: { name: "live-${{ matrix.arch }}", path: build/live, retention-days: 1 }
+
+  live:
+    name: Install, open, protect, remove (${{ matrix.os }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: x64 }
+          - { os: ubuntu-26.04, arch: x64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+          - { os: ubuntu-26.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: "Bubble-Zip-linux-${{ matrix.arch }}", path: package }
+      - uses: actions/download-artifact@v4
+        with: { name: "live-${{ matrix.arch }}", path: live }
+      - name: Install
+        run: |
+          (cd package && sha256sum -c ./*.sha256)
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q ./package/*.deb
+          systemctl is-active bubblezip.service
+          stat -c '%U %a %n' /opt/bubble-zip /opt/bubble-zip/BubbleZip /run/bubblezip/service.sock /var/lib/bubblezip
+          test -z "$(find /opt/bubble-zip \( -not -user root -o -perm /022 \) -not -type l)"
+      - name: Open the window
+        run: |
+          sudo apt-get install -y -q xvfb imagemagick desktop-file-utils x11-utils >/dev/null
+          desktop-file-validate /usr/share/applications/bubble-zip.desktop
+          export LANG=C.UTF-8
+          xvfb-run -a -s "-screen 0 1000x800x24" dbus-run-session -- sh -c '
+            bubblezip --sandbox > app.log 2>&1 & sleep 12
+            import -window root window.png
+            xwininfo -root -tree | grep "Bubble Zip"; found=$?
+            bubblezip --sandbox; echo "the second copy left with $?"
+            pkill -f "^/opt/bubble-zip/BubbleZip"; exit $found'
+          cat app.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "window-${{ matrix.os }}", path: window.png }
+      - name: Protect
+        timeout-minutes: 10
+        run: |
+          docker pull -q busybox || true
+          # The service answers only the app of this folder, so the check takes its place.
+          sudo cp -r live/. /opt/bubble-zip/
+          sudo chmod 755 /opt/bubble-zip/BubbleZip
+          # If the check hangs behind the wall, this opens the network again.
+          sudo systemd-run --quiet --on-active=500 /usr/bin/bubblezip off
+          /opt/bubble-zip/BubbleZip
+      - name: Install over it, with the protection on
+        run: |
+          sudo dpkg -i package/*.deb
+          sleep 3
+          systemctl is-active bubblezip.service
+          sudo nft list table inet bubblezip >/dev/null && echo "the wall stood through the update"
+      - name: Remove
+        run: |
+          sudo apt-get remove -y -q bubble-zip
+          ! sudo nft list table inet bubblezip 2>/dev/null
+          test ! -e /var/lib/bubblezip/wall.nft
+          ! systemctl is-active bubblezip.service
+          ! pgrep -u bubblezip
+          curl -fsS -m 10 -o /dev/null https://www.gstatic.com/generate_204
+          sudo apt-get purge -y -q bubble-zip
+          test ! -e /var/lib/bubblezip
+          ! getent passwd bubblezip
+      - name: What Ubuntu says about the service
+        if: failure()
+        run: |
+          sudo bubblezip off || sudo nft delete table inet bubblezip || true
+          systemctl status --no-pager bubblezip.service bubblezip-wall.service || true
+          sudo journalctl --no-pager -u bubblezip.service -u bubblezip-wall.service | tail -60
+          sudo tail -80 /var/lib/bubblezip/sing-box.log || true
+          cat app.log || true

@@ -28,6 +28,9 @@ public static class InstalledApps
 
     public static IReadOnlyList<AppTarget> Scan(bool sandbox)
     {
+        if (OperatingSystem.IsLinux())
+            return !sandbox ? LinuxApps.Find() : [.. new[] { ("Discord", "/usr/share/discord/Discord"), ("Google Chrome", "/opt/google/chrome/chrome"), ("Firefox", "/snap/firefox/current/firefox"),
+                ("Steam", "/usr/bin/steam"), ("Telegram Desktop", "/snap/telegram-desktop/current/telegram-desktop"), ("Visual Studio Code", "/usr/share/code/code") }.Select((a, i) => new AppTarget(a.Item2, a.Item1) { Running = i is 1 or 4 })];
         if (sandbox || !OperatingSystem.IsWindows())
             return [.. new[] { ("Discord", @"C:\Users\alex\AppData\Local\Discord\app-1.0.9\Discord.exe"), ("Google Chrome", @"C:\Program Files\Google\Chrome\Application\chrome.exe"),
                 ("Microsoft Edge", @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"), ("Mozilla Firefox", @"C:\Program Files\Mozilla Firefox\firefox.exe"),
@@ -135,6 +138,7 @@ public static class InstalledApps
     public static Bitmap? Icon(string path)
     {
         if (Pictures.TryGetValue(path, out var done)) return done;
+        if (OperatingSystem.IsLinux()) return Pictures[path] = LinuxApps.Icon(path);
         if (Pixels.GetValueOrDefault(path) is not { } pixels) return Pictures[path] = null;
         var b = new WriteableBitmap(new PixelSize(Side, Side), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         using (var frame = b.Lock())

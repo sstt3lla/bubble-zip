@@ -86,8 +86,8 @@ static class Names
     {
         if (Question(host) is not { } question) return [];
         var cards = NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up)
-            .Select(n => n.GetIPProperties()).Where(p => p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)))
-            .Select(p => (Address: p.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork)?.Address, p.GetIPv4Properties()?.Index))
+            .Select(n => (n, p: n.GetIPProperties())).Where(x => x.p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)))
+            .Select(x => (Address: x.p.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork)?.Address, x.p.GetIPv4Properties()?.Index, Card: x.n.Name))
             .Where(c => c.Address is not null && c.Index is not null).ToList();
         for (var tries = 0; tries < 2; tries++)
         {
@@ -97,7 +97,11 @@ static class Names
                 {
                     using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
                     s.Bind(new IPEndPoint(c.Address!, 0));
+#if LINUX
+                    s.SetRawSocketOption(1 /* SOL_SOCKET */, 25 /* SO_BINDTODEVICE */, Encoding.ASCII.GetBytes(c.Card + "\0"));
+#else
                     s.SetSocketOption(SocketOptionLevel.IP, (SocketOptionName)31 /* IP_UNICAST_IF */, IPAddress.HostToNetworkOrder(c.Index!.Value));
+#endif
                     using var limit = new CancellationTokenSource(2000);
                     await s.ConnectAsync(new IPEndPoint(dns, 53), limit.Token).ConfigureAwait(false);
                     await s.SendAsync(question, limit.Token).ConfigureAwait(false);

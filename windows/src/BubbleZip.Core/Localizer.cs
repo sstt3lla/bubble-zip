@@ -19,20 +19,30 @@ public static partial class Localizer
         return all;
     });
 
-    /// <summary>The language the user chose; null follows Windows.</summary>
+    /// <summary>Texts about Windows that read differently on Linux, by the same keys.</summary>
+    private static readonly Lazy<Dictionary<string, string>> LinuxEnglish = new(() => Load("linux.strings").ToDictionary(x => x.Item1, x => x.Item2));
+    private static readonly Lazy<Dictionary<string, string>> LinuxRussian = new(() => Load("ru.linux.strings").ToDictionary(x => x.Item1, x => x.Item2));
+    public static IReadOnlyDictionary<string, string> LinuxTexts(AppLanguage l) => l == AppLanguage.Ru ? LinuxRussian.Value : LinuxEnglish.Value;
+    private static readonly bool OnLinux = OperatingSystem.IsLinux();
+
+    /// <summary>The language the user chose; null follows the system.</summary>
     public static AppLanguage? Choice { get; set; }
     public static AppLanguage Language => Choice ?? WindowsLanguage();
     public static string Title(this AppLanguage l) => l == AppLanguage.Ru ? "Русский" : "English";
 
     // Asked from Windows itself: the app runs in the invariant culture.
     private static AppLanguage WindowsLanguage() =>
-        OperatingSystem.IsWindows() && (GetUserDefaultUILanguage() & 0x3ff) == 0x19 ? AppLanguage.Ru : AppLanguage.En;
+        OnLinux ? LinuxLanguage() : OperatingSystem.IsWindows() && (GetUserDefaultUILanguage() & 0x3ff) == 0x19 ? AppLanguage.Ru : AppLanguage.En;
+
+    /// <summary>As gettext does it: the first of these that says anything.</summary>
+    private static AppLanguage LinuxLanguage() => new[] { "LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG" }.Select(Environment.GetEnvironmentVariable)
+        .FirstOrDefault(v => !string.IsNullOrEmpty(v))?.StartsWith("ru", StringComparison.OrdinalIgnoreCase) == true ? AppLanguage.Ru : AppLanguage.En;
 
     [DllImport("kernel32.dll")]
     private static extern ushort GetUserDefaultUILanguage();
 
     /// <summary>The text in the app's language.</summary>
-    public static string L(string key) => Language == AppLanguage.Ru ? Russian.Value.GetValueOrDefault(key, key) : key;
+    public static string L(string key) => OnLinux && LinuxTexts(Language).TryGetValue(key, out var own) ? own : Language == AppLanguage.Ru ? Russian.Value.GetValueOrDefault(key, key) : key;
 
     /// <summary>The same with inserted values: every `{…}` is `%@` in the key.</summary>
     public static string LF(FormattableString text) => Fill(L(Pattern(text)),

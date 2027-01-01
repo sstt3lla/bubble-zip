@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Named like the app: the service answers only /opt/bubble-zip/BubbleZip. Never shipped. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>BubbleZip</AssemblyName>
+    <RootNamespace>BubbleZip.Live</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BubbleZip.Core\BubbleZip.Core.csproj" />
+  </ItemGroup>
+</Project>

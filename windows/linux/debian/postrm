@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+if [ "$1" = purge ]; then
+    rm -rf /var/lib/bubblezip
+    if getent passwd bubblezip >/dev/null; then deluser --system --quiet bubblezip || true; fi
+fi

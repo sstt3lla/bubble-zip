@@ -45,7 +45,11 @@ public static class UpdateChecker
     }
 
     /// <summary>`Bubble-Zip-2.8.0-x64.exe`; architecture is `x64` or `arm64`.</summary>
-    public static string InstallerName(string version, string architecture) => $"Bubble-Zip-{version}-{architecture}.exe";
+    public static string InstallerName(string version, string architecture) => InstallerName(version, architecture, OperatingSystem.IsLinux());
+
+    /// <summary>Debian calls the same processors amd64 and arm64.</summary>
+    internal static string InstallerName(string version, string architecture, bool linux) =>
+        linux ? $"Bubble-Zip-{version}-{(architecture == "x64" ? "amd64" : architecture)}.deb" : $"Bubble-Zip-{version}-{architecture}.exe";
 }
 
 public sealed class UpdateRefusedException(UpdateRefusedException.Reason why, string installed = "") : CoreException(why switch

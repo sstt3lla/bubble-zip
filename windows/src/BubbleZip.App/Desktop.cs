@@ -18,7 +18,7 @@ public static class Desktop
 {
     static IClassicDesktopStyleApplicationLifetime? life;
     static Window? main, setup;
-    static Tray? tray;
+    static IDisposable? tray;
     static AppModel Model => Ui.Model;
 
     public static readonly Bitmap Logo = LoadLogo();
@@ -41,10 +41,19 @@ public static class Desktop
         if (OperatingSystem.IsWindows())
         {
             if (!model.IsSandbox) model.RegisterAtLogin = LoginItem.Set;
-            tray = new(model);
-            model.Notifier = tray;
+            var icon = new Tray(model);
+            tray = icon;
+            model.Notifier = icon;
             SecretFieldsView.CopySecret = Clipboard.CopySecret;
             SecretFieldsView.HideFromCapture = (w, on) => { if (w.TryGetPlatformHandle()?.Handle is { } h) Win32.SetWindowDisplayAffinity(h, on ? Win32.ExcludeFromCapture : 0); };
+        }
+        else if (OperatingSystem.IsLinux())
+        {
+            if (!model.IsSandbox) model.RegisterAtLogin = LinuxDesktop.OpenAtLogin;
+            var icon = new LinuxTray(model);
+            tray = icon;
+            model.Notifier = icon;
+            SecretFieldsView.CopySecret = text => LinuxDesktop.Copy(Current?.Clipboard, text, secret: true);
         }
         ApplyTheme();
         model.Start();
@@ -149,7 +158,7 @@ public static class Desktop
     static void WindowGone()
     {
         Model.Notify();
-        if (main is null && setup is null && (tray is null || !Model.Data.Settings.ShowInTray)) Quit();
+        if (main is null && setup is null && (tray is null || !Model.Data.Settings.ShowInTray || (OperatingSystem.IsLinux() && !LinuxTray.Available()))) Quit();
     }
 
     /// <summary>Protection goes on without the app: it belongs to the service.</summary>
@@ -187,7 +196,7 @@ public static class Desktop
     public static async Task<string?> PickFile(string title, params string[] patterns)
     {
         if (Current is not { } w) return null;
-        var files = await w.StorageProvider.OpenFilePickerAsync(new() { Title = title, FileTypeFilter = [new FilePickerFileType(title) { Patterns = patterns }] });
+        var files = await w.StorageProvider.OpenFilePickerAsync(new() { Title = title, FileTypeFilter = patterns.Length == 0 ? null : [new FilePickerFileType(title) { Patterns = patterns }] });
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 
@@ -201,5 +210,6 @@ public static class Desktop
     public static void Copy(string text)
     {
         if (OperatingSystem.IsWindows()) Clipboard.Copy(text, secret: false);
+        else if (OperatingSystem.IsLinux()) LinuxDesktop.Copy(Current?.Clipboard, text, secret: false);
     }
 }

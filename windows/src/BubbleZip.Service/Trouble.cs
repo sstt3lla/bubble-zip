@@ -91,6 +91,10 @@ static partial class Trouble
     [GeneratedRegex(@"^.*?(?=FATAL|ERROR|\[Error\])")] private static partial Regex Prefix();
 
     /// <summary>What Windows remembers of the last minutes: connections of the engines, or to the servers, that some filter dropped.</summary>
+#if LINUX
+    /// <summary>nftables only counts what it drops; whose it was it does not keep.</summary>
+    static IEnumerable<string> Drops(ServiceConfig config) => [];
+#else
     static IEnumerable<string> Drops(ServiceConfig config)
     {
         var file = Path.Combine(Files.Work, "events.xml");
@@ -101,6 +105,7 @@ static partial class Trouble
         }
         finally { File.Delete(file); }
     }
+#endif
 
     internal static List<string> ReadDrops(XDocument events, ServiceConfig config, Func<ulong, string?> filterName, IReadOnlyDictionary<string, string[]>? names = null)
     {

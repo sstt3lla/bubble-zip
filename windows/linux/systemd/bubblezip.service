@@ -1,0 +1,19 @@
+[Unit]
+Description=Bubble Zip protection
+Documentation=https://github.com/sstt3lla/bubble-zip
+After=bubblezip-wall.service dbus.service systemd-resolved.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/opt/bubble-zip/BubbleZipService
+Environment=DOTNET_EnableDiagnostics=0
+Restart=always
+RestartSec=1
+TimeoutStopSec=30
+RuntimeDirectory=bubblezip
+RuntimeDirectoryMode=0755
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

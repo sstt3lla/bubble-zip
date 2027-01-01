@@ -4,7 +4,7 @@ name: Windows
 # throwaway GitHub machine: the check closes the network of the PC it runs on.
 on:
   push:
-    branches: ["claude/windows-*"]
+    branches: ["claude/windows-*", "claude/linux-*"]
     paths: ["windows/**", "scripts/app/vendor.lock", ".github/workflows/windows-live.yml"]
   pull_request:
     branches: [main]

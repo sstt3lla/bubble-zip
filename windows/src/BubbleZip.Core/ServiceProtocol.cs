@@ -11,7 +11,9 @@ public static class ServiceProtocol
 {
     public const string PipeName = "BubbleZip.Service";
     public const string ServiceName = "BubbleZip";
-    public const string AppFile = "BubbleZip.exe";
+    /// <summary>Linux: the service's socket. Its folder belongs to root, so nobody else can take its place.</summary>
+    public const string SocketPath = "/run/bubblezip/service.sock";
+    public static readonly string AppFile = OperatingSystem.IsWindows() ? "BubbleZip.exe" : "BubbleZip";
     /// <summary>A config with every rule database fits many times over.</summary>
     const int Limit = 128 << 20;
 

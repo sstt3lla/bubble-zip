@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Bubble Zip
+Comment=Sends apps and sites through your proxy or VPN and keeps the rest from leaking
+Comment[ru]=Пускает программы и сайты через твой прокси или VPN и не даёт остальному утечь
+Exec=/opt/bubble-zip/BubbleZip
+Icon=bubble-zip
+Categories=Network;
+StartupWMClass=BubbleZip
+Terminal=false

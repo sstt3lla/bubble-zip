@@ -442,7 +442,7 @@ public sealed partial class AppModel
             if (LastError is not null || IsSandbox) return;
             Alert = new(L("Protection is removed"),
                 L("Programs that Bubble Zip had turned off are as they were and the internet is direct. To remove the app too, open Windows Settings → Apps."),
-                L("Open Settings"), false, () => Open("ms-settings:appsfeatures"));
+                L(OperatingSystem.IsLinux() ? "Done" : "Open Settings"), false, () => { if (OperatingSystem.IsWindows()) Open("ms-settings:appsfeatures"); });
         });
 
     // MARK: updates
@@ -504,6 +504,14 @@ public sealed partial class AppModel
                 await Task.Delay(1000);
                 ShowUpdateSheet = false;
                 Alert = new(L("Sandbox"), LF($"Bubble Zip {r.Version} would be installed now and the app restarted. Your connections, rules and settings are kept."));
+                return true;
+            }
+            if (OperatingSystem.IsLinux())
+            {
+                // The package is installed by the person: root's password is theirs to give.
+                if (quiet) return false;
+                ShowUpdateSheet = false;
+                Open($"https://github.com/{UpdateRepository}/releases/tag/v{r.Version}");
                 return true;
             }
             if (r.DownloadUrl is null) throw new CoreException(L("The release has no installer for this PC."));

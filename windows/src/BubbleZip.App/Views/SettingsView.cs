@@ -49,7 +49,7 @@ public static class SettingsView
         [
             FormRow(() => LF($"Bubble Zip {AppModel.AppVersion}"), UpdateNote, "filled/download", Th.Green, Dyn(() => (Model.Busy.Contains("update"), Model.Release is not null), s =>
                 s.Item1 ? new Spinner() : s.Item2 ? Capsule(L("Install…"), () => Model.ShowUpdateSheet = true, Kind.Prominent) : Capsule(L("Check Now"), () => _ = Model.CheckForUpdates(userInitiated: true)))),
-            Toggle(L("Install updates automatically"), "outline/refresh-dot", Th.Indigo, () => S.AutoInstallUpdates, (s, on) => s.AutoInstallUpdates = on, L("Connections, rules and settings are kept")),
+            OperatingSystem.IsLinux() ? null : Toggle(L("Install updates automatically"), "outline/refresh-dot", Th.Indigo, () => S.AutoInstallUpdates, (s, on) => s.AutoInstallUpdates = on, L("Connections, rules and settings are kept")),
         ]),
         V(12,
             Section(L("Help"),
@@ -96,8 +96,8 @@ public static class SettingsView
         var args = Model.IsSandbox ? "[\"--sandbox\"]" : "[]";
         (string, string)[] snippets =
         [
-            ("Claude Code (PowerShell)", $"claude mcp add --scope user bubble-zip -- \"{command}\"{(Model.IsSandbox ? " --sandbox" : "")}"),
-            (@"Codex (%USERPROFILE%\.codex\config.toml)", $"[mcp_servers.bubble-zip]\ncommand = {quoted}\nargs = {args}"),
+            (OperatingSystem.IsLinux() ? "Claude Code" : "Claude Code (PowerShell)", $"claude mcp add --scope user bubble-zip -- \"{command}\"{(Model.IsSandbox ? " --sandbox" : "")}"),
+            (OperatingSystem.IsLinux() ? "Codex (~/.codex/config.toml)" : @"Codex (%USERPROFILE%\.codex\config.toml)", $"[mcp_servers.bubble-zip]\ncommand = {quoted}\nargs = {args}"),
             (L("Claude Desktop, Cursor and other JSON configs"), $"{{\n  \"mcpServers\": {{\n    \"bubble-zip\": {{ \"command\": {quoted}, \"args\": {args} }}\n  }}\n}}"),
         ];
         return Shell.Sheet(L("Connect an AI agent"), L("Add Bubble Zip as an MCP server in your agent. It starts Bubble Zip if needed."),
@@ -127,7 +127,7 @@ public static class UpdateSheet
                     V(8, Text(L("A new version of Bubble Zip is available"), 17, FontWeight.Bold, wrap: true),
                         Callout(LF($"Bubble Zip {r?.Version ?? ""} — you have {AppModel.AppVersion}. Your connections, rules and settings are kept."))).Grow()),
                 notes,
-                Tick(L("Install updates automatically"), Model.Data.Settings.AutoInstallUpdates, on => Model.Edit(d => d.Settings.AutoInstallUpdates = on)),
+                OperatingSystem.IsLinux() ? null : Tick(L("Install updates automatically"), Model.Data.Settings.AutoInstallUpdates, on => Model.Edit(d => d.Settings.AutoInstallUpdates = on)),
                 Row(8, LinkButton(L("Skip"), Model.SkipRelease), Spacer(), Dyn(() => Model.UpdateProgress, p => p is null
                     ? H(8, Capsule(L("Later"), close), Capsule(L("Install Update"), () => _ = Model.InstallUpdate(), Kind.Prominent).Default()) : H(8, new Spinner(), Callout(p))))).Pad(24, 24),
         };
@@ -212,7 +212,7 @@ public static class TipsSheet
 public static class HelpSheet
 {
     /// <summary>For PowerShell opened as administrator.</summary>
-    public static string RescueCommand => $"& \"{Path.Combine(AppContext.BaseDirectory, "BubbleZipService.exe")}\" off";
+    public static string RescueCommand => OperatingSystem.IsLinux() ? "sudo bubblezip off" : $"& \"{Path.Combine(AppContext.BaseDirectory, "BubbleZipService.exe")}\" off";
 
     static (string, string)[] Topics =>
     [

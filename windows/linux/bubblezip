@@ -1,0 +1,7 @@
+#!/bin/sh
+# bubblezip      opens the app
+# bubblezip off  takes the protection down when the app does not open (with sudo)
+case "${1:-}" in
+    off) exec /opt/bubble-zip/BubbleZipService off ;;
+    *) exec /opt/bubble-zip/BubbleZip "$@" ;;
+esac

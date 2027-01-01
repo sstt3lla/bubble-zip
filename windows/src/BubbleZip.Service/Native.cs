@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -24,6 +25,9 @@ static unsafe class Native
         if (!AssignProcessToJobObject(job, p.Handle)) throw new Win32Exception();
     }
 
+    /// <summary>The engines have the service's own rights; on Linux they have fewer.</summary>
+    public static ProcessStartInfo Engine(string path, string[] arguments) => new(path, arguments);
+
     [StructLayout(LayoutKind.Explicit, Size = 144)]
     struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION { [FieldOffset(16)] public uint LimitFlags; }
 
@@ -32,6 +36,12 @@ static unsafe class Native
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(nint job, nint process);
 
     // MARK: the tunnel's adapter
+
+    public static void End(Process p) => p.Kill();
+
+    public const string TunnelPrefix = "BubbleZip ";
+
+    public static bool IsUp(string name) => NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name == name && n.OperationalStatus == OperationalStatus.Up);
 
     /// <summary>The number the wall knows an adapter by; null while there is no such adapter.</summary>
     public static ulong? AdapterLuid(string name) => ConvertInterfaceAliasToLuid(name, out var luid) == 0 ? luid : null;

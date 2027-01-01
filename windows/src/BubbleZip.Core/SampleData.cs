@@ -6,6 +6,20 @@ namespace BubbleZip.Core;
 /// of the mockups and is used only by the sandbox and the tests.</summary>
 public static class SampleData
 {
+    static readonly string[] WindowsTools =
+    [
+        "claude.exe", "ChatGPT.exe", "codex.exe", "Antigravity.exe", "language_server.exe", "OpenCode.exe", "opencode-cli.exe", "opencode-pty.exe",
+        "curl.exe", "wget.exe", "python.exe", "pythonw.exe", "py.exe", "node.exe", "gh.exe", "git.exe",
+        "git-remote-https.exe", "powershell.exe", "pwsh.exe", "bash.exe", "nslookup.exe", "ssh.exe", "scp.exe", "sftp.exe",
+        "bun.exe", "deno.exe",
+    ];
+    static readonly string[] LinuxTools =
+    [
+        "claude", "ChatGPT", "codex", "Antigravity", "language_server", "OpenCode", "opencode-cli", "opencode-pty",
+        "curl", "wget", "python", "python3", "node", "gh", "git", "git-remote-https",
+        "pwsh", "bash", "nslookup", "ssh", "scp", "sftp", "bun", "deno",
+    ];
+
     /// <summary>The Mac app's starter rules with the Windows names of the same programs.</summary>
     public static List<RuleSet> DefaultRuleSets() =>
     [
@@ -30,10 +44,7 @@ public static class SampleData
                     Name = "AI apps and Terminal tools", Kind = MatchKind.App, Route = RouteTarget.Proxy,
                     Values =
                     [
-                        "claude.exe", "ChatGPT.exe", "codex.exe", "Antigravity.exe", "language_server.exe", "OpenCode.exe",
-                        "opencode-cli.exe", "opencode-pty.exe", "curl.exe", "wget.exe", "python.exe", "pythonw.exe", "py.exe",
-                        "node.exe", "gh.exe", "git.exe", "git-remote-https.exe", "powershell.exe", "pwsh.exe", "bash.exe",
-                        "nslookup.exe", "ssh.exe", "scp.exe", "sftp.exe", "bun.exe", "deno.exe",
+                        .. OperatingSystem.IsLinux() ? LinuxTools : WindowsTools,
                     ],
                 },
                 new() { Name = "anthropic.com, openai.com", Kind = MatchKind.Website, Values = ["geosite:anthropic", "geosite:openai", "geosite:google-gemini"], Route = RouteTarget.Proxy },
