@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Bubble Zip - turn protection off
+Name[ru]=Bubble Zip - выключить защиту
+Comment=For when the app does not open and there is no internet
+Comment[ru]=Если программа не открывается, а интернета нет
+Exec=/usr/lib/bubblezip/turn-off
+Icon=bubble-zip
+Categories=Network;

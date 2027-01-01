@@ -87,26 +87,32 @@ public static class VpnCatalog
     static readonly Dictionary<string, string> Parts = Named(
         "Clash Verge", "FlClash", "Hiddify", "v2rayN", "NekoRay", "NekoBox", "FoXray", "V2Box", "v2RayTun", "WireGuard", "OpenVPN", "NordVPN",
         "ExpressVPN", "ProtonVPN", "Surfshark", "AmneziaVPN", "AmneziaWG", "Windscribe", "Mullvad", "AdGuard VPN", "Cloudflare WARP", "Psiphon",
-        "Tun2socks", "Shadowrocket", "Proxifier", "PlanetVPN", "Radmin VPN", "CyberGhost", "TunnelBear", "Hotspot Shield", "SoftEther", "Streisand");
+        "v2rayA", "Qv2ray", "Tun2socks", "Shadowrocket", "Proxifier", "PlanetVPN", "Radmin VPN", "CyberGhost", "TunnelBear", "Hotspot Shield", "SoftEther", "Streisand");
 
     /// <summary>Names that do not contain the program's own.</summary>
     static readonly Dictionary<string, string> Aliases = new()
     {
         ["warpsvc"] = "Cloudflare WARP", ["vergemihomo"] = "Clash Verge", ["mihomoparty"] = "Mihomo", ["clashforwindows"] = "Clash", ["clashmeta"] = "Clash",
-        ["outlineservice"] = "Outline", ["outlineclient"] = "Outline", ["happd"] = "Happ", ["happservice"] = "Happ",
+        ["outlineservice"] = "Outline", ["outlineclient"] = "Outline", ["happd"] = "Happ", ["hysteriaserver"] = "Hysteria", ["xrayserver"] = "Xray", ["happservice"] = "Happ",
     };
 
     static Dictionary<string, string> Named(params string[] names) => names.ToDictionary(Key);
 
     static string Key(string name) => string.Concat(name.Where(char.IsLetterOrDigit)).ToLowerInvariant();
 
-    static string Base(string name) => name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+    static string Base(string name)
+    {
+        foreach (var end in Os.IsLinux ? [".exe", ".service", ".desktop", ".AppImage"] : new[] { ".exe" })
+            if (name.EndsWith(end, StringComparison.OrdinalIgnoreCase)) return name[..^end.Length];
+        return name;
+    }
 
     /// <summary>The program a process, service or autostart name belongs to; null for anything else. Tailscale is compatible.</summary>
     public static string? Match(string name)
     {
         var key = Key(Base(name));
         if (key.Length == 0 || key.Contains("tailscale") || key.Contains("bubblezip")) return null;
+        if (key.StartsWith("wgquick", StringComparison.Ordinal)) return "WireGuard"; // wg-quick@wg0.service
         return Aliases.GetValueOrDefault(key) ?? Exact.GetValueOrDefault(key) ?? Parts.FirstOrDefault(p => key.Contains(p.Key)).Value;
     }
 
@@ -114,6 +120,8 @@ public static class VpnCatalog
     internal static string CommandFile(string command)
     {
         var c = command.Trim();
+        // `env NAME=1 /opt/x/x --tray %U`: the program is the first word that is neither env nor a setting.
+        if (Os.IsLinux) c = c.StartsWith('"') ? c : c.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(w => w != "env" && !w.Contains('=')) ?? c;
         var quote = c.StartsWith('"') ? c.IndexOf('"', 1) : -1;
         var exe = c.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
         var path = quote > 0 ? c[1..quote] : exe >= 0 ? c[..(exe + 4)] : c;
@@ -121,7 +129,7 @@ public static class VpnCatalog
     }
 
     static bool IsOwn(string? path, string ownFolder) =>
-        path is not null && path.StartsWith(ownFolder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        path is not null && path.StartsWith(ownFolder.TrimEnd('\\', '/') + Os.Slash, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>One entry per program that runs or starts by itself. A program that is only installed is left alone.</summary>
     public static List<VpnProgram> Programs(IEnumerable<SeenProcess> processes, IEnumerable<SeenService> services,

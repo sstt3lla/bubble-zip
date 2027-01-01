@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Bubble Zip
+Comment=Your traffic goes through your own proxy or VPN
+Comment[ru]=Трафик компьютера идёт через твой прокси или VPN
+Exec=/usr/lib/bubblezip/BubbleZip
+Icon=bubble-zip
+Categories=Network;
+StartupWMClass=bubble-zip
+StartupNotify=true

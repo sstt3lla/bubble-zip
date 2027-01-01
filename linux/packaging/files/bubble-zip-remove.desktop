@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Remove Bubble Zip
+Name[ru]=Удалить Bubble Zip
+Comment=Takes the protection down and removes the app
+Comment[ru]=Снимает защиту и удаляет программу
+Exec=/usr/lib/bubblezip/remove
+Icon=bubble-zip
+Categories=Network;

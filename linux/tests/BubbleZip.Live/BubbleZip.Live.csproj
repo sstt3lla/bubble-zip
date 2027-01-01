@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The service answers only a program of this name in its own folder. -->
+    <AssemblyName>BubbleZip</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../../windows/src/BubbleZip.Core/BubbleZip.Core.csproj" /></ItemGroup>
+</Project>

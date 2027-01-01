@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    # The engines run as this user, and the wall knows them by its group.
+    getent passwd bubblezip >/dev/null || adduser --system --group --no-create-home --home /nonexistent --quiet bubblezip
+    systemctl enable --quiet bubblezip-wall.service bubblezip.service
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        systemctl restart bubblezip.service
+    fi
+fi

@@ -21,6 +21,7 @@ static class Files
     public static string Log => Path.Combine(Root, "sing-box.log");
     public static string SingBox => Path.Combine(Bin, "sing-box.exe");
     public static string Xray => Path.Combine(Bin, "xray.exe");
+    public const string Installer = "update.exe";
     /// <summary>The folder of the old script install, next to ours.</summary>
     public static readonly string Kit = Path.Combine(Path.GetDirectoryName(Root)!, "singbox");
 

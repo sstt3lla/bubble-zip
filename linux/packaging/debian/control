@@ -1,0 +1,14 @@
+Package: bubble-zip
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Bubble Zip <noreply@github.com>
+Installed-Size: @SIZE@
+Section: net
+Priority: optional
+Homepage: https://github.com/sstt3lla/bubble-zip
+Depends: nftables, libsecret-tools, libnotify-bin, util-linux, adduser, systemd, iproute2, libc6, libgcc-s1, libstdc++6, libssl3t64 | libssl3, libicu78 | libicu76 | libicu74 | libicu72 | libicu70, zlib1g, libx11-6, libice6, libsm6, libfontconfig1, xdg-utils, pkexec | policykit-1@DOTNET@
+Recommends: systemd-resolved, gnome-keyring, zenity, network-manager, xwayland
+Description: Sends the whole computer through your proxy or VPN and closes leaks
+ Bubble Zip routes the traffic of the computer through your own proxy or VPN
+ with sing-box. A wall in nftables lets nothing go around the tunnel: when the
+ connection drops, traffic stops instead of showing the real address.

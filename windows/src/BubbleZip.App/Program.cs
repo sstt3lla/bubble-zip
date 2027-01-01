@@ -1,4 +1,5 @@
 using Avalonia;
+using BubbleZip.Core;
 
 namespace BubbleZip.App;
 
@@ -18,7 +19,9 @@ static class Program
         return Build().StartWithClassicDesktopLifetime([], Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
     }
 
-    public static AppBuilder Build() => AppBuilder.Configure<App>().UsePlatformDetect();
+    public static AppBuilder Build() => AppBuilder.Configure<App>().UsePlatformDetect()
+        // The name of bubble-zip.desktop: the dock finds the icon by it.
+        .With(new X11PlatformOptions { WmClass = "bubble-zip" });
 }
 
 /// <summary>Named by the data folder, so the sandbox and the real app run side by side.</summary>
@@ -27,12 +30,20 @@ sealed class SingleInstance : IDisposable
     readonly Mutex mutex;
     readonly EventWaitHandle show;
     RegisteredWaitHandle? waiting;
+    IDisposable? held;
 
     SingleInstance(Mutex mutex, EventWaitHandle show) => (this.mutex, this.show) = (mutex, show);
 
     public static SingleInstance? Take(LaunchOptions o)
     {
         var name = "Local\\BubbleZip-" + (o.Sandbox ? "sandbox" : "app") + (o.DataFolder is { } d ? "-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(d)))[..12] : "");
+        if (Os.IsLinux)
+        {
+            if (LinuxDesktop.Take(o, name["Local\\BubbleZip-".Length..]) is not { } place) return null;
+            var single = new SingleInstance(new Mutex(), new(false, EventResetMode.AutoReset)) { held = place.Lock };
+            place.Listen(() => single.show.Set());
+            return single;
+        }
         if (!OperatingSystem.IsWindows()) return new(new Mutex(), new(false, EventResetMode.AutoReset));
         var show = new EventWaitHandle(false, EventResetMode.AutoReset, name + "-show");
         var mutex = new Mutex(false, name);
@@ -46,5 +57,5 @@ sealed class SingleInstance : IDisposable
     }
 
     public void OnShow(Action act) => waiting = ThreadPool.RegisterWaitForSingleObject(show, (_, _) => act(), null, Timeout.Infinite, executeOnlyOnce: false);
-    public void Dispose() { waiting?.Unregister(null); show.Dispose(); mutex.Dispose(); }
+    public void Dispose() { waiting?.Unregister(null); held?.Dispose(); show.Dispose(); mutex.Dispose(); }
 }

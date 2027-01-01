@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+# Found by the file it runs: its name depends on how it was started.
+close_app() {
+    found=1
+    for exe in /proc/[0-9]*/exe; do
+        case "$(readlink "$exe" 2>/dev/null)" in
+            /usr/lib/bubblezip/BubbleZip*) pid="${exe#/proc/}"; kill "${pid%/exe}" 2>/dev/null || true; found=0 ;;
+        esac
+    done
+    return $found
+}
+case "$1" in
+    remove|deconfigure)
+        close_app || true
+        # Takes the wall down and puts back what Bubble Zip had turned off in other programs.
+        /usr/lib/bubblezip/bubblezip-service uninstall
+        if [ -d /run/systemd/system ]; then systemctl disable --quiet --now bubblezip.service bubblezip-wall.service || true; fi
+        ;;
+    upgrade)
+        # The wall stays up between the two versions; the app opens again after the update.
+        if close_app; then touch /run/bubblezip.reopen; fi
+        ;;
+esac

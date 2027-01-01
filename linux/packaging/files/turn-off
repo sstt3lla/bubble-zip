@@ -1,0 +1,7 @@
+#!/bin/bash
+# "Bubble Zip - turn protection off" in the list of apps.
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+    ru*) done="Защита выключена. Все приложения видят твой настоящий IP-адрес."; failed="Защита не выключена." ;;
+    *) done="Protection is off. Every app sees your real IP address."; failed="Protection was not turned off." ;;
+esac
+if pkexec /usr/sbin/bubblezip-service off; then notify-send -i bubble-zip "Bubble Zip" "$done"; else notify-send -i bubble-zip "Bubble Zip" "$failed"; exit 1; fi

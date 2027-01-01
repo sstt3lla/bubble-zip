@@ -44,8 +44,9 @@ public static class UpdateChecker
         return Asset(installer) is { } url ? new(version, Notes(json["body"]?.Str ?? ""), url, Asset(installer + ".sig")) : null;
     }
 
-    /// <summary>`Bubble-Zip-2.8.0-x64.exe`; architecture is `x64` or `arm64`.</summary>
-    public static string InstallerName(string version, string architecture) => $"Bubble-Zip-{version}-{architecture}.exe";
+    /// <summary>`Bubble-Zip-2.8.0-x64.exe`, on Linux `Bubble-Zip-2.8.0-amd64.deb`; architecture is `x64` or `arm64`.</summary>
+    public static string InstallerName(string version, string architecture) => Os.IsLinux
+        ? $"Bubble-Zip-{version}-{(architecture == "x64" ? "amd64" : architecture)}.deb" : $"Bubble-Zip-{version}-{architecture}.exe";
 }
 
 public sealed class UpdateRefusedException(UpdateRefusedException.Reason why, string installed = "") : CoreException(why switch

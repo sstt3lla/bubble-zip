@@ -1,0 +1,18 @@
+[Unit]
+Description=Bubble Zip: keeps the protection up
+After=network.target dbus.service systemd-resolved.service bubblezip-wall.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/lib/bubblezip/bubblezip-service run
+Restart=always
+RestartSec=1
+RuntimeDirectory=bubblezip
+RuntimeDirectoryMode=0755
+UMask=0077
+# The service ends its engines itself; whatever is left is killed with it.
+KillMode=mixed
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

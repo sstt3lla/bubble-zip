@@ -23,7 +23,7 @@ public sealed partial record SupportContact(string TelegramBot, string Email)
     public string? TelegramUrl(string app, string system)
     {
         if (!HasTelegram) return null;
-        var start = string.Join('_', "win", app, system).Replace('.', '-');
+        var start = string.Join('_', Os.IsLinux ? "linux" : "win", app, system).Replace('.', '-');
         return $"https://t.me/{TelegramBot}" + (Start().IsMatch(start) ? $"?start={start}" : "");
     }
 

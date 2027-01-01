@@ -53,7 +53,7 @@ public static class AgentTools
     new("explain_route",
               "Which route a connection would take and which rule decides it. Rules that depend on geosite/geoip databases are listed as possible matches.",
               AgentLevel.Read, Schema([
-                  ("process", Str("Process name, for example Telegram.exe, or its full path")),
+                  ("process", Str($"Process name, for example {(Os.IsLinux ? "telegram-desktop" : "Telegram.exe")}, or its full path")),
                   ("domain", Str("Domain, for example api.example.com")),
                   ("ip", Str("IP address")),
                   ("port", Int("Destination port")),
@@ -121,11 +121,19 @@ public static class AgentTools
 /// <summary>The built-in guide for AI agents: MCP `instructions`, `get_guide`, and Settings → AI Agents → Instructions.</summary>
 public static class AgentGuide
 {
-    public const string Instructions = """"""
+    public static string Instructions => ForThisSystem(WindowsInstructions);
+    public static string Markdown => ForThisSystem(WindowsMarkdown);
+
+    static string ForThisSystem(string text) => !Os.IsLinux ? text : text
+        .Replace("filters in Windows itself", "nftables rules in the kernel", StringComparison.Ordinal)
+        .Replace("`Telegram.exe`, `curl.exe`", "`telegram-desktop`, `curl`", StringComparison.Ordinal)
+        .Replace("""`^(?i)C:\\Program Files\\Example\\`""", "`^/opt/example/`", StringComparison.Ordinal);
+
+    const string WindowsInstructions = """"""
         Bubble Zip routes this PC's traffic through the user's proxy and VPN with sing-box, and its Leak Protection (filters in Windows itself) blocks anything that would leave without them. Start with get_guide, then get_status. Build routing rules from get_live_connections and get_log, check them with explain_route, and change them with the rule tools. Secrets (passwords, links, keys, server addresses) are never given to you and appear as ‹secret:…› or ‹hidden›: do not try to obtain them in any other way.
         """""";
 
-    public const string Markdown = """"""
+    const string WindowsMarkdown = """"""
         # Bubble Zip — guide for AI agents
 
         ## What it is

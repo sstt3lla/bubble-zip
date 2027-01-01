@@ -9,9 +9,10 @@ namespace BubbleZip.Core;
 /// </summary>
 public static class ServiceProtocol
 {
-    public const string PipeName = "BubbleZip.Service";
+    /// <summary>On Linux the pipe is a socket in a folder only root can write to, so nobody can take its place.</summary>
+    public static string PipeName => Os.IsLinux ? "/run/bubblezip/service.sock" : "BubbleZip.Service";
     public const string ServiceName = "BubbleZip";
-    public const string AppFile = "BubbleZip.exe";
+    public static string AppFile => Os.Exe("BubbleZip");
     /// <summary>A config with every rule database fits many times over.</summary>
     const int Limit = 128 << 20;
 

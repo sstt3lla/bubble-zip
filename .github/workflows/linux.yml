@@ -1,0 +1,60 @@
+name: Linux
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Tests
+        run: |
+          dotnet test windows/tests/BubbleZip.Tests
+          dotnet test linux/tests/BubbleZip.Linux.Tests
+      - name: Package
+        run: bash linux/packaging/build.sh amd64 build
+      - name: Live check of the service and the wall
+        run: |
+          dotnet publish linux/src/BubbleZip.Service -c Release -o "$RUNNER_TEMP/live"
+          dotnet publish linux/tests/BubbleZip.Live -c Release -o "$RUNNER_TEMP/live"
+          cp -r build/vendor-amd64/engines "$RUNNER_TEMP/live/"
+          chmod -R a+rX "$RUNNER_TEMP"
+          sudo env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" bash linux/tests/live.sh "$RUNNER_TEMP/live"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bubble-zip-deb
+          path: build/*.deb
+
+  install:
+    name: Installs on ${{ matrix.os }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04] # 26.04 when GitHub has a machine with it
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bubble-zip-deb
+          path: build
+      - name: The package installs and leaves nothing behind
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./build/Bubble-Zip-*-amd64.deb
+          systemctl is-active bubblezip.service
+          sudo apt-get remove -y bubble-zip
+          test ! -e /var/lib/bubblezip && ! sudo nft list table inet bubblezip

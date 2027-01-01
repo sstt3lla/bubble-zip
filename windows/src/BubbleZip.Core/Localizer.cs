@@ -14,25 +14,29 @@ public static partial class Localizer
     private static readonly Lazy<Dictionary<string, string>> Russian = new(() =>
     {
         var all = new Dictionary<string, string>();
-        foreach (var name in new[] { "ru.strings", "ru.windows.strings" })
+        foreach (var name in Os.IsLinux ? ["ru.strings", "ru.windows.strings", "ru.linux.strings"] : new[] { "ru.strings", "ru.windows.strings" })
             foreach (var (k, v) in Load(name)) all[k] = v;
         return all;
     });
 
-    /// <summary>The language the user chose; null follows Windows.</summary>
+    /// <summary>English texts that name something only Windows has, said for Linux. The Windows text stays the key.</summary>
+    private static readonly Lazy<Dictionary<string, string>> LinuxEnglish = new(() => Load("en.linux.strings").ToDictionary(e => e.Item1, e => e.Item2));
+
+    /// <summary>The language the user chose; null follows the system.</summary>
     public static AppLanguage? Choice { get; set; }
-    public static AppLanguage Language => Choice ?? WindowsLanguage();
+    public static AppLanguage Language => Choice ?? SystemLanguage();
     public static string Title(this AppLanguage l) => l == AppLanguage.Ru ? "Русский" : "English";
 
     // Asked from Windows itself: the app runs in the invariant culture.
-    private static AppLanguage WindowsLanguage() =>
+    private static AppLanguage SystemLanguage() => Os.IsLinux ? (Os.UiLanguage == "ru" ? AppLanguage.Ru : AppLanguage.En) :
         OperatingSystem.IsWindows() && (GetUserDefaultUILanguage() & 0x3ff) == 0x19 ? AppLanguage.Ru : AppLanguage.En;
 
     [DllImport("kernel32.dll")]
     private static extern ushort GetUserDefaultUILanguage();
 
     /// <summary>The text in the app's language.</summary>
-    public static string L(string key) => Language == AppLanguage.Ru ? Russian.Value.GetValueOrDefault(key, key) : key;
+    public static string L(string key) => Language == AppLanguage.Ru ? Russian.Value.GetValueOrDefault(key, key)
+        : Os.IsLinux ? LinuxEnglish.Value.GetValueOrDefault(key, key) : key;
 
     /// <summary>The same with inserted values: every `{…}` is `%@` in the key.</summary>
     public static string LF(FormattableString text) => Fill(L(Pattern(text)),

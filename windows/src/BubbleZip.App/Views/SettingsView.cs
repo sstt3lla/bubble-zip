@@ -211,8 +211,8 @@ public static class TipsSheet
 
 public static class HelpSheet
 {
-    /// <summary>For PowerShell opened as administrator.</summary>
-    public static string RescueCommand => $"& \"{Path.Combine(AppContext.BaseDirectory, "BubbleZipService.exe")}\" off";
+    /// <summary>For PowerShell opened as administrator, or for the terminal of Linux.</summary>
+    public static string RescueCommand => Os.IsLinux ? "sudo bubblezip-service off" : $"& \"{Path.Combine(AppContext.BaseDirectory, "BubbleZipService.exe")}\" off";
 
     static (string, string)[] Topics =>
     [

@@ -442,7 +442,9 @@ public sealed partial class AppModel
             if (LastError is not null || IsSandbox) return;
             Alert = new(L("Protection is removed"),
                 L("Programs that Bubble Zip had turned off are as they were and the internet is direct. To remove the app too, open Windows Settings → Apps."),
-                L("Open Settings"), false, () => Open("ms-settings:appsfeatures"));
+                Os.IsLinux ? L("Remove the app") : L("Open Settings"), false, Os.IsLinux
+                    ? () => Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "remove"), ["--sure"]) { UseShellExecute = false })?.Dispose()
+                    : () => Open("ms-settings:appsfeatures"));
         });
 
     // MARK: updates

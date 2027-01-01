@@ -1,0 +1,17 @@
+[Unit]
+Description=Bubble Zip: the wall, before the network
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+# These two may empty the firewall while they start.
+After=local-fs.target nftables.service ufw.service
+ConditionPathExists=/var/lib/bubblezip/wall.nft
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /var/lib/bubblezip/wall.nft
+
+[Install]
+WantedBy=sysinit.target

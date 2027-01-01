@@ -31,6 +31,21 @@ static unsafe class Native
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(nint job, int kind, void* info, int size);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(nint job, nint process);
 
+    // MARK: what differs on Linux
+
+    public const string TunnelPrefix = "BubbleZip ";
+
+    /// <summary>On Windows the engines run as the service does.</summary>
+    public static (string, string[]) AsEngine(string path, string[] arguments) => (path, arguments);
+    public static void TunnelIsUp(string name) { }
+
+    /// <summary>Sends through this network card, past the tunnel.</summary>
+    public static void TieToCard(System.Net.Sockets.Socket s, int index) =>
+        s.SetSocketOption(System.Net.Sockets.SocketOptionLevel.IP, (System.Net.Sockets.SocketOptionName)31 /* IP_UNICAST_IF */, System.Net.IPAddress.HostToNetworkOrder(index));
+
+    public static void StartInstaller(string installer) =>
+        Process.Start(new ProcessStartInfo(installer, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]) { UseShellExecute = false, CreateNoWindow = true })!.Dispose();
+
     // MARK: the tunnel's adapter
 
     /// <summary>The number the wall knows an adapter by; null while there is no such adapter.</summary>

@@ -21,6 +21,7 @@ public sealed record AppTarget(string Path, string Name)
     {
         get
         {
+            if (Os.IsLinux) return LinuxRuleValues();
             var cut = Path.LastIndexOf('\\');
             if (cut < 3) return [Path];
             var folder = Path[..cut];
@@ -38,6 +39,41 @@ public sealed record AppTarget(string Path, string Name)
         }
     }
 
+    /// <summary>Folders of Linux where programs of many makers lie together.</summary>
+    static readonly HashSet<string> SharedOnLinux =
+    [
+        "", "/bin", "/sbin", "/lib", "/lib64", "/opt", "/home", "/root", "/tmp", "/usr", "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/lib64", "/usr/libexec", "/usr/games", "/usr/share",
+        "/usr/local", "/usr/local/bin", "/usr/local/sbin", "/usr/local/lib", "/app/bin",
+    ];
+
+    static bool IsSharedOnLinux(string folder) => SharedOnLinux.Contains(folder)
+        || Regex.IsMatch(folder, @"\A(/home/[^/]+|/root)(/(\.local|\.local/bin|\.local/share|bin|[^/.]+))?\z") || Regex.IsMatch(folder, @"\A/usr/lib/[a-z0-9_]+-linux-gnu\z");
+
+    string[] LinuxRuleValues()
+    {
+        // A snap lives in a folder with the number of its revision, which changes with every update.
+        if (Regex.Match(Path, @"\A/snap/([^/]+)/[^/]+/") is { Success: true } snap) return [$"^/snap/{Escape(snap.Groups[1].Value)}/[^/]+/"];
+        // Inside a Flatpak every app sees itself in /app, so only the name of the program tells them apart.
+        if (Path.StartsWith("/app/", StringComparison.Ordinal)) return [Path[(Path.LastIndexOf('/') + 1)..]];
+        var file = Path[(Path.LastIndexOf('/') + 1)..];
+        // An AppImage mounts itself in /tmp/.mount_ + the first six letters of its file + random ones.
+        if (file.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase)) return [Path, $@"^/tmp/\.mount_{Escape(file[..Math.Min(6, file.Length)])}[^/]*/"];
+        var folder = Path[..Math.Max(Path.LastIndexOf('/'), 0)];
+        if (Regex.IsMatch(folder[(folder.LastIndexOf('/') + 1)..], @"\A(app-)?\d+(\.\d+)+\z")) folder = folder[..folder.LastIndexOf('/')];
+        return IsSharedOnLinux(folder) ? [Path] : [$"^{Escape(folder)}/"];
+    }
+
+    static string LinuxLabel(string value)
+    {
+        if (!value.StartsWith('^')) return value[(value.LastIndexOf('/') + 1)..];
+        var plain = Unescape(value[1..].Replace("(?i)", "", StringComparison.Ordinal));
+        if (Regex.Match(plain, @"\A/snap/([^/]+)/") is { Success: true } snap) return snap.Groups[1].Value;
+        if (Regex.Match(plain, @"\A/tmp/\.mount_([^\[]+)") is { Success: true } image) return image.Groups[1].Value + "… (AppImage)";
+        plain = plain.TrimEnd('/', '$');
+        if (plain.EndsWith("/versions", StringComparison.Ordinal)) plain = plain[..^9]; // ~/.local/share/claude/versions/2.1.3
+        return plain[(plain.LastIndexOf('/') + 1)..];
+    }
+
     /// <summary>Escapes for a regular expression both Go (sing-box) and .NET read alike.</summary>
     internal static string Escape(string s) => string.Concat(s.Select(c => @"\.+*?()|[]{}^$".Contains(c) ? "\\" + c : c.ToString()));
 
@@ -46,6 +82,7 @@ public sealed record AppTarget(string Path, string Name)
     /// <summary>How a rule's value reads in the list: the program or folder, not the pattern.</summary>
     public static string Label(string value)
     {
+        if (Os.IsLinux) return LinuxLabel(value);
         if (!value.StartsWith('^') && !value.Contains('\\')) return value;
         var plain = value;
         if (plain.StartsWith('^'))
