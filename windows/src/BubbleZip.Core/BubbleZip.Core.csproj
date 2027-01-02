@@ -6,6 +6,7 @@
     <!-- Texts that name Windows, as they read on Linux. -->
     <EmbeddedResource Include="linux.strings" LogicalName="linux.strings" />
     <EmbeddedResource Include="ru.linux.strings" LogicalName="ru.linux.strings" />
+    <EmbeddedResource Include="..\..\..\scripts\app\release-notes.md" LogicalName="release-notes.md" />
     <EmbeddedResource Include="regions.tsv" LogicalName="regions.tsv" />
   </ItemGroup>
   <ItemGroup>

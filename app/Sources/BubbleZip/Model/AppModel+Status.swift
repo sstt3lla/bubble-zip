@@ -3,6 +3,9 @@ import Foundation
 
 /// What the windows and the menu say about the protection.
 extension AppModel {
+    /// The wall stands and was not taken down for a pause: an update leaves it so.
+    var protectionIsOn: Bool { snapshot.wallLoaded && data.mode != .off && data.pause == nil }
+
     var status: ProtectionStatus {
         if !snapshot.serviceInstalled { return .notInstalled }
         if data.mode == .off { return .off }

@@ -40,8 +40,8 @@ enum Updater {
     }
 
     /// The package replaces the app and the helper. The root helper installs it without a
-    /// password; `quiet` updates never fall back to opening the installer window.
-    private static func installPackage(_ release: ReleaseInfo, url: URL, engine: SystemEngine?, current: String, quiet: Bool,
+    /// password. If it cannot, the installer window opens.
+    private static func installPackage(_ release: ReleaseInfo, url: URL, engine: SystemEngine?, current: String,
                                        progress: @escaping @Sendable (String) -> Void) async throws {
         guard let sigURL = release.signatureURL else { throw UpdateError.noSignature }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bz-update-\(UUID().uuidString)")
@@ -57,7 +57,6 @@ enum Updater {
             do {
                 try await engine.installUpdate(package: pkg, version: release.version, signature: signature)
             } catch {
-                if quiet { throw error }
                 keep = true
                 progress(L("Opening the installer…"))
                 await MainActor.run { _ = NSWorkspace.shared.open(pkg) }
@@ -67,16 +66,15 @@ enum Updater {
             try await Task.sleep(for: .seconds(180))
             throw UpdateError.stalled
         }
-        if quiet { throw EngineError.helperUnavailable }
         keep = true
         progress(L("Opening the installer…"))
         await MainActor.run { _ = NSWorkspace.shared.open(pkg) }
     }
 
-    static func install(_ release: ReleaseInfo, engine: SystemEngine?, current version: String, quiet: Bool = false, progress: @escaping @Sendable (String) -> Void) async throws {
+    static func install(_ release: ReleaseInfo, engine: SystemEngine?, current version: String, progress: @escaping @Sendable (String) -> Void) async throws {
         guard let url = release.downloadURL else { throw UpdateError.noAsset }
         if url.pathExtension.lowercased() == "pkg" {
-            try await installPackage(release, url: url, engine: engine, current: version, quiet: quiet, progress: progress)
+            try await installPackage(release, url: url, engine: engine, current: version, progress: progress)
             return
         }
         let (tmpZip, _) = try await TunnelSession.download(from: url)

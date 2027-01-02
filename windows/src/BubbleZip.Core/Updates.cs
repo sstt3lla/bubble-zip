@@ -28,9 +28,26 @@ public static class UpdateChecker
         return false;
     }
 
-    /// <summary>Release notes: list items of the release body, at most five.</summary>
-    public static List<string> Notes(string body) => body.Split('\n', '\r').Select(l => l.Trim())
-        .Where(l => l.Length > 2 && l[0] is '-' or '*' or '•' && l[1] == ' ').Select(l => l[2..]).Take(5).ToList();
+    /// <summary>Release notes: list items of the release body, at most five. The part under "Что нового" or "What's new", by
+    /// language; a body without such a part is read whole.</summary>
+    public static List<string> Notes(string body, AppLanguage? language = null)
+    {
+        var lines = body.Split('\n', '\r').Select(l => l.Trim()).ToList();
+        var start = lines.FindIndex(l => IsHeading(l, language ?? Localizer.Language));
+        return (start < 0 ? lines : lines.Skip(start + 1).TakeWhile(l => !l.StartsWith('#')))
+            .Where(l => l.Length > 2 && l[0] is '-' or '*' or '•' && l[1] == ' ').Select(l => l[2..]).Take(5).ToList();
+    }
+
+    static bool IsHeading(string line, AppLanguage language) => line.StartsWith('#')
+        && line.TrimStart('#', ' ').Replace('’', '\'').StartsWith(language == AppLanguage.Ru ? "Что нового" : "What's new", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The notes the app carries, or nothing when they are about another version.</summary>
+    public static List<string> NotesOfInstalled(string version, string text, AppLanguage? language = null) =>
+        text.Split('\n', '\r').Any(l => IsHeading(l.Trim(), language ?? Localizer.Language) && l.Trim().EndsWith(" " + version, StringComparison.Ordinal)) ? Notes(text, language) : [];
+
+    /// <summary>Whether this start is the first one after an update. Versions before 2.7.8 did not write down which one ran,
+    /// so without it a finished setup tells an old user from a new one.</summary>
+    public static bool WasUpdated(string? last, string current, bool setupCompleted) => last is null ? setupCompleted : IsNewer(current, last);
 
     /// <summary>The release GitHub describes, or null when it is not newer or has no installer for this processor yet.</summary>
     public static ReleaseInfo? Release(JsonValue json, string currentVersion, string architecture)

@@ -184,6 +184,8 @@ sealed class Tray : INotifier, IDisposable
     public void LeakReset() => Say(L("Leak Protection Was Reset"), L("The wall is not up: traffic can go around the proxy and VPN."), Tab(AppTab.Home));
     public void ConnectionLost(string reason) => Say(L("No Connection"), LF($"{reason} Traffic is blocked so nothing leaks."), Tab(AppTab.Home));
     public void UpdateAvailable(string version) => Say(LF($"Bubble Zip {version} Is Available"), L("Your connections, rules and settings are kept."), () => model.ShowUpdateSheet = true);
+    public void Updated(string version, IReadOnlyList<string> notes) => Say(LF($"Bubble Zip Was Updated to {version}"),
+        notes.Count == 0 ? L("Your connections, rules and settings are kept.") : string.Join("\n", notes.Take(3).Select(n => "• " + n)), Tab(AppTab.Home));
     public void NewServers(string subscription, int count) => Say(L("New VPN Servers"), LF($"New servers in {subscription}: {count}. Open Connections to use them."), Tab(AppTab.Connections));
     public void IpFlagged(string name) => Say(LF($"{name}: bad address"), L("Sites distrust this address. Open Connections to see why."), Tab(AppTab.Connections));
     /// <summary>An agent's request is approved in the window, never from a message.</summary>

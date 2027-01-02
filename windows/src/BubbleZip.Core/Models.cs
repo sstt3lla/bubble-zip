@@ -282,9 +282,10 @@ public sealed class AppSettings
     public bool NotifyConnectionProblems { get; set; } = true;
     public bool NotifyNewServers { get; set; } = true;
     public bool NotifyLeakProtection { get; set; } = true;
-    public bool AutoInstallUpdates { get; set; } = true;
     public string? SkippedVersion { get; set; }
     public DateTimeOffset? LastUpdateCheck { get; set; }
+    /// <summary>The version that ran last, to say once that the app was updated.</summary>
+    public string? LastRunVersion { get; set; }
     public bool AgentsAllowed { get; set; } = true;
     public AgentPermission AgentPermission { get; set; } = AgentPermission.Rules;
     /// <summary>The script install was taken over (its proxy imported, its tasks and wall removed).</summary>

@@ -19,6 +19,27 @@ public sealed class UpdateTests : IDisposable
         return path;
     }
 
+    const string Body = "## Скачать\n- Ссылка\n## Что нового в 2.7.8\n- Один\n- Два\n## What’s new in 2.7.8\n- One\n### Package\n- Inside";
+
+    [Fact]
+    public void NotesInTheLanguageOfTheApp()
+    {
+        Assert.Equal(["Один", "Два"], UpdateChecker.Notes(Body, AppLanguage.Ru));
+        Assert.Equal(["One"], UpdateChecker.Notes(Body, AppLanguage.En));
+        Assert.Equal(["One"], UpdateChecker.Notes("## What's new\n- One", AppLanguage.Ru));
+        Assert.Equal(["Один", "Два"], UpdateChecker.NotesOfInstalled("2.7.8", Body, AppLanguage.Ru));
+        Assert.Empty(UpdateChecker.NotesOfInstalled("2.7.9", Body, AppLanguage.Ru));
+    }
+
+    [Theory]
+    [InlineData(null, "2.7.8", true, true)]
+    [InlineData(null, "2.7.8", false, false)]
+    [InlineData("2.7.8", "2.7.9", true, true)]
+    [InlineData("2.7.8", "2.7.8", true, false)]
+    [InlineData("2.7.9", "2.7.8", true, false)]
+    public void SaysOnceThatItWasUpdated(string? last, string current, bool setUp, bool says) =>
+        Assert.Equal(says, UpdateChecker.WasUpdated(last, current, setUp));
+
     [Fact]
     public void AcceptsWhatTheMacSigned() => UpdateSignature.Verify(Package("new"), "2.5.0", Signature + "\n", "2.4.0", TestPublic);
 

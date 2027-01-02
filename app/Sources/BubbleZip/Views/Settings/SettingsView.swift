@@ -71,13 +71,8 @@ struct SettingsView: View {
                     } else if model.release != nil {
                         Button(L("Install…")) { model.showUpdateSheet = true }.capsuleButton(prominent: true)
                     } else {
-                        Button(L("Check Now")) { Task { await model.checkForUpdates(userInitiated: true) } }.capsuleButton()
+                        Button(L("Check for Updates")) { Task { await model.checkForUpdates(userInitiated: true) } }.capsuleButton()
                     }
-                }
-                RowDivider(iconInset: true)
-                FormRow(title: L("Install updates automatically"), subtitle: L("Connections, rules and settings are kept"),
-                        icon: "outline/refresh-dot", tint: Theme.indigo) {
-                    Toggle("", isOn: $model.data.settings.autoInstallUpdates).labelsHidden().toggleStyle(.switch)
                 }
             }
 
@@ -202,8 +197,11 @@ struct UpdateSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.fillQuaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.section, style: .continuous))
             }
-            Toggle(L("Install updates automatically"), isOn: $model.data.settings.autoInstallUpdates)
-                .toggleStyle(.checkbox)
+            if model.protectionIsOn {
+                Label(L("Bubble Zip closes and opens again. Protection stays on, the internet may stop for a moment."), systemImage: "checkmark.shield")
+                    .font(Theme.Font.callout).foregroundStyle(Theme.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: Theme.Gap.inlineMd) {
                 Button(L("Skip")) { model.skipRelease() }
                     .buttonStyle(.plain).foregroundStyle(Theme.link).font(Theme.Font.bodyMedium)

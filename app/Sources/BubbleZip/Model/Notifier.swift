@@ -13,6 +13,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     enum Category {
         static let leak = "LEAK_RESET"
         static let update = "UPDATE"
+        static let updated = "UPDATED"
         static let servers = "NEW_SERVERS"
         static func connection(_ alt: String?) -> String { alt == nil ? "CONNECTION" : "CONNECTION_ALT" }
     }
@@ -77,6 +78,12 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     func updateAvailable(version: String) {
         post(id: "update", title: L("Bubble Zip \(version) Is Available"),
              body: L("Your connections, rules and settings are kept."), category: Category.update)
+    }
+
+    func updated(version: String, notes: [String]) {
+        post(id: "updated", title: L("Bubble Zip Was Updated to \(version)"),
+             body: notes.isEmpty ? L("Your connections, rules and settings are kept.") : notes.prefix(3).map { "• \($0)" }.joined(separator: "\n"),
+             category: Category.updated)
     }
 
     func newServers(subscription: String, count: Int) {

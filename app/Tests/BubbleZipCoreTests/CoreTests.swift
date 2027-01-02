@@ -211,6 +211,29 @@ import Testing
         #expect(UpdateChecker.notes(fromBody: "## What's new\n- One\n* Two\ntext") == ["One", "Two"])
     }
 
+    @Test func notesInTheLanguageOfTheApp() {
+        let body = "## Скачать\n- Ссылка\n## Что нового в 2.7.8\n- Один\n- Два\n## What’s new in 2.7.8\n- One\n### Package\n- Inside"
+        #expect(UpdateChecker.notes(fromBody: body, language: .ru) == ["Один", "Два"])
+        #expect(UpdateChecker.notes(fromBody: body, language: .en) == ["One"])
+        #expect(UpdateChecker.notes(fromBody: "## What's new\n- One", language: .ru) == ["One"])
+        #expect(UpdateChecker.notes(ofInstalled: "2.7.8", from: body, language: .ru) == ["Один", "Два"])
+        #expect(UpdateChecker.notes(ofInstalled: "2.7.9", from: body, language: .ru).isEmpty)
+    }
+
+    @Test func saysOnceThatItWasUpdated() {
+        #expect(UpdateChecker.wasUpdated(from: nil, to: "2.7.8", setupCompleted: true))
+        #expect(!UpdateChecker.wasUpdated(from: nil, to: "2.7.8", setupCompleted: false))
+        #expect(UpdateChecker.wasUpdated(from: "2.7.8", to: "2.7.9", setupCompleted: true))
+        #expect(!UpdateChecker.wasUpdated(from: "2.7.8", to: "2.7.8", setupCompleted: true))
+        #expect(!UpdateChecker.wasUpdated(from: "2.7.9", to: "2.7.8", setupCompleted: true))
+    }
+
+    /// 2.7.7 refuses a file without this field and would set the saved connections aside.
+    @Test func olderVersionsStillReadTheSettings() throws {
+        let saved = try JSONValue.parse(JSONEncoder().encode(AppSettings()))
+        #expect(saved["autoInstallUpdates"]?.boolValue == false)
+    }
+
     @Test func privateAddresses() {
         #expect(SystemSnapshot.isPrivate("192.168.1.1"))
         #expect(SystemSnapshot.isPrivate("172.20.0.1"))

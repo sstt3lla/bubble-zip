@@ -27,13 +27,36 @@ public enum UpdateChecker {
         return false
     }
 
-    /// Release notes: list items of the release body, at most five.
-    public static func notes(fromBody body: String) -> [String] {
-        body.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { $0.hasPrefix("- ") || $0.hasPrefix("* ") || $0.hasPrefix("• ") }
+    /// Release notes: list items of the release body, at most five. The part under "Что нового" or
+    /// "What's new", by language; a body without such a part is read whole.
+    public static func notes(fromBody body: String, language: AppLanguage = Localizer.language) -> [String] {
+        let lines = body.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        var part = lines[...]
+        if let start = lines.firstIndex(where: { isHeading($0, language) }) {
+            part = lines[(start + 1)...].prefix { !$0.hasPrefix("#") }
+        }
+        return part.filter { $0.hasPrefix("- ") || $0.hasPrefix("* ") || $0.hasPrefix("• ") }
             .map { String($0.dropFirst(2)) }
             .prefix(5).map { $0 }
+    }
+
+    private static func isHeading(_ line: String, _ language: AppLanguage) -> Bool {
+        guard line.hasPrefix("#") else { return false }
+        let title = line.drop { $0 == "#" || $0 == " " }.lowercased().replacingOccurrences(of: "’", with: "'")
+        return title.hasPrefix(language == .ru ? "что нового" : "what's new")
+    }
+
+    /// The notes the app carries, or nothing when they are about another version.
+    public static func notes(ofInstalled version: String, from text: String, language: AppLanguage = Localizer.language) -> [String] {
+        let about = text.split(whereSeparator: \.isNewline).contains { isHeading(String($0), language) && $0.hasSuffix(" \(version)") }
+        return about ? notes(fromBody: text, language: language) : []
+    }
+
+    /// Whether this start is the first one after an update. Versions before 2.7.8 did not write down
+    /// which one ran, so without it a finished setup tells an old user from a new one.
+    public static func wasUpdated(from last: String?, to current: String, setupCompleted: Bool) -> Bool {
+        guard let last else { return setupCompleted }
+        return isNewer(current, than: last)
     }
 
     public static func latest(repository: String, currentVersion: String) async throws -> ReleaseInfo? {

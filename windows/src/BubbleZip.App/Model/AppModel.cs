@@ -38,6 +38,7 @@ public interface INotifier
     void LeakReset();
     void ConnectionLost(string reason);
     void UpdateAvailable(string version);
+    void Updated(string version, IReadOnlyList<string> notes);
     void NewServers(string subscription, int count);
     void IpFlagged(string name);
     void AgentAsks(string title, string reason);
@@ -218,6 +219,7 @@ public sealed partial class AppModel
     {
         if (started) return;
         started = true;
+        AnnounceUpdate();
         LoadAgentActivity();
         LoadIpScores();
         SyncAgentServer();

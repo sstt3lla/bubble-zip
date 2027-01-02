@@ -470,8 +470,6 @@ public sealed partial class AppModel
                 return;
             }
             if (!userInitiated && Data.Settings.SkippedVersion == r.Version) return;
-            // Installed on its own only while nobody is using the window: the app restarts.
-            if (Data.Settings.AutoInstallUpdates && !userInitiated && !IsSandbox && !IsActive() && await InstallUpdate(quiet: true)) return;
             // The window may be closed, so say it in a notification too, once.
             if (!userInitiated && announcedVersion != r.Version) { announcedVersion = r.Version; Notifier?.UpdateAvailable(r.Version); }
             ShowUpdateSheet = true;
@@ -486,13 +484,28 @@ public sealed partial class AppModel
         ShowUpdateSheet = false;
     }
 
+    /// <summary>The wall stands and was not taken down for a pause: an update leaves it so.</summary>
+    public bool ProtectionIsOn => Snapshot.WallUp && Data.Mode != RoutingMode.Off && Data.Pause is null;
+
+    /// <summary>Says once after an update that the new version runs, and what is new in it.</summary>
+    void AnnounceUpdate()
+    {
+        var last = Data.Settings.LastRunVersion;
+        if (IsSandbox || last == AppVersion) return;
+        Edit(d => d.Settings.LastRunVersion = AppVersion);
+        if (!UpdateChecker.WasUpdated(last, AppVersion, Data.SetupCompleted)) return;
+        using var file = typeof(UpdateChecker).Assembly.GetManifestResourceStream("release-notes.md")!;
+        using var text = new StreamReader(file);
+        Notifier?.Updated(AppVersion, UpdateChecker.NotesOfInstalled(AppVersion, text.ReadToEnd()));
+    }
+
     void Progress(string? text) { UpdateProgress = text; Notify(); }
 
     /// <summary>Downloads the installer, checks its signature and hands it to the service, which checks it again and starts it.
-    /// The installer closes this app and opens the new one.</summary>
-    public async Task<bool> InstallUpdate(bool quiet = false)
+    /// The installer closes this app and opens the new one. Only by the button: nothing is ever installed on its own.</summary>
+    public async Task InstallUpdate()
     {
-        if (Release is not { } r || UpdateProgress is not null) return false;
+        if (Release is not { } r || UpdateProgress is not null) return;
         var folder = Path.Combine(Path.GetTempPath(), $"bz-update-{Guid.NewGuid():N}");
         try
         {
@@ -504,15 +517,14 @@ public sealed partial class AppModel
                 await Task.Delay(1000);
                 ShowUpdateSheet = false;
                 Alert = new(L("Sandbox"), LF($"Bubble Zip {r.Version} would be installed now and the app restarted. Your connections, rules and settings are kept."));
-                return true;
+                return;
             }
             if (OperatingSystem.IsLinux())
             {
                 // The package is installed by the person: root's password is theirs to give.
-                if (quiet) return false;
                 ShowUpdateSheet = false;
                 Open($"https://github.com/{UpdateRepository}/releases/tag/v{r.Version}");
-                return true;
+                return;
             }
             if (r.DownloadUrl is null) throw new CoreException(L("The release has no installer for this PC."));
             if (r.SignatureUrl is null) throw new CoreException(L("The release has no signature, so it was not installed."));
@@ -529,8 +541,7 @@ public sealed partial class AppModel
         }
         catch (Exception e) when (IsExpected(e))
         {
-            if (!quiet) Alert = new(L("The update failed"), e.Message);
-            return false;
+            Alert = new(L("The update failed"), e.Message);
         }
         finally
         {

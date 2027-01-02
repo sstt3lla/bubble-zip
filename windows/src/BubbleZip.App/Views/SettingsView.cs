@@ -48,8 +48,7 @@ public static class SettingsView
         Section(L("Updates"),
         [
             FormRow(() => LF($"Bubble Zip {AppModel.AppVersion}"), UpdateNote, "filled/download", Th.Green, Dyn(() => (Model.Busy.Contains("update"), Model.Release is not null), s =>
-                s.Item1 ? new Spinner() : s.Item2 ? Capsule(L("Install…"), () => Model.ShowUpdateSheet = true, Kind.Prominent) : Capsule(L("Check Now"), () => _ = Model.CheckForUpdates(userInitiated: true)))),
-            OperatingSystem.IsLinux() ? null : Toggle(L("Install updates automatically"), "outline/refresh-dot", Th.Indigo, () => S.AutoInstallUpdates, (s, on) => s.AutoInstallUpdates = on, L("Connections, rules and settings are kept")),
+                s.Item1 ? new Spinner() : s.Item2 ? Capsule(L("Install…"), () => Model.ShowUpdateSheet = true, Kind.Prominent) : Capsule(L("Check for Updates"), () => _ = Model.CheckForUpdates(userInitiated: true)))),
         ]),
         V(12,
             Section(L("Help"),
@@ -127,7 +126,8 @@ public static class UpdateSheet
                     V(8, Text(L("A new version of Bubble Zip is available"), 17, FontWeight.Bold, wrap: true),
                         Callout(LF($"Bubble Zip {r?.Version ?? ""} — you have {AppModel.AppVersion}. Your connections, rules and settings are kept."))).Grow()),
                 notes,
-                OperatingSystem.IsLinux() ? null : Tick(L("Install updates automatically"), Model.Data.Settings.AutoInstallUpdates, on => Model.Edit(d => d.Settings.AutoInstallUpdates = on)),
+                !Model.ProtectionIsOn ? null : Callout(L(OperatingSystem.IsLinux() ? "The download page opens. Install the new version over this one: protection stays on."
+                    : "Bubble Zip closes and opens again. Protection stays on, the internet may stop for a moment.")),
                 Row(8, LinkButton(L("Skip"), Model.SkipRelease), Spacer(), Dyn(() => Model.UpdateProgress, p => p is null
                     ? H(8, Capsule(L("Later"), close), Capsule(L("Install Update"), () => _ = Model.InstallUpdate(), Kind.Prominent).Default()) : H(8, new Spinner(), Callout(p))))).Pad(24, 24),
         };

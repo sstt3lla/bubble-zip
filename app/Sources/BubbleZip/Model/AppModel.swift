@@ -175,6 +175,7 @@ final class AppModel {
             lastError = SecretError.unreadable.localizedDescription
             secretsFailed = true
         }
+        data.settings.autoInstallUpdates = false
         data.moveDirectRulesToProxy()
         data.showHiddenChoices()
         if let tab = options.tab { selectedTab = tab }
@@ -198,6 +199,7 @@ final class AppModel {
 
     func start() {
         guard loops.isEmpty else { return }
+        announceUpdate()
         loadAgentActivity()
         loadIPScores()
         syncAgentServer()

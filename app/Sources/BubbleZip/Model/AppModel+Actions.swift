@@ -515,11 +515,6 @@ extension AppModel {
             release = r
             if let r {
                 if userInitiated || data.settings.skippedVersion != r.version {
-                    // Installed on its own only while nobody is using the window: the app
-                    // restarts, the connection does not.
-                    if data.settings.autoInstallUpdates, !userInitiated, !isSandbox, !NSApp.isActive {
-                        if await installUpdate(quiet: true) { return }
-                    }
                     // The window may be closed, so say it in a notification too, once.
                     if !userInitiated && announcedVersion != r.version {
                         announcedVersion = r.version
@@ -540,9 +535,20 @@ extension AppModel {
         showUpdateSheet = false
     }
 
-    @discardableResult
-    func installUpdate(quiet: Bool = false) async -> Bool {
-        guard let release, updateProgress == nil else { return false }
+    /// Says once after an update that the new version runs, and what is new in it.
+    func announceUpdate() {
+        guard !isSandbox else { return }
+        let last = data.settings.lastRunVersion
+        guard last != appVersion else { return }
+        data.settings.lastRunVersion = appVersion
+        guard UpdateChecker.wasUpdated(from: last, to: appVersion, setupCompleted: data.setupCompleted) else { return }
+        let text = Bundle.main.url(forResource: "release-notes", withExtension: "md").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        notifier?.updated(version: appVersion, notes: UpdateChecker.notes(ofInstalled: appVersion, from: text ?? ""))
+    }
+
+    /// Only by the button: nothing is ever installed on its own.
+    func installUpdate() async {
+        guard let release, updateProgress == nil else { return }
         if isSandbox {
             updateProgress = L("Downloading…")
             try? await Task.sleep(for: .seconds(1))
@@ -551,17 +557,14 @@ extension AppModel {
             updateProgress = nil
             showUpdateSheet = false
             alert = AppAlert(title: L("Sandbox"), message: L("Bubble Zip \(release.version) would be installed now and the app restarted. Your connections, rules and settings are kept."))
-            return true
+            return
         }
         defer { updateProgress = nil }
         do {
             updateProgress = L("Downloading…")
-            try await Updater.install(release, engine: engine as? SystemEngine, current: appVersion, quiet: quiet,
-                                      progress: { [weak self] s in Task { @MainActor in self?.updateProgress = s } })
-            return true
+            try await Updater.install(release, engine: engine as? SystemEngine, current: appVersion, progress: { [weak self] s in Task { @MainActor in self?.updateProgress = s } })
         } catch {
-            if !quiet { alert = AppAlert(title: L("The update failed"), message: error.localizedDescription) }
-            return false
+            alert = AppAlert(title: L("The update failed"), message: error.localizedDescription)
         }
     }
 }

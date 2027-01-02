@@ -406,9 +406,13 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var notifyConnectionProblems: Bool = true
     public var notifyNewServers: Bool = true
     public var notifyLeakProtection: Bool = true
-    public var autoInstallUpdates: Bool = true
+    /// Not used since 2.7.8: updates are installed only by the button. 2.7.7 and older cannot
+    /// read the file without it, so it stays, turned off.
+    public var autoInstallUpdates: Bool = false
     public var skippedVersion: String?
     public var lastUpdateCheck: Date?
+    /// The version that ran last, to say once that the app was updated.
+    public var lastRunVersion: String?
     /// AI agents (MCP). Optional so older saved data still loads.
     public var agentsAllowedStored: Bool?
     public var agentPermissionStored: AgentPermission?

@@ -55,6 +55,7 @@ RES_BUNDLE="$(find "${BIN}" -maxdepth 1 -name 'BubbleZip_BubbleZip.bundle' | hea
 [ -n "${RES_BUNDLE}" ] || { echo "resource bundle not found" >&2; exit 1; }
 cp -R "${RES_BUNDLE}" "${APP}/Contents/Resources/"
 cp -R "${ROOT}/app/Sources/BubbleZip/Localization/"*.lproj "${APP}/Contents/Resources/"
+cp "${ROOT}/scripts/app/release-notes.md" "${APP}/Contents/Resources/" # what is new, said once after an update
 if [ -x "${SING_BOX_BIN}" ]; then
     install -m 755 "${SING_BOX_BIN}" "${APP}/Contents/Resources/sing-box"
     mkdir -p "${APP}/Contents/Resources/ThirdParty"

@@ -409,7 +409,9 @@
 "Bubble Zip %@" = "Bubble Zip %@";
 "Install…" = "Установить…";
 "Check Now" = "Проверить";
-"Install updates automatically" = "Ставить обновления автоматически";
+"Check for Updates" = "Проверить обновления";
+"Bubble Zip closes and opens again. Protection stays on, the internet may stop for a moment." = "Bubble Zip закроется и откроется снова. Защита останется включена, интернет может ненадолго пропасть.";
+"Bubble Zip Was Updated to %@" = "Bubble Zip обновился до %@";
 "Connections, rules and settings are kept" = "Подключения, правила и настройки сохраняются";
 "Help" = "Помощь";
 "Proxy, VPN and installation again" = "Прокси, VPN и установка заново";

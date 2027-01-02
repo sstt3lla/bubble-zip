@@ -91,3 +91,4 @@
 /* Said only on Linux. */
 "The system keyring does not answer, and Bubble Zip keeps passwords only there. Unlock it (Passwords and Keys) or install gnome-keyring, then try again." = "Системная связка ключей не отвечает, а Bubble Zip хранит пароли только там. Разблокируй её (приложение «Пароли и ключи») или установи gnome-keyring и попробуй снова.";
 "The firewall of the system (UFW) blocks outgoing connections. Allow them: sudo ufw default allow outgoing" = "Фаервол системы (UFW) запрещает исходящие соединения. Разреши их: sudo ufw default allow outgoing";
+"The download page opens. Install the new version over this one: protection stays on." = "Откроется страница загрузки. Поставь новую версию поверх этой: защита останется включена.";
