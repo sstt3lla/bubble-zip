@@ -45,6 +45,9 @@ void TwoVpns(AppModel m)
 (string Name, string Scenario, Action<AppModel>? Do, int Setup)[] shots =
 [
     ("01-home", "demo", null, -1), ("02-home-proxy", "proxy", null, -1), ("03-home-vpn", "vpn", null, -1), ("04-home-error", "error", null, -1), ("05-home-paused", "paused", null, -1),
+    // The state does not fit next to these names: it goes under them, whole.
+    ("06-home-long-off", "off", m => m.Edit(d => { d.Proxies[0].Name = "Основной прокси"; d.Subscriptions[0].Name = "A very long name of a subscription"; }), -1),
+    ("04-home-long-error", "error", m => m.Edit(d => d.Proxies[0].Name = "Основной прокси"), -1),
     ("06-home-off", "off", null, -1), ("07-home-not-installed", "not-installed", null, -1), ("08-home-wall-down", "wall-down", null, -1), ("09-home-flagged", "ip-flagged", null, -1),
     ("09-auto-click", "demo", m => Tab(m, AppTab.Connections), -1),
     ("09-cleanest-click", "demo", m =>

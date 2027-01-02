@@ -56,4 +56,64 @@ public class ClashTests
         Assert.Equal("b", CleanestServer.Pick(equal, "b"));
         Assert.Equal("a", CleanestServer.Pick(equal, null));
     }
+
+    /// <summary>A store that does not answer until it is opened, as a locked keyring.</summary>
+    sealed class LockedStore : ISecretStore
+    {
+        readonly MemorySecretStore inside = new();
+        public bool Open;
+        MemorySecretStore Inside => Open ? inside : throw new CoreException("locked");
+        public string? Get(string key) => Inside.Get(key);
+        public void Set(string key, string value) => Inside.Set(key, value);
+        public void Delete(string key) => Inside.Delete(key);
+    }
+
+    [Fact]
+    public void LiveDataSecretIsKeptOnceTheKeyringAnswers()
+    {
+        var store = new LockedStore();
+        var secret = new LiveDataSecret(store);
+        var first = secret.Current;
+        Assert.Throws<CoreException>(() => secret.Kept());
+        store.Open = true;
+        Assert.Equal(first, secret.Kept());
+        Assert.Equal(first, store.Get(LiveDataSecret.Name));
+        Assert.Equal(first, new LiveDataSecret(store).Kept());
+    }
+
+    [Fact]
+    public void LiveDataSecretKeptBeforeIsTakenBack()
+    {
+        var store = new LockedStore { Open = true };
+        store.Set(LiveDataSecret.Name, "before");
+        store.Open = false;
+        var secret = new LiveDataSecret(store);
+        Assert.Throws<CoreException>(() => secret.Kept());
+        store.Open = true;
+        Assert.Equal("before", secret.Kept());
+        Assert.Equal("before", secret.Current);
+    }
+
+    [Fact]
+    public async Task EveryRequestAsksForTheSecretAnew()
+    {
+        using var server = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        server.Start();
+        var secret = "one";
+        using var api = new ClashApi(() => secret, ((System.Net.IPEndPoint)server.LocalEndpoint).Port);
+        async Task<string> Asked()
+        {
+            var asking = api.Now("vpn-auto");
+            using var client = await server.AcceptTcpClientAsync();
+            using var reader = new StreamReader(client.GetStream());
+            var said = "";
+            while (await reader.ReadLineAsync() is { Length: > 0 } line) if (line.StartsWith("Authorization", StringComparison.Ordinal)) said = line;
+            await client.GetStream().WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"u8.ToArray());
+            await asking;
+            return said;
+        }
+        Assert.Equal("Authorization: Bearer one", await Asked());
+        secret = "two";
+        Assert.Equal("Authorization: Bearer two", await Asked());
+    }
 }

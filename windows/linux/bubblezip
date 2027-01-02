@@ -3,5 +3,15 @@
 # bubblezip off  takes the protection down when the app does not open (with sudo)
 case "${1:-}" in
     off) exec /opt/bubble-zip/BubbleZipService off ;;
-    *) exec /opt/bubble-zip/BubbleZip "$@" ;;
+    "" | --*)
+        if [ -z "${DISPLAY:-}" ]; then
+            echo "Bubble Zip needs a desktop to open its window. To turn the protection off without one: sudo bubblezip off" >&2
+            echo "Окну Bubble Zip нужен рабочий стол. Выключить защиту без него: sudo bubblezip off" >&2
+            exit 1
+        fi
+        exec /opt/bubble-zip/BubbleZip "$@" ;;
+    *)
+        echo "Unknown command: $1. bubblezip opens the app, sudo bubblezip off turns the protection off." >&2
+        echo "Неизвестная команда: $1. bubblezip открывает приложение, sudo bubblezip off выключает защиту." >&2
+        exit 2 ;;
 esac

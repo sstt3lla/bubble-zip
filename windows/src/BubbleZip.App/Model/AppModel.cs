@@ -131,15 +131,10 @@ public sealed partial class AppModel
         {
             Store = new(options.DataFolder ?? DataStore.DefaultDirectory);
             Secrets = FileSecretStore.ForCurrentUser(Store.SecretsPath);
-            string? clash = null;
-            try { clash = Secrets.Get(ClashSecretName); } catch (CoreException e) { refused = true; if (e is not SecretsUnreadableException) noKeyring = e.Message; }
-            if (clash is null)
-            {
-                clash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
-                // On Linux the keyring may be locked or missing: say so in the window instead of not opening at all.
-                if (!refused) try { Secrets.Set(ClashSecretName, clash); } catch (CoreException e) { (refused, noKeyring) = (true, e.Message); }
-            }
-            Engine = new SystemEngine(clash, Path.Combine(AppContext.BaseDirectory, "engines"), UpdateRepository,
+            // On Linux the keyring may be locked or missing: say so in the window instead of not opening at all.
+            liveData = new(Secrets);
+            try { liveData.Kept(); } catch (CoreException e) { refused = true; if (e is not SecretsUnreadableException) noKeyring = e.Message; }
+            Engine = new SystemEngine(() => liveData.Current, Path.Combine(AppContext.BaseDirectory, "engines"), UpdateRepository,
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             Data = TryLoad() ?? NewUserData();
         }
@@ -152,7 +147,7 @@ public sealed partial class AppModel
         Persist();
     }
 
-    public const string ClashSecretName = "clash-api-secret";
+    readonly LiveDataSecret? liveData;
     public const string UpdateRepository = "sstt3lla/bubble-zip";
 
     AppData? TryLoad()
@@ -163,7 +158,7 @@ public sealed partial class AppModel
 
     public static AppData NewUserData() => new() { Routing = { RuleSets = SampleData.DefaultRuleSets() } };
 
-    string? ClashSecret => IsSandbox ? "sandbox" : Secrets.Get(ClashSecretName);
+    string ClashSecret => liveData?.Kept() ?? "sandbox";
 
     // MARK: changes
 

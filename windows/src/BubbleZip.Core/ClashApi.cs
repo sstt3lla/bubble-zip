@@ -21,12 +21,16 @@ public sealed record LiveConnection(string Process, string? ProcessPath, string 
 public sealed class ClashApi : IDisposable
 {
     readonly HttpClient http;
+    readonly Func<string> secret;
 
-    public ClashApi(string secret, int port = KitExporter.ClashPort)
+    public ClashApi(string secret, int port = KitExporter.ClashPort) : this(() => secret, port) { }
+
+    /// <summary>The password is asked for at every request: it may change while the app runs.</summary>
+    public ClashApi(Func<string> secret, int port = KitExporter.ClashPort)
     {
+        this.secret = secret;
         // Never through a proxy set in Windows.
         http = new(new SocketsHttpHandler { UseProxy = false }) { BaseAddress = new($"http://127.0.0.1:{port}"), Timeout = TimeSpan.FromSeconds(8) };
-        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
     }
 
     public void Dispose() => http.Dispose();
@@ -34,6 +38,7 @@ public sealed class ClashApi : IDisposable
     async Task<JsonValue> Request(string path, HttpMethod? method = null, JsonValue? body = null)
     {
         using var request = new HttpRequestMessage(method ?? HttpMethod.Get, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret());
         if (body is not null)
         {
             request.Content = new ByteArrayContent(body.Encode(pretty: false));

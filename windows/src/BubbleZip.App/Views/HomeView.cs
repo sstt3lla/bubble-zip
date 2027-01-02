@@ -116,10 +116,11 @@ public static class HomeView
     {
         var tile = IconTile(glyph, tint, 28).Watch(there, (b, on) => b.Background = on ? tint : Th.Gray);
         var body = V(12, Row(6, tile, Spacer(), choice, Dyn(score, t => t is null ? null : ScoreView.Tag(t)), new Icon("outline/chevron-right", 16, Th.Label3)),
-            V(2, Row(8, Text(title, 15, FontWeight.SemiBold), Latency(latency).Align(HorizontalAlignment.Left).Grow()), Text(subtitle, 11, color: Th.Label2)));
+            // A long name or a long state does not fit in one line: the state goes under the name instead of being cut.
+            V(2, new WrapPanel { ItemSpacing = 8, Children = { Text(title, 15, FontWeight.SemiBold), Latency(latency).Align(v: VerticalAlignment.Center) } }, Text(subtitle, 11, color: Th.Label2)));
         return new Tap(body, () => Model.SelectedTab = AppTab.Connections, 16, new(20))
         {
-            HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, Dims = false,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top, Dims = false,
         }.Fills(Th.Fill4, Th.Fill3, Th.Fill2).Watch(() => $"{title()}, {latency()?.Text}, {subtitle()}", (t, v) => t.Named(v));
     }
 

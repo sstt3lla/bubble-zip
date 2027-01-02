@@ -152,7 +152,7 @@ JsonValue Exit(JsonValue o) => o["tag"]?.Str != KitExporter.ProxyTag ? o
     : JsonValue.Obj(("type", "direct"), ("tag", KitExporter.ProxyTag), ("connect_timeout", "5s"));
 var config = new ServiceConfig(real.With("outbounds", real["outbounds"]!.Items!.Select(Exit).ToArray())).Encoded();
 
-var engine = new SystemEngine("live-test", Path.Combine(folder, "engines"), null, Path.GetTempPath());
+var engine = new SystemEngine(() => "live-test", Path.Combine(folder, "engines"), null, Path.GetTempPath());
 var servers3 = new List<Process>();
 try
 {

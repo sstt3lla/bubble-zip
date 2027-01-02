@@ -94,6 +94,12 @@ jobs:
           systemctl is-active bubblezip.service
           stat -c '%U %a %n' /opt/bubble-zip /opt/bubble-zip/BubbleZip /run/bubblezip/service.sock /var/lib/bubblezip
           test -z "$(find /opt/bubble-zip \( -not -user root -o -perm /022 \) -not -type l)"
+      - name: The command without a desktop
+        run: |
+          code=0; env -u DISPLAY bubblezip status 2> said.txt || code=$?
+          cat said.txt; test "$code" = 2; grep -q "Unknown command: status" said.txt
+          code=0; env -u DISPLAY bubblezip 2> said.txt || code=$?
+          cat said.txt; test "$code" = 1; grep -q "needs a desktop" said.txt
       - name: Open the window
         run: |
           sudo apt-get install -y -q xvfb imagemagick desktop-file-utils x11-utils metacity >/dev/null

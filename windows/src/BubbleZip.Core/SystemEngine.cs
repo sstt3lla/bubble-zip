@@ -49,7 +49,7 @@ public static class ServiceClient
 }
 
 /// <summary>The real engine: steps with full rights go to the service, live data comes from sing-box's own API.</summary>
-public sealed class SystemEngine(string clashSecret, string engineFolder, string? updateRepository, string home) : IProtectionEngine
+public sealed class SystemEngine(Func<string> clashSecret, string engineFolder, string? updateRepository, string home) : IProtectionEngine
 {
     readonly ClashApi clash = new(clashSecret);
     readonly Lock gate = new();

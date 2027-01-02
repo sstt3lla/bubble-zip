@@ -102,7 +102,7 @@ JsonValue Exit(JsonValue o) => o["tag"]?.Str != KitExporter.ProxyTag ? o
     : JsonValue.Obj(("type", "direct"), ("tag", KitExporter.ProxyTag), ("connect_timeout", "5s"));
 var config = new ServiceConfig(real.With("outbounds", real["outbounds"]!.Items!.Select(Exit).ToArray())).Encoded();
 
-var engine = new SystemEngine("live-test", Path.Combine(folder, "engines"), null, Path.GetTempPath());
+var engine = new SystemEngine(() => "live-test", Path.Combine(folder, "engines"), null, Path.GetTempPath());
 
 // Two halves of windows/installer/update.ps1: turns the protection on, and looks for a way around it while the installer works.
 if (args is ["protect"])
