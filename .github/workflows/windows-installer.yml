@@ -52,3 +52,22 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: windows-screens, path: screens, if-no-files-found: ignore }
+
+  update:
+    name: Update with the protection on
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/download-artifact@v4
+        with: { name: Bubble-Zip-windows-x64, path: build }
+      - name: The check
+        run: dotnet publish windows/tests/BubbleZip.Live -c Release -r win-x64 --self-contained -o live --nologo -v q
+      - name: Update
+        shell: pwsh
+        timeout-minutes: 8
+        run: windows/installer/update.ps1

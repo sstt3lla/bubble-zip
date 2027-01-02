@@ -103,6 +103,42 @@ JsonValue Exit(JsonValue o) => o["tag"]?.Str != KitExporter.ProxyTag ? o
 var config = new ServiceConfig(real.With("outbounds", real["outbounds"]!.Items!.Select(Exit).ToArray())).Encoded();
 
 var engine = new SystemEngine("live-test", Path.Combine(folder, "engines"), null, Path.GetTempPath());
+
+// Two halves of windows/installer/update.ps1: turns the protection on, and looks for a way around it while the installer works.
+if (args is ["protect"])
+{
+    Report("internet, tied to the card, before", await Tcp(true) == "open" && await Dns(true) == "open");
+    try { await engine.Install(config); } catch (CoreException e) { Report("turns on", false, e.Message); }
+    var on = await engine.Snapshot();
+    Report("wall and tunnel are up", on is { TurnedOn: true, WallUp: true, Running: true, TunnelUp: true }, on.ToString());
+    return failures == 0 ? 0 : 1;
+}
+if (args is ["watch", var ready, var stop])
+{
+    var attempts = new List<Task<string>>();
+    var (passes, noService, noEngine, noWall) = (0, 0, 0, 0);
+    bool Runs(string name) { var found = Process.GetProcessesByName(name); foreach (var p in found) p.Dispose(); return found.Length > 0; }
+    // The list of filters is slow to get, so it has a loop of its own.
+    var walls = Task.Run(async () => { var n = 0; while (!File.Exists(stop)) { n++; if (Filters() == 0) noWall++; await Task.Delay(200); } return n; });
+    File.WriteAllText(ready, "");
+    for (var t = Stopwatch.StartNew(); !File.Exists(stop) && t.Elapsed.TotalSeconds < 180; await Task.Delay(100))
+    {
+        passes++;
+        if (!Runs("BubbleZipService")) noService++;
+        if (!Runs("sing-box")) noEngine++;
+        attempts.Add(Tcp(true));
+        attempts.Add(Dns(true));
+    }
+    var got = await Task.WhenAll(attempts);
+    Report("nothing went around during the update", attempts.Count > 20 && !got.Contains("open"), string.Join(", ", got.GroupBy(g => g).Select(g => $"{g.Key} {g.Count()}")));
+    Report("the service was away for a part of it, so the wall stood alone", noService > 0 && noEngine > 0, $"{noService} and without sing-box {noEngine} of {passes} looks");
+    var looks = await walls;
+    Report("the filters were there all the time", looks > 0 && noWall == 0, $"{looks} looks");
+    var back = "";
+    Report("sites open again through the tunnel", await Until(async () => (back = await Web()) == "open" && Runs("sing-box"), 60), back);
+    Report("the card is still closed", await Tcp(true) != "open" && await Dns(true) != "open" && Filters() > 0);
+    return failures == 0 ? 0 : 1;
+}
 try
 {
     Console.WriteLine("== before");
