@@ -37,7 +37,8 @@ Architecture: ${DEB}
 Maintainer: Bubble Zip <noreply@github.com>
 Installed-Size: $(du -sk "${ROOT}" | cut -f1)
 Depends: adduser, ca-certificates, nftables, systemd, libglib2.0-bin, libnotify-bin, libsecret-tools, pkexec | policykit-1, libc6 (>= 2.35), libstdc++6, libssl3t64 | libssl3, libicu78 | libicu76 | libicu74 | libicu70, libx11-6, libice6, libsm6, libfontconfig1, libxcursor1, libxi6, libxrandr2
-Recommends: gnome-shell-extension-appindicator, gnome-keyring
+Recommends: gnome-keyring
+Suggests: gnome-shell-extension-appindicator
 Section: net
 Priority: optional
 Homepage: https://github.com/sstt3lla/bubble-zip

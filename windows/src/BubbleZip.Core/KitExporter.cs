@@ -102,7 +102,7 @@ public sealed class KitExporter(AppData data, ISecretStore secrets, string? clas
         if (v.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) v = v[..^4];
         // `python3` is a link: the kernel names the real file, python3.12.
         var name = v.ToLowerInvariant() is "python" or "python3" ? "python[0-9.]*" : AppTarget.Escape(v);
-        return $"{(v.StartsWith('/') ? "^" : "(?i)(^|/)")}{name}( \\(deleted\\))?$";
+        return $"{(v.StartsWith('/') ? "^" : "(?i)(^|/)")}{name}(\\.exe)?( \\(deleted\\))?$";
     }
 
     static readonly string[] Conditions = ["process_path_regex", "domain_suffix", "rule_set", "ip_cidr", "port"];
