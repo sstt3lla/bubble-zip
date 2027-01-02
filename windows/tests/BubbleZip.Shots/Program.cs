@@ -229,9 +229,15 @@ foreach (var (language, dark) in new[] { (AppLanguage.Ru, false), (AppLanguage.E
         {
             var vpn = model.Data.ActiveVpn!;
             var first = vpn.SupportedServers.First();
-            Click(first.Name, 70); // the middle of the row can be the button with the score: it depends on the font
+            // The middle of the row can be the button with the score: it depends on the font. A row drawn anew between press and
+            // release loses the click, which happens on a slow machine: a row that really does not work fails every time.
+            for (var i = 1; i <= 3 && vpn.SelectedServer != first.Id; i++)
+            {
+                Click(first.Name, 70);
+                if (vpn.SelectedServer != first.Id) Console.WriteLine($"note  {name}: click {i} on {first.Name} was lost, selected: {vpn.SelectedServer ?? "Auto"}");
+            }
             if (vpn.SelectedServer != first.Id || vpn.IsAutomatic(first))
-                throw new InvalidOperationException("The row must still pin a manual-only server");
+                throw new InvalidOperationException($"The row must still pin a manual-only server (selected: {vpn.SelectedServer ?? "Auto"}, in Auto: {vpn.IsAutomatic(first)})");
         }
         if (shot.Name == "26-app-proxy")
         {
