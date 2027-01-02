@@ -20,9 +20,10 @@ public sealed class FileSecretStore(string path, Func<byte[], byte[]> protect, F
     readonly Lock gate = new();
     Dictionary<string, string>? cache;
 
-    /// <summary>Windows: DPAPI, readable by this Windows account only. Linux: a file only its owner can open;
-    /// other programs of the same person can read it.</summary>
-    public static FileSecretStore ForCurrentUser(string path) => OperatingSystem.IsLinux() ? new(path, b => b, b => b) : new(path, Dpapi.Protect, Dpapi.Unprotect);
+    /// <summary>Readable by this account only: DPAPI on Windows, a key in the keyring of the desktop on Linux.</summary>
+    public static FileSecretStore ForCurrentUser(string path) => OperatingSystem.IsLinux() ? WithKeyring(path) : new(path, Dpapi.Protect, Dpapi.Unprotect);
+
+    internal static FileSecretStore WithKeyring(string path) => new(path, data => KeyringSecrets.Protect(data, firstTime: !File.Exists(path)), KeyringSecrets.Unprotect);
 
     Dictionary<string, string> Load()
     {

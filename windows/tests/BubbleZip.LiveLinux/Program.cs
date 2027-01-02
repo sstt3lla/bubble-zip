@@ -16,6 +16,19 @@ if (args is ["ping-service"]) // run from another folder: the service must not a
     try { await ServiceClient.Call("status"); return 0; } catch (CoreException) { return 3; }
 }
 
+// With a real keyring: `secrets-write file`, then `secrets-read file` in a new process. `secrets-none file`: there is no keyring.
+if (args is ["secrets-write" or "secrets-read" or "secrets-none", var secretsFile])
+{
+    try
+    {
+        var store = FileSecretStore.ForCurrentUser(secretsFile);
+        if (args[0] == "secrets-read") return store.Get("proxy") == "made-up-for-the-check" ? 0 : 4;
+        store.Set("proxy", "made-up-for-the-check");
+        return args[0] == "secrets-write" && !File.ReadAllText(secretsFile).Contains("made-up") ? 0 : 5;
+    }
+    catch (CoreException e) { Console.WriteLine(e.Message); return args[0] == "secrets-none" && !File.Exists(secretsFile) ? 0 : 6; }
+}
+
 var failures = 0;
 void Report(string what, bool ok, string? detail = null)
 {
@@ -241,9 +254,12 @@ try
 
     Console.WriteLine("== another program empties the firewall");
     Root("nft delete table inet bubblezip");
-    Report("the app sees it", !(await engine.Snapshot()).WallUp);
+    Report("the service puts the wall back by itself", await Until(() => Task.FromResult(HasWall()), 10));
+    Report("sites still open", await Until(async () => await Open(page) == "204", 20));
+    Root("nft flush ruleset");
+    Report("and after nft flush ruleset", await Until(() => Task.FromResult(HasWall()), 10));
     await engine.RepairLeakProtection();
-    Report("repaired", (await engine.Snapshot()).WallUp && HasWall());
+    Report("the button repairs too", (await engine.Snapshot()).WallUp && HasWall());
 
     Console.WriteLine("== off");
     await engine.Stop();

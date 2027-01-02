@@ -20,23 +20,24 @@ for f in BubbleZip BubbleZipService bubblezip-mcp engines/sing-box engines/xray 
     [ -s "${APP}/${f}" ] || { echo "missing ${f}" >&2; exit 1; }
 done
 install -m 755 "${HERE}/bubblezip" "${ROOT}/usr/bin/bubblezip"
+install -m 755 "${HERE}/turn-off" "${APP}/turn-off"
 install -m 644 "${HERE}"/systemd/*.service "${ROOT}/usr/lib/systemd/system/"
-install -m 644 "${HERE}/bubble-zip.desktop" "${ROOT}/usr/share/applications/"
+install -m 644 "${HERE}"/*.desktop "${ROOT}/usr/share/applications/"
 install -m 644 windows/src/BubbleZip.App/Assets/Logo.png "${ROOT}/usr/share/icons/hicolor/256x256/apps/bubble-zip.png"
 install -m 644 LICENSE "${ROOT}/usr/share/doc/bubble-zip/copyright"
 install -m 755 "${HERE}"/debian/{postinst,prerm,postrm} "${ROOT}/DEBIAN/"
 # Only root may change these files: the service trusts the app by its path.
 find "${ROOT}" -type d -exec chmod 755 {} +
 find "${APP}" -type f -exec chmod 644 {} +
-chmod 755 "${APP}"/{BubbleZip,BubbleZipService,bubblezip-mcp,engines/sing-box,engines/xray}
+chmod 755 "${APP}"/{BubbleZip,BubbleZipService,bubblezip-mcp,turn-off,engines/sing-box,engines/xray}
 cat > "${ROOT}/DEBIAN/control" <<CONTROL
 Package: bubble-zip
 Version: ${VERSION}
 Architecture: ${DEB}
 Maintainer: Bubble Zip <noreply@github.com>
 Installed-Size: $(du -sk "${ROOT}" | cut -f1)
-Depends: adduser, ca-certificates, nftables, systemd, libglib2.0-bin, libnotify-bin, libc6 (>= 2.39), libstdc++6, libssl3t64 | libssl3, libicu78 | libicu76 | libicu74, libx11-6, libice6, libsm6, libfontconfig1, libxcursor1, libxi6, libxrandr2
-Recommends: gnome-shell-extension-appindicator
+Depends: adduser, ca-certificates, nftables, systemd, libglib2.0-bin, libnotify-bin, libsecret-tools, pkexec | policykit-1, libc6 (>= 2.35), libstdc++6, libssl3t64 | libssl3, libicu78 | libicu76 | libicu74 | libicu70, libx11-6, libice6, libsm6, libfontconfig1, libxcursor1, libxi6, libxrandr2
+Recommends: gnome-shell-extension-appindicator, gnome-keyring
 Section: net
 Priority: optional
 Homepage: https://github.com/sstt3lla/bubble-zip

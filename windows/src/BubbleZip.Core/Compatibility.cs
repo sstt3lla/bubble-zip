@@ -87,13 +87,14 @@ public static class VpnCatalog
     static readonly Dictionary<string, string> Parts = Named(
         "Clash Verge", "FlClash", "Hiddify", "v2rayN", "NekoRay", "NekoBox", "FoXray", "V2Box", "v2RayTun", "WireGuard", "OpenVPN", "NordVPN",
         "ExpressVPN", "ProtonVPN", "Surfshark", "AmneziaVPN", "AmneziaWG", "Windscribe", "Mullvad", "AdGuard VPN", "Cloudflare WARP", "Psiphon",
-        "Tun2socks", "Shadowrocket", "Proxifier", "PlanetVPN", "Radmin VPN", "CyberGhost", "TunnelBear", "Hotspot Shield", "SoftEther", "Streisand");
+        "v2rayA", "Qv2ray", "Tun2socks", "Shadowrocket", "Proxifier", "PlanetVPN", "Radmin VPN", "CyberGhost", "TunnelBear", "Hotspot Shield", "SoftEther", "Streisand");
 
     /// <summary>Names that do not contain the program's own.</summary>
     static readonly Dictionary<string, string> Aliases = new()
     {
         ["warpsvc"] = "Cloudflare WARP", ["vergemihomo"] = "Clash Verge", ["mihomoparty"] = "Mihomo", ["clashforwindows"] = "Clash", ["clashmeta"] = "Clash",
         ["outlineservice"] = "Outline", ["outlineclient"] = "Outline", ["happd"] = "Happ", ["happservice"] = "Happ",
+        ["hysteriaserver"] = "Hysteria", ["xrayserver"] = "Xray",
     };
 
     static Dictionary<string, string> Named(params string[] names) => names.ToDictionary(Key);
@@ -107,6 +108,7 @@ public static class VpnCatalog
     {
         var key = Key(Base(name));
         if (key.Length == 0 || key.Contains("tailscale") || key.Contains("bubblezip")) return null;
+        if (key.StartsWith("wgquick", StringComparison.Ordinal)) return "WireGuard"; // wg-quick@wg0.service
         return Aliases.GetValueOrDefault(key) ?? Exact.GetValueOrDefault(key) ?? Parts.FirstOrDefault(p => key.Contains(p.Key)).Value;
     }
 

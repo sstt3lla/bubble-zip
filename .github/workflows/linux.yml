@@ -74,6 +74,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { os: ubuntu-22.04, arch: x64 }
           - { os: ubuntu-24.04, arch: x64 }
           - { os: ubuntu-26.04, arch: x64 }
           - { os: ubuntu-24.04-arm, arch: arm64 }
@@ -110,6 +111,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "window-${{ matrix.os }}", path: window.png }
+      - name: Passwords in a real keyring
+        run: |
+          sudo apt-get install -y -q gnome-keyring >/dev/null
+          desktop-file-validate /usr/share/applications/bubble-zip-off.desktop
+          chmod 755 live/BubbleZip
+          dbus-run-session -- sh -c '
+            set -e
+            head -c 16 /dev/urandom | base64 | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            live/BubbleZip secrets-write "$PWD/secrets.dat"
+            live/BubbleZip secrets-read "$PWD/secrets.dat"'
+          test "$(stat -c %a secrets.dat)" = 600
+          echo "kept and read back; without a keyring:"
+          DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent live/BubbleZip secrets-none "$PWD/none.dat"
       - name: Protect
         timeout-minutes: 15
         run: |

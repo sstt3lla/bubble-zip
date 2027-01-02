@@ -111,6 +111,7 @@ public sealed partial class AppModel
     {
         Options = options;
         var refused = false;
+        string? noKeyring = null;
         if (options.Sandbox)
         {
             // Sample subscriptions include translated reasons for unsupported servers.
@@ -130,11 +131,12 @@ public sealed partial class AppModel
             Store = new(options.DataFolder ?? DataStore.DefaultDirectory);
             Secrets = FileSecretStore.ForCurrentUser(Store.SecretsPath);
             string? clash = null;
-            try { clash = Secrets.Get(ClashSecretName); } catch (CoreException) { refused = true; }
+            try { clash = Secrets.Get(ClashSecretName); } catch (CoreException e) { refused = true; if (e is not SecretsUnreadableException) noKeyring = e.Message; }
             if (clash is null)
             {
                 clash = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
-                if (!refused) Secrets.Set(ClashSecretName, clash);
+                // On Linux the keyring may be locked or missing: say so in the window instead of not opening at all.
+                if (!refused) try { Secrets.Set(ClashSecretName, clash); } catch (CoreException e) { (refused, noKeyring) = (true, e.Message); }
             }
             Engine = new SystemEngine(clash, Path.Combine(AppContext.BaseDirectory, "engines"), UpdateRepository,
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
@@ -142,7 +144,7 @@ public sealed partial class AppModel
         }
         SecretFields.Hydrate(Data, Secrets);
         Localizer.Choice = options.Language ?? Data.Settings.Language;
-        if (refused) { lastError = new SecretsUnreadableException().Message; SecretsFailed = true; }
+        if (refused) { lastError = noKeyring ?? new SecretsUnreadableException().Message; SecretsFailed = true; }
         if (options.Tab is { } tab) selectedTab = tab;
         if (options.RuleSet is { } name) openRuleSetId = Data.Routing.RuleSets.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Id;
         if (Data.ActiveVpn is { } vpn) ExpandedSubscriptions.Add(vpn.Id);

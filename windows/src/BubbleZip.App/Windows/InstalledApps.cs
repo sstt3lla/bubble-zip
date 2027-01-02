@@ -18,7 +18,7 @@ public static class InstalledApps
     static readonly ConcurrentDictionary<string, byte[]?> Pixels = new(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<string, Bitmap?> Pictures = new(StringComparer.OrdinalIgnoreCase);
 
-    public static AppTarget Target(string path) => new(path, Name(path));
+    public static AppTarget Target(string path) => OperatingSystem.IsLinux() ? LinuxApps.Target(path) : new(path, Name(path));
 
     static string Name(string path)
     {
@@ -26,10 +26,26 @@ public static class InstalledApps
         return Path.GetFileNameWithoutExtension(path);
     }
 
+    static readonly ConcurrentDictionary<string, string> LinuxIcons = new();
+
+    static List<AppTarget> ScanLinux()
+    {
+        var found = LinuxApps.Scan(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Localizer.Language == AppLanguage.Ru ? "ru" : "en");
+        foreach (var f in found) if (f.IconFile is { } file) LinuxIcons[f.App.Path] = file;
+        return [.. found.Select(f => f.App)];
+    }
+
+    static Bitmap? LinuxIcon(string path)
+    {
+        if (!LinuxIcons.TryGetValue(path, out var file)) return null;
+        try { using var s = File.OpenRead(file); return Bitmap.DecodeToWidth(s, Side * 2); }
+        catch (Exception) { return null; } // a broken picture of another program must not break the list
+    }
+
     public static IReadOnlyList<AppTarget> Scan(bool sandbox)
     {
         if (OperatingSystem.IsLinux())
-            return !sandbox ? LinuxApps.Find() : [.. new[] { ("Discord", "/usr/share/discord/Discord"), ("Google Chrome", "/opt/google/chrome/chrome"), ("Firefox", "/snap/firefox/current/firefox"),
+            return !sandbox ? ScanLinux() : [.. new[] { ("Discord", "/usr/share/discord/Discord"), ("Google Chrome", "/opt/google/chrome/chrome"), ("Firefox", "/snap/firefox/current/firefox"),
                 ("Steam", "/usr/bin/steam"), ("Telegram Desktop", "/snap/telegram-desktop/current/telegram-desktop"), ("Visual Studio Code", "/usr/share/code/code") }.Select((a, i) => new AppTarget(a.Item2, a.Item1) { Running = i is 1 or 4 })];
         if (sandbox || !OperatingSystem.IsWindows())
             return [.. new[] { ("Discord", @"C:\Users\alex\AppData\Local\Discord\app-1.0.9\Discord.exe"), ("Google Chrome", @"C:\Program Files\Google\Chrome\Application\chrome.exe"),
@@ -138,7 +154,7 @@ public static class InstalledApps
     public static Bitmap? Icon(string path)
     {
         if (Pictures.TryGetValue(path, out var done)) return done;
-        if (OperatingSystem.IsLinux()) return Pictures[path] = LinuxApps.Icon(path);
+        if (OperatingSystem.IsLinux()) return Pictures[path] = LinuxIcon(path);
         if (Pixels.GetValueOrDefault(path) is not { } pixels) return Pictures[path] = null;
         var b = new WriteableBitmap(new PixelSize(Side, Side), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         using (var frame = b.Lock())

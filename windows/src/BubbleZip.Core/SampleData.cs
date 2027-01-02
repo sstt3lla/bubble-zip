@@ -15,9 +15,9 @@ public static class SampleData
     ];
     static readonly string[] LinuxTools =
     [
-        "claude", "ChatGPT", "codex", "Antigravity", "language_server", "OpenCode", "opencode-cli", "opencode-pty",
-        "curl", "wget", "python", "python3", "node", "gh", "git", "git-remote-https",
-        "pwsh", "bash", "nslookup", "ssh", "scp", "sftp", "bun", "deno",
+        "claude", "claude-desktop", "^/.+/claude/versions/", "ChatGPT", "codex", "Antigravity", "language_server", "OpenCode", "opencode-cli", "opencode-pty",
+        "curl", "wget", "python", "python3", "node", "gh", "git", "git-remote-http", "git-remote-https",
+        "pwsh", "bash", "zsh", "dig", "nslookup", "ssh", "scp", "sftp", "bun", "deno",
     ];
 
     /// <summary>The Mac app's starter rules with the Windows names of the same programs.</summary>

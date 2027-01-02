@@ -92,8 +92,9 @@ static partial class Trouble
 
     /// <summary>What Windows remembers of the last minutes: connections of the engines, or to the servers, that some filter dropped.</summary>
 #if LINUX
-    /// <summary>nftables only counts what it drops; whose it was it does not keep.</summary>
-    static IEnumerable<string> Drops(ServiceConfig config) => [];
+    /// <summary>nftables only counts what it drops; whose it was it does not keep. But UFW may be told to close everything outgoing.</summary>
+    static IEnumerable<string> Drops(ServiceConfig config) => OtherPrograms.UfwClosesOutgoing()
+        ? [L("The firewall of the system (UFW) blocks outgoing connections. Allow them: sudo ufw default allow outgoing")] : [];
 #else
     static IEnumerable<string> Drops(ServiceConfig config)
     {

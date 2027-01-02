@@ -60,7 +60,7 @@ sealed class LinuxTray : INotifier, IDisposable
         foreach (var i in items)
         {
             if (ReferenceEquals(i, TrayItem.Line)) { m.Items.Add(new NativeMenuItemSeparator()); continue; }
-            var item = new NativeMenuItem(i.Title) { IsEnabled = i.Act is not null || i.Items is not null };
+            var item = new NativeMenuItem(i.Title.Replace("_", "__", StringComparison.Ordinal)) { IsEnabled = i.Act is not null || i.Items is not null };
             if (i.Checked) { item.ToggleType = MenuItemToggleType.Radio; item.IsChecked = true; }
             if (i.Items is not null) item.Menu = Menu(i.Items);
             if (i.Act is { } act) item.Click += (_, _) => act();
@@ -69,7 +69,7 @@ sealed class LinuxTray : INotifier, IDisposable
         return m;
     }
 
-    /// <summary>The sign of the Mac and Windows, white: the top bar of Ubuntu is dark in both themes.</summary>
+    /// <summary>The sign of the Mac and Windows, white with a dark edge: the top bar of Ubuntu is dark, the panel of Kubuntu is light.</summary>
     static RenderTargetBitmap Draw(StatusKind kind)
     {
         const double k = 64 / 18.0;
@@ -78,19 +78,17 @@ sealed class LinuxTray : INotifier, IDisposable
         Geometry Circle(double x, double y, double r) => new EllipseGeometry(new Rect((x - r) * k, (y - r) * k, 2 * r * k, 2 * r * k));
         Geometry Without(Geometry a, Geometry x) => new CombinedGeometry(GeometryCombineMode.Exclude, a, x);
         var (body, eye, ring) = (Circle(9, 9, 8), Circle(7.1, 6.7, 2.1), Without(Circle(9, 9, 8), Circle(9, 9, 6.5)));
-        switch (kind)
+        Geometry Bar(double x) => new RectangleGeometry(new Rect(x * k, 9.6 * k, 1.8 * k, 4.6 * k));
+        Geometry[] parts = kind switch
         {
-            case StatusKind.Connected or StatusKind.Connecting: c.DrawGeometry(Brushes.White, null, Without(body, eye)); break;
-            case StatusKind.Paused:
-                Geometry Bar(double x) => new RectangleGeometry(new Rect(x * k, 9.6 * k, 1.8 * k, 4.6 * k));
-                c.DrawGeometry(Brushes.White, null, Without(Without(Without(body, eye), Bar(9.4)), Bar(12.4)));
-                break;
-            default:
-                c.DrawGeometry(Brushes.White, null, ring);
-                c.DrawGeometry(Brushes.White, null, eye);
-                if (kind == StatusKind.NoConnection) c.DrawGeometry(Brushes.White, null, Circle(13, 13, 2.2));
-                break;
-        }
+            StatusKind.Connected or StatusKind.Connecting => [Without(body, eye)],
+            StatusKind.Paused => [Without(Without(Without(body, eye), Bar(9.4)), Bar(12.4))],
+            StatusKind.NoConnection => [ring, eye, Circle(13, 13, 2.2)],
+            _ => [ring, eye],
+        };
+        var edge = new Pen(new SolidColorBrush(Color.FromArgb(0xB3, 0, 0, 0)), 1.8 * k);
+        foreach (var p in parts) c.DrawGeometry(null, edge, p);
+        foreach (var p in parts) c.DrawGeometry(Brushes.White, null, p);
         return b;
     }
 
@@ -100,7 +98,9 @@ sealed class LinuxTray : INotifier, IDisposable
     async void Say(string title, string text, Action? open = null)
     {
         if (model.IsSandbox) return;
-        var (_, answer) = await Task.Run(() => LinuxDesktop.Run("notify-send", "--app-name=Bubble Zip", "--icon=bubble-zip", $"--action=default={L("Open Bubble Zip…")}", "--", title, text));
+        var (code, answer) = await Task.Run(() => LinuxDesktop.Run("notify-send", "--app-name=Bubble Zip", "--icon=bubble-zip", $"--action=default={L("Open Bubble Zip…")}", "--", title, text));
+        // Ubuntu 22.04 has no --action: the message alone, and the window is opened from the icon.
+        if (code != 0 && answer.Length == 0) await Task.Run(() => LinuxDesktop.Run("notify-send", "--app-name=Bubble Zip", "--icon=bubble-zip", "--", title, text));
         if (answer.Trim() != "default") return;
         open?.Invoke();
         model.OpenMainWindow?.Invoke();

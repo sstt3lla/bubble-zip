@@ -80,7 +80,11 @@ public class CoreTests
     public void FindsTheProgram(string exec, string? program) => Assert.Equal(program, DesktopFile.Program(exec));
 
     [Theory]
-    [InlineData("/opt/google/chrome/chrome", "^/opt/google/")]
+    [InlineData("/opt/google/chrome/chrome", "^/opt/google/chrome/")]
+    [InlineData("/home/me/.local/bin/tool", "/home/me/.local/bin/tool")]
+    [InlineData("/home/me/Downloads/tool", "/home/me/Downloads/tool")]
+    [InlineData("/home/me/.config/discord/0.0.75/Discord", "^/home/me/\\.config/discord/")]
+    [InlineData("/app/bin/telegram-desktop", "telegram-desktop")]
     [InlineData("/snap/firefox/123/usr/lib/firefox/firefox", "^/snap/firefox/")]
     [InlineData("/usr/lib/x86_64-linux-gnu/app", "/usr/lib/x86_64-linux-gnu/app")]
     [InlineData("/usr/bin/curl", "/usr/bin/curl")]
@@ -89,6 +93,12 @@ public class CoreTests
     [Theory]
     [InlineData("curl", "/usr/bin/curl", true)]
     [InlineData("curl", "/usr/bin/mycurl", false)]
+    [InlineData("Telegram.exe", "/opt/telegram/Telegram", true)] // a list made on Windows
+    [InlineData("python3", "/usr/bin/python3.12", true)]
+    [InlineData("python3", "/usr/bin/python3-config", false)]
+    [InlineData("chrome", "/opt/google/chrome/chrome (deleted)", true)] // replaced by an update while it is open
+    [InlineData("^/.+/claude/versions/", "/home/me/.local/share/claude/versions/2.1.3", true)]
+    [InlineData("telegram-desktop", "/app/bin/telegram-desktop", true)]
     [InlineData("Telegram", "/opt/telegram/telegram", true)]
     [InlineData("/usr/bin/curl", "/usr/bin/curl", true)]
     [InlineData("/usr/bin/curl", "/home/a/usr/bin/curl", false)]
@@ -100,6 +110,75 @@ public class CoreTests
     [InlineData("C.UTF-8", null)]
     [InlineData(null, null)]
     public void TheCountryOfTheFormats(string? locale, string? country) => Assert.Equal(country, DeviceRegion.LocaleCountry(locale));
+
+    [Fact] public void AnAppImageIsFoundWhereItMountsItself()
+    {
+        var values = new AppTarget("/home/me/Apps/Obsidian-1.8.AppImage", "Obsidian").RuleValues;
+        bool Hits(string path) => values.Any(v => Regex.IsMatch(path, KitExporter.ProgramPattern(v, linux: true)));
+        Assert.True(Hits("/tmp/.mount_ObsidiXk2p9a/obsidian"));
+        Assert.False(Hits("/tmp/.mount_OtherAXk2p9a/other"));
+    }
+
+    [Theory]
+    [InlineData("^/snap/firefox/", "firefox")]
+    [InlineData("^/.+/claude/versions/", "claude")]
+    [InlineData("/usr/bin/gedit", "gedit")]
+    public void ARuleReadsAsItsProgram(string value, string label) => Assert.Equal(label, AppTarget.Label(value));
+
+    [Theory]
+    [InlineData("env BAMF_DESKTOP_FILE_HINT=/x.desktop /snap/bin/firefox %u", "/snap/firefox/current/firefox")]
+    [InlineData("/usr/bin/flatpak run --branch=stable --command=telegram-desktop --file-forwarding org.telegram.desktop -- @@u %u @@", "/app/bin/telegram-desktop")]
+    [InlineData("/no/such/program", null)]
+    public void CommandsOfTheMenu(string exec, string? program) => Assert.Equal(program, LinuxApps.Program(exec));
+
+    [Theory]
+    [InlineData("wg-quick@wg0", "WireGuard")]
+    [InlineData("v2raya", "v2rayA")]
+    [InlineData("hysteria-server", "Hysteria")]
+    [InlineData("cups", null)]
+    public void ServicesOfOtherVpns(string service, string? program) => Assert.Equal(program, VpnCatalog.Match(service));
+
+    [Fact] public void UfwThatClosesOutgoingIsSeen()
+    {
+        Assert.True(OtherPrograms.UfwCloses("ENABLED=yes\n", "IPV6=yes\nDEFAULT_OUTPUT_POLICY=\"DROP\"\n"));
+        Assert.False(OtherPrograms.UfwCloses("ENABLED=no\n", "DEFAULT_OUTPUT_POLICY=\"DROP\"\n"));
+        Assert.False(OtherPrograms.UfwCloses("ENABLED=yes\n", "DEFAULT_OUTPUT_POLICY=\"ACCEPT\"\n"));
+        Assert.False(OtherPrograms.UfwCloses(null, null));
+    }
+
+    [Fact] public void PasswordsAreReadableOnlyWithTheKeyring()
+    {
+        var dir = Directory.CreateTempSubdirectory("bz-secrets").FullName;
+        var tool = KeyringSecrets.Tool;
+        string? kept = null;
+        var broken = false;
+        KeyringSecrets.Forget();
+        KeyringSecrets.Tool = (a, input) =>
+        {
+            if (broken) return (1, "", "Cannot autolaunch D-Bus");
+            if (a[0] == "store") { kept = input; return (0, "", ""); }
+            return kept is null ? (1, "", "") : (0, kept, "");
+        };
+        try
+        {
+            var file = dir + "/secrets.dat";
+            FileSecretStore.WithKeyring(file).Set("proxy", "made-up");
+            Assert.Equal("made-up", FileSecretStore.WithKeyring(file).Get("proxy"));
+            Assert.DoesNotContain("made-up", File.ReadAllText(file));
+            var before = File.ReadAllBytes(file);
+            // The key is gone: reported, and the file stays for the day it is back.
+            (var key, kept) = (kept, null);
+            KeyringSecrets.Forget();
+            Assert.Throws<SecretsUnreadableException>(() => FileSecretStore.WithKeyring(file).Get("proxy"));
+            Assert.Throws<SecretsUnreadableException>(() => FileSecretStore.WithKeyring(file).Set("other", "x"));
+            Assert.Equal(before, File.ReadAllBytes(file));
+            kept = key;
+            broken = true;
+            Assert.Throws<CoreException>(() => FileSecretStore.WithKeyring(dir + "/new.dat").Set("a", "b"));
+            Assert.False(File.Exists(dir + "/new.dat"));
+        }
+        finally { KeyringSecrets.Tool = tool; KeyringSecrets.Forget(); Directory.Delete(dir, true); }
+    }
 
     [Fact] public void TheInstallerOfLinux()
     {

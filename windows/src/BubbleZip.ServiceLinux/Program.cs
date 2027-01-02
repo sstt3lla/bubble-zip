@@ -37,8 +37,27 @@ static class Program
         var protection = new Protection();
         var server = new SocketServer(protection);
         _ = protection.Resume();
+        var guard = Guard(protection, stopping.Token);
         await server.Run(stopping.Token).ConfigureAwait(false);
+        await guard.ConfigureAwait(false);
         await protection.Suspend().WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+    }
+
+    /// <summary>On Linux another program can empty the whole firewall with one command. The wall is back within seconds, also while the app is closed.</summary>
+    static async Task Guard(Protection protection, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(3000, ct).ConfigureAwait(false);
+                if (!File.Exists(Files.Wall) || Wall.Holds()) continue;
+                await protection.Answer(JsonValue.Obj(("op", "repair")), null).ConfigureAwait(false);
+                if (File.Exists(Files.Wall)) protection.Note("the wall was gone and has been put back");
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e) { protection.Note($"guard: {e.Message}"); }
+        }
     }
 
     const string Unit = "bubblezip.service";

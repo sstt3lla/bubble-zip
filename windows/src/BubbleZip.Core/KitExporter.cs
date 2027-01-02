@@ -88,11 +88,21 @@ public sealed class KitExporter(AppData data, ISecretStore secrets, string? clas
     internal static string ProgramPattern(string v, bool linux)
     {
         if (v.StartsWith('^')) return v;
-        if (linux) return v.Contains('/') ? $"^{AppTarget.Escape(v)}$" : $"(?i)(^|/){AppTarget.Escape(v)}$";
+        if (linux) return LinuxPattern(v);
         // Not Regex.Escape: sing-box reads the pattern with Go's syntax.
         var literal = string.Concat(v.Replace('/', '\\').Select(c => char.IsAscii(c) && !char.IsAsciiLetterOrDigit(c) && c != ' ' && c != '_' ? "\\" + c : c.ToString()));
         var exe = v.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? "" : "(\\.exe)?";
         return IsPath(v) ? $"(?i)^{literal}$" : $"(?i)(^|\\\\){literal}{exe}$";
+    }
+
+    /// <summary>`telegram-desktop` or `/opt/app/app`. A list made on Windows works too: `.exe` is left out. When an update
+    /// replaces a program that is open, the kernel adds ` (deleted)` to its path: the rule must still hold.</summary>
+    static string LinuxPattern(string v)
+    {
+        if (v.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) v = v[..^4];
+        // `python3` is a link: the kernel names the real file, python3.12.
+        var name = v.ToLowerInvariant() is "python" or "python3" ? "python[0-9.]*" : AppTarget.Escape(v);
+        return $"{(v.StartsWith('/') ? "^" : "(?i)(^|/)")}{name}( \\(deleted\\))?$";
     }
 
     static readonly string[] Conditions = ["process_path_regex", "domain_suffix", "rule_set", "ip_cidr", "port"];

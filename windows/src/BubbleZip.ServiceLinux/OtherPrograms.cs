@@ -100,6 +100,15 @@ static class OtherPrograms
 
     static bool IsOwn(string? path) => path is not null && path.StartsWith(Files.App + "/", StringComparison.Ordinal);
 
+    /// <summary>UFW is on and its rule for everything outgoing is not "allow".</summary>
+    internal static bool UfwClosesOutgoing() => UfwCloses(Native.ReadOrNull("/etc/ufw/ufw.conf"), Native.ReadOrNull("/etc/default/ufw"));
+
+    internal static bool UfwCloses(string? conf, string? defaults)
+    {
+        static bool Has(string? text, string line) => text?.Split('\n').Any(l => l.Replace("\"", "").Trim().Equals(line, StringComparison.OrdinalIgnoreCase)) == true;
+        return Has(conf, "ENABLED=yes") && (Has(defaults, "DEFAULT_OUTPUT_POLICY=DROP") || Has(defaults, "DEFAULT_OUTPUT_POLICY=REJECT"));
+    }
+
     // MARK: as the person
 
     /// <summary>The settings of a person are changed with that person's rights, never with root's: nothing in their
